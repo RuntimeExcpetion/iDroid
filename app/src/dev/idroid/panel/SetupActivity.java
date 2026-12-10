@@ -224,6 +224,10 @@ public final class SetupActivity extends Activity {
     private void gpu() {
         title.setText(R.string.gpu_title);
         text(body, getString(R.string.gpu_body), 16, WHITE);
+        if (Gpu.softwareOnly(Kernel.home(this))) {
+            item(R.string.gpu_title, getString(R.string.graphics_cpu), AMBER);
+            return;
+        }
         if (gpu == null) {
             ProgressBar spinner = new ProgressBar(this);
             spinner.setIndeterminateTintList(ColorStateList.valueOf(GREEN));

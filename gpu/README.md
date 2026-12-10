@@ -71,8 +71,10 @@ outside the app's sandbox; the frames reach the app's window through the same re
 which here only connects.
 
 Where the host does not start (no GPU the library takes, a package built without
-`build/gpu`), the app boots iOS on the CPU as before. An empty file `no-gpu` in the
-app's `files` directory does the same on purpose. The host's log is `files/gpu-host.log`.
+`build/gpu`), the app boots iOS on the CPU as before. If iOS hangs on a device with GPU support, long-press the launcher icon, then open
+**Settings → Graphics for next boot → CPU rendering only**. Force stop the app and reopen
+it to apply the mode. This sets the same `files/no-gpu` marker that can be set manually.
+The host's log is `files/gpu-host.log`.
 
 ```sh
 scripts/gpu-sources.sh && scripts/build-gpu.sh && scripts/build.sh && scripts/build-apk.sh

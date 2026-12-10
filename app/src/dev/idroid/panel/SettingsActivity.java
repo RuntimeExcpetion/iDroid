@@ -3,6 +3,7 @@
 package dev.idroid.panel;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -19,6 +20,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
 import java.io.ByteArrayOutputStream;
@@ -140,6 +142,11 @@ public final class SettingsActivity extends Activity {
         LinearLayout g = group(null);
         updateDetail = row(g, getString(R.string.settings_update), getString(R.string.settings_version, version()), v -> checkUpdate());
         if (checking) updateDetail.setText(R.string.update_checking);
+        if (Gpu.bundled(this)) {
+            boolean software = Gpu.softwareOnly(Kernel.home(this));
+            row(group(null), getString(R.string.settings_graphics),
+                    getString(software ? R.string.graphics_cpu : R.string.graphics_auto), v -> chooseGraphics());
+        }
         g = group(null);
         row(g, getString(R.string.settings_feedback), getString(R.string.settings_feedback_detail), v -> feedback());
         logsDetail = row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail), v -> shareLogs());
@@ -228,6 +235,25 @@ public final class SettingsActivity extends Activity {
 
     // ---- what the rows do ----
 
+    private void chooseGraphics() {
+        boolean software = Gpu.softwareOnly(Kernel.home(this));
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(R.string.settings_graphics)
+                .setMessage(R.string.graphics_help)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(software ? R.string.graphics_auto : R.string.graphics_cpu, (dialog, which) -> {
+                    try {
+                        Gpu.setSoftwareOnly(Kernel.home(this), !software);
+                        render();
+                        Toast.makeText(this, R.string.graphics_restart, Toast.LENGTH_LONG).show();
+                    } catch (IOException e) {
+                        android.util.Log.w("iDroid", "cannot save graphics mode", e);
+                        Toast.makeText(this, R.string.graphics_save_failed, Toast.LENGTH_LONG).show();
+                    }
+                })
+                .show();
+    }
+
     private void checkUpdate() {
         if (checking) return;
         checking = true;
@@ -302,6 +328,9 @@ public final class SettingsActivity extends Activity {
         s.append("- Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
         s.append("- ROM: ").append(Build.DISPLAY).append('\n');
         s.append("- Kernel: ").append(Setup.kernelRelease()).append('\n');
+        s.append("- Graphics for next boot: ")
+                .append(!Gpu.bundled(c) || Gpu.softwareOnly(Kernel.home(c)) ? "CPU only" : "automatic")
+                .append('\n');
         s.append("- Memory: ").append(Setup.bytes(Setup.totalMemory(c))).append('\n');
         Setup.CpuCheck cpu = Setup.checkCpu();
         String missing = cpu.missingRequired;

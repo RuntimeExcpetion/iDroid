@@ -39,6 +39,20 @@ final class Gpu {
 
     private Gpu() { }
 
+    static boolean bundled(Context c) {
+        return new File(c.getApplicationInfo().nativeLibraryDir, HOST).exists();
+    }
+
+    static boolean softwareOnly(File home) {
+        return new File(home, "no-gpu").exists();
+    }
+
+    static void setSoftwareOnly(File home, boolean enabled) throws IOException {
+        File marker = new File(home, "no-gpu");
+        if (enabled) marker.createNewFile();
+        else java.nio.file.Files.deleteIfExists(marker.toPath());
+    }
+
     /**
      * Starts the host and returns ikernel's options for a boot that draws with it; none
      * where there is no host to start (a package built without it, a file `no-gpu` beside
@@ -47,7 +61,7 @@ final class Gpu {
     static List<String> start(Context c, File home) {
         String libs = c.getApplicationInfo().nativeLibraryDir;
         File host = new File(libs, HOST);
-        if (!host.exists() || new File(home, "no-gpu").exists()) return Collections.emptyList();
+        if (!host.exists() || softwareOnly(home)) return Collections.emptyList();
         File dir = new File(home, "gpu"), log = new File(home, "gpu-host.log");
         new File(dir, "tmp").mkdirs();
         try {

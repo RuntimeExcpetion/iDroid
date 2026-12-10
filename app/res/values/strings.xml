@@ -129,6 +129,12 @@
     <string name="settings_update">Check for updates</string>
     <string name="settings_feedback">Report a problem</string>
     <string name="settings_feedback_detail">On GitHub, with this device\'s details filled in</string>
+    <string name="settings_graphics">Graphics for next boot</string>
+    <string name="graphics_auto">Automatic</string>
+    <string name="graphics_cpu">CPU rendering only</string>
+    <string name="graphics_help">If iOS gets stuck on the Apple logo or shows a black screen, try CPU rendering. It can be slower. To apply the change, force stop the Android app, then open it again.</string>
+    <string name="graphics_restart">Graphics mode saved. Force stop the app and reopen it to apply.</string>
+    <string name="graphics_save_failed">Could not save the graphics mode.</string>
     <string name="settings_logs">Share logs</string>
     <string name="settings_logs_detail">iOS\'s, the GPU\'s and the setup\'s logs, in a ZIP file</string>
     <string name="logs_collecting">Collecting the logs…</string>
