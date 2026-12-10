@@ -33,6 +33,15 @@
 // there is sound. The process that opens the device (audiomxd) serves the socket: a client
 // gets the 16 bytes, then the samples as they are played. One that does not keep up loses
 // whole cycles, never part of one.
+//
+// The battery's fuel gauge uses a Unix socket in the Android app's private directory.
+// The host's battery (Android's BatteryManager) is the phone's. The client writes one 40-byte
+// record whenever it changes: u32 'IDBT', then i32 each: percent, BatteryManager status,
+// plugged (BatteryManager.BATTERY_PLUGGED_* bits), present, temperature (0.1 degrees
+// Celsius), millivolts, milliamps (into the battery: negative while it discharges), the
+// charge left in mAh and the charge cycles (-1 each: not known). The first process (launchd)
+// serves it from the start: a process reads whether there is a battery once (MobileGestalt's
+// gas-gauge-battery, from BatteryInstalled), so the first reading must come before them.
 #pragma once
 #include <cstdint>
 
@@ -54,6 +63,13 @@ using InputSink = void (*)(const Input&);
 // Starts serving (once per process). Input goes to the sink, on the link's thread.
 void start();
 void set_input_sink(InputSink sink);
+
+// Serves the battery link from the first process, which lives as long as the system: the
+// gauge has its first reading before the processes that read it start. Readings go to
+// kernel/battery.h.
+bool serve_battery(const char* path);
+void battery_before_fork();
+void battery_after_fork(bool child);
 
 // The panel is switched on or off (it starts on).
 void power(bool on);

@@ -116,7 +116,14 @@ uint64_t mach_msg(trap::Ctx& c, const MsgArgs& m);
 // Sends a message the kernel built (a MIG reply, a notification, a timer expiry) to
 // `port_name` in the task's space with `disposition` (MOVE_SEND_ONCE, ...). `msg` is a
 // complete message with header; port descriptors carry names in the task's space.
-uint64_t kernel_send(uint32_t dest_name, uint32_t dest_disposition, const uint8_t* msg, uint32_t size);
+uint64_t kernel_send(uint32_t dest_name, uint32_t dest_disposition, const uint8_t* msg, uint32_t size,
+                     uint64_t reply_notifier = 0);
+
+// Create the initial notifier right in the kernel. kernel_send transfers it with
+// the registration reply. The watcher holds a weak key.
+uint64_t io_interest_create(uint32_t wake_port, uint64_t service_node);
+void io_interest_cancel(uint64_t key);
+bool io_interest_notify(uint64_t key, uint32_t msg_id, const void* body, uint32_t size);
 
 // Receive readiness for kevent: does the port or port set have a message, and its size.
 bool peek(uint32_t name, uint32_t* size, uint32_t* member_name = nullptr);

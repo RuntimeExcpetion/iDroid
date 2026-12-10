@@ -9,18 +9,23 @@
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <pthread.h>
+#include <sys/file.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include <atomic>
 #include <cerrno>
 #include <cstring>
+#include <mutex>
 #ifdef __aarch64__
 #include <arm_neon.h>
 #endif
 #include <ctime>
 #include <vector>
 
+#include "battery.h"
 #include "log.h"
 
 namespace idroid::hostlink {
@@ -272,6 +277,75 @@ void* listen_main(void*) {
   return nullptr;
 }
 
+// ---- the battery ----
+
+constexpr uint32_t kBatteryMagic = 0x54424449;  // 'IDBT'
+std::mutex g_battery_fds_lock;
+int g_battery_listener = -1;
+int g_battery_client = -1;
+
+bool valid_battery_report(const battery::Report& r) {
+  return r.percent >= 0 && r.percent <= 100 &&
+         r.status >= 1 && r.status <= battery::kStatusFull &&
+         r.plugged >= 0 && (r.present == 0 || r.present == 1) &&
+         r.temperature >= -2731 && r.temperature <= 2000 &&
+         r.voltage >= 0 && r.voltage <= 100000 &&
+         r.current >= -100000 && r.current <= 100000 &&
+         r.charge >= -1 && r.cycles >= -1;
+}
+
+// The fuel gauge's readings, from one client at a time, for as long as the system runs.
+void* battery_main(void*) {
+  const int ls = g_battery_listener;
+  const uid_t uid = getuid();
+  while (true) {
+    pollfd ready{ls, POLLIN, 0};
+    if (poll(&ready, 1, -1) < 0) {
+      if (errno == EINTR) continue;
+      break;
+    }
+    int fd;
+    {
+      // The listener is nonblocking so fork only waits for the descriptor
+      // to be recorded, never for a client to connect.
+      std::lock_guard<std::mutex> hold(g_battery_fds_lock);
+      fd = accept4(ls, nullptr, nullptr, SOCK_CLOEXEC);
+      if (fd < 0) {
+        if (errno == EINTR || errno == EAGAIN) continue;
+        break;
+      }
+      g_battery_client = fd;
+    }
+    ucred peer{};
+    socklen_t len = sizeof peer;
+    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &len) == 0 && peer.uid == uid) {
+      uint8_t record[4 + sizeof(battery::Report)];
+      size_t have = 0;
+      while (true) {
+        ssize_t r = recv(fd, record + have, sizeof record - have, 0);
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) break;
+        have += static_cast<size_t>(r);
+        if (have < sizeof record) continue;
+        have = 0;
+        uint32_t magic;
+        memcpy(&magic, record, 4);
+        if (magic != kBatteryMagic) break;
+        battery::Report reading;
+        memcpy(&reading, record + 4, sizeof reading);
+        if (valid_battery_report(reading)) battery::report(reading);
+      }
+    }
+    std::lock_guard<std::mutex> hold(g_battery_fds_lock);
+    close(fd);
+    g_battery_client = -1;
+  }
+  std::lock_guard<std::mutex> hold(g_battery_fds_lock);
+  close(ls);
+  g_battery_listener = -1;
+  return nullptr;
+}
+
 // ---- the speaker ----
 
 constexpr uint32_t kAudioMagic = 0x55414449;  // 'IDAU'
@@ -407,6 +481,87 @@ void start() {
   pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
   create_host_thread(&t, &attr, listen_main, nullptr);
   pthread_attr_destroy(&attr);
+}
+
+bool serve_battery(const char* path) {
+  sockaddr_un addr{};
+  addr.sun_family = AF_UNIX;
+  if (strlen(path) >= sizeof addr.sun_path) {
+    logf("ikernel: battery link: socket path is too long");
+    return false;
+  }
+  strcpy(addr.sun_path, path);
+  auto bound = [&](int fd) { return bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0; };
+  // A socket left by an ikernel that is gone is in the way; anything else at the path (a
+  // file, a socket that answers) stays. The app kills the last system just before it boots
+  // this one, so a socket that answers gets a second to stop.
+  struct stat st;
+  auto stale = [&]() {
+    if (lstat(path, &st) != 0 || !S_ISSOCK(st.st_mode)) return false;
+    // Nonblocking: a listener whose backlog is full answers EAGAIN, and is not stale.
+    for (int tries = 0; tries < 20; ++tries) {
+      int probe = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+      if (probe < 0) return false;
+      const int r = connect(probe, reinterpret_cast<sockaddr*>(&addr), sizeof addr);
+      const int err = errno;
+      close(probe);
+      if (r != 0 && err != EAGAIN && err != EINPROGRESS) return err == ECONNREFUSED;
+      usleep(50000);
+    }
+    return false;
+  };
+  // The socket it found stale is the one it removes: same device and inode.
+  auto still_there = [&]() {
+    struct stat now;
+    return lstat(path, &now) == 0 && now.st_dev == st.st_dev && now.st_ino == st.st_ino;
+  };
+  // Two ikernels starting on the same path take turns from the stale check to listen(), so
+  // neither removes the socket the other has just made. The lock file stays beside it.
+  char lock_path[sizeof addr.sun_path + 8];
+  snprintf(lock_path, sizeof lock_path, "%s.lock", path);
+  const int lock = open(lock_path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+  if (lock < 0 || flock(lock, LOCK_EX) != 0) {
+    logf("ikernel: battery link: cannot lock %s: errno %d", lock_path, errno);
+    if (lock >= 0) close(lock);
+    return false;
+  }
+  int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+  bool ok = fd >= 0 && bound(fd);
+  if (fd >= 0 && !ok && errno == EADDRINUSE && stale() && still_there() && unlink(path) == 0) ok = bound(fd);
+  ok = ok && listen(fd, 1) == 0;
+  const int listen_errno = errno;
+  close(lock);  // closing it unlocks
+  if (!ok) {
+    logf("ikernel: battery link: cannot listen on %s: errno %d", path, listen_errno);
+    if (fd >= 0) close(fd);
+    return false;
+  }
+  pthread_t t;
+  pthread_attr_t attr;
+  pthread_attr_init(&attr);
+  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+  g_battery_listener = fd;
+  int err = create_host_thread(&t, &attr, battery_main, nullptr);
+  pthread_attr_destroy(&attr);
+  if (err != 0) {
+    logf("ikernel: battery link: cannot start listener: errno %d", err);
+    close(fd);
+    g_battery_listener = -1;
+    unlink(path);
+    return false;
+  }
+  return true;
+}
+
+void battery_before_fork() { g_battery_fds_lock.lock(); }
+
+void battery_after_fork(bool child) {
+  if (child) {
+    if (g_battery_client >= 0) close(g_battery_client);
+    if (g_battery_listener >= 0) close(g_battery_listener);
+    g_battery_client = g_battery_listener = -1;
+  }
+  g_battery_fds_lock.unlock();
 }
 
 void set_input_sink(InputSink sink) { g_sink.store(sink); }

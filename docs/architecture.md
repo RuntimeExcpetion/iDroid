@@ -51,7 +51,9 @@ preparation step, compiled both as `libfwprep.so` for the Android app and as a h
    and ISA compatibility instructions (`-ldar`, `-nopauth`), and applies `codePatches`
    defined in `tools/fwprep/cache.go`.
 4. **IOKit registry (`fwprep registry`).** Compiles the device tree into
-   `System/Library/Caches/idroid/registry.bin`.
+   `System/Library/Caches/idroid/registry.bin`. The app refreshes older registries at boot.
+   For local IPSW installs without a retained tree, fwprep updates the battery service in
+   the existing registry and leaves the Data volume in place.
 5. **Data volume (`fwprep data`).** Creates what a restore leaves on an iPhone: Data volume
    directories, persona manifest, finished Setup Assistant state, missing-hardware daemons
    disabled, lock screen switched off (`SBDontLockEver` as a managed preference; keep it
@@ -89,6 +91,10 @@ benchmarking, and [docs/gpu/README.md](gpu/README.md) for driver workaround deep
 - **Audio (`AudioLink.java`).** Plays speaker audio from the audio link through an Android
   `AudioTrack` while the app is on screen. iOS controls its own volume with the volume keys,
   and Android's media volume scales on top.
+- **Battery (`BatteryLink.java`).** Sends Android's battery readings over an app-private Unix
+  socket. The kernel checks the peer UID and waits up to two seconds for a valid initial report
+  when the app configures the socket. IOKit reads one report per request and notifies clients
+  with active registrations when the gauge changes.
 - **Boot screen & icon (`BootAnimation.java`, `tools/gen_logo.py`).** While iOS has no frame
   yet, displays the iDroid logo (an Android robot with an apple on its belly).
   `BootAnimation.java` animates the robot tipping its head open and the apple hopping in,

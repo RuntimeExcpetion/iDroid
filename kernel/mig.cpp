@@ -242,29 +242,37 @@ uint32_t task_info(int task, int32_t flavor, int32_t* out, uint32_t cap) {
 
 }  // namespace
 
-void parse(Request& rq) {
+bool parse(Request& rq) {
+  if (rq.size < 24) return false;
   const uint8_t* p = rq.body;
+  const uint8_t* end = p + (rq.size - 24);
   if (rq.bits & MACH_MSGH_BITS_COMPLEX) {
+    if (end - p < 4) return false;
     uint32_t count;
     memcpy(&count, p, 4);
     p += 4;
-    for (uint32_t i = 0; i < count && i < 64; ++i) {
+    if (count > 64) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+      if (end - p < 12) return false;
       uint8_t type = p[11];
       if (type == 0 /*port*/) {
         if (rq.nports < 8) memcpy(&rq.ports[rq.nports++], p, 4);
         p += 12;
       } else {
+        if (end - p < 16) return false;
         p += 16;  // OOL, OOL ports, guarded port
       }
     }
   }
-  rq.data = p + 8;  // NDR record
+  rq.data = end - p >= 8 ? p + 8 : end;  // Skip NDR when the request has inline data.
+  rq.data_size = static_cast<uint32_t>(end - rq.data);
+  return true;
 }
 
 Kobj kobject(uint32_t name) { return ipc::kobject_of(name); }
 
 uint64_t serve(trap::Ctx& c, Kobj kind, const Request& rq, uint8_t* out, uint32_t cap,
-               uint32_t* out_size) {
+               uint32_t* out_size, uint64_t* reply_notifier) {
   Reply r(rq, out, cap);
   uint32_t& n = *out_size;
   int32_t buf[128];
@@ -457,6 +465,7 @@ uint64_t serve(trap::Ctx& c, Kobj kind, const Request& rq, uint8_t* out, uint32_
   if (rq.id >= 2800 && rq.id < 2900) {
     ReplySpec sp;
     if (iokit::serve(kind, rq, sp)) {
+      *reply_notifier = sp.reply_notifier;
       n = r.spec(sp);
       return 0;
     }

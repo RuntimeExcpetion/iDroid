@@ -29,7 +29,7 @@ same thing as adb's shell user, for development.
 | Path | What |
 | --- | --- |
 | `gpu/patches/` | this tree's changes to the two upstream sources, each against one commit: `reims-vgpu.patch` (the library's Android port, its Android window, the bundle's iOS changes) and `metal2vulkan.patch` (Adreno workarounds). `android-as-linux.py` is the mechanical first step of the port, kept for a move to a newer commit (the patch holds its result) |
-| `gpu/host/` | `gpu-host` |
+| `gpu/host/` | `gpu-host`, and `vulkan_shim.c`, the Vulkan loader of a host given `--driver` (Turnip through libadrenotools, [docs/gpu/adreno-740-turnip.md](../docs/gpu/adreno-740-turnip.md)) |
 | `gpu/bundle/compat/` | what the iOS SDK lacks for the bundle's build: a few headers, and the link stub of the private IOGPU framework |
 | `gpu/record/` | `record-device.c` writes what a driver reads of a device before it opens a context; `adreno840.igdv` is that record of an Adreno 840 (ikernel `--gpu-record FILE` answers the bundle from it with no host: a device object and nothing drawn) |
 | `gpu/tests/` | tests run on the device |
@@ -69,6 +69,18 @@ the app, puts the bundle into the root, and boots iOS with the options
 `scripts/boot-gpu.sh` gives it (`app/src/.../Gpu.java`). No adb, no other user, nothing
 outside the app's sandbox; the frames reach the app's window through the same relay,
 which here only connects.
+
+Where the device's own driver is below the floor and the package carries Turnip
+(`scripts/build-gpu.sh driver`: Mesa's driver for the Adreno 6xx and 7xx, libadrenotools'
+hooks and `libidroid_vulkan.so`, which `build-apk.sh` packs as native libraries), the host
+is started again with `--driver` on the package's library directory, and Turnip draws:
+the Adreno 740's case ([docs/gpu/adreno-740-turnip.md](../docs/gpu/adreno-740-turnip.md)).
+`files/gpu-driver` keeps which driver the last host took a device with, tried first at
+the next boot while the package and the system are the same (an update of either tries the
+device's own driver first again). The `driver` part needs Meson, Python's mako, packaging and pyyaml, flex,
+bison, glslangValidator and CMake; `TURNIP=FILE` takes a `libvulkan_freedreno.so` built elsewhere,
+with `TURNIP_NOTICES=FILE`, its notices (its Mesa, and the copyright notices and terms of what is
+built into it).
 
 Where the host does not start (no GPU the library takes, a package built without
 `build/gpu`), the app boots iOS on the CPU as before. If iOS hangs on a device with GPU support, long-press the launcher icon, then open
@@ -277,3 +289,8 @@ reims-vgpu and metal2vulkan are their authors', each under the GNU GPL version 2
 or the GNU LGPL version 3 or later, at the user's choice. The patches here are changes to
 them and carry their licenses. `gpu-host` includes reims-vgpu's wire and kext headers and
 links its library.
+
+Turnip is Mesa's, under the MIT license; libadrenotools and its linkernsbypass are Billy Laws',
+under the BSD 2-clause license. Neither is in this repository: `scripts/gpu-sources.sh` fetches
+them, and `scripts/build-apk.sh` adds their licenses to the package's notices
+(`build/gpu/driver/LICENSES.txt`).
