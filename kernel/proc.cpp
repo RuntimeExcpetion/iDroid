@@ -89,6 +89,7 @@ struct Table {
 };
 
 Table* g;
+DyldInfo g_dyld_info{};  // private to the host process, guarded by the process table lock
 int g_self = 0;  // slot (== task) of this process
 
 Proc& self() { return g->procs[g_self]; }
@@ -233,6 +234,16 @@ void init_first(int32_t pid) {
 
 int32_t self_pid() { return self().pid; }
 
+void set_dyld_info(DyldInfo info) {
+  shm::Hold h(g->lock);
+  g_dyld_info = info;
+}
+
+DyldInfo dyld_info() {
+  shm::Hold h(g->lock);
+  return g_dyld_info;
+}
+
 std::atomic<uint32_t>* events_word() { return g ? &g->events : nullptr; }
 
 bool event_state(int32_t pid, uint32_t* execs, uint32_t* forks, bool* exited, int32_t* status) {
@@ -276,6 +287,7 @@ void exec_image(const char* path_in, const char* const* argv_in, const char* con
   ILOG(kLoad, "exec %s: fd0 %s", path_buf, fcntl(0, F_GETFD) >= 0 ? "open" : "closed");
   iosurface::reset();
   gpu::reset();
+  set_dyld_info({});
   loader::reset_and_map_shared_cache(loader::shared_cache_dir());
   commpage::install();
   loader::Image exe;
