@@ -109,6 +109,11 @@
     <string name="notification_channel">Firmware download</string>
     <string name="notification_title">Downloading the iOS firmware</string>
     <!-- Installing an IPA file shared to Manet Panel or opened with it (InstallActivity, Installer). -->
+    <string name="ipa_pick">Choose an IPA</string>
+    <string name="ipa_pick_detail">Select a file already downloaded to Android</string>
+    <string name="ipa_no_picker">The Android file picker is unavailable.</string>
+    <string name="ipa_queued">IPA sent to the iOS installer. Check the Home Screen or the iOS installation alert.</string>
+    <string name="ipa_queued_restart">IPA copied. Restart iOS to let the installer try it.</string>
     <string name="ipa_target">Install in iOS</string>
     <string name="ipa_not_ipa">Not an IPA file: %1$s</string>
     <string name="ipa_not_zip">%1$s is not an IPA file (not a ZIP archive).</string>

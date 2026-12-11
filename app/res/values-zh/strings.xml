@@ -107,6 +107,11 @@
     <string name="notification_channel">固件下载</string>
     <string name="notification_title">正在下载 iOS 固件</string>
     <!-- 安装分享给 Manet Panel 或用它打开的 IPA 文件（InstallActivity、Installer）。 -->
+    <string name="ipa_pick">选择 IPA</string>
+    <string name="ipa_pick_detail">从安卓端已下载的文件中选择</string>
+    <string name="ipa_no_picker">无法打开安卓文件选择器。</string>
+    <string name="ipa_queued">IPA 已交给 iOS 安装器。请查看主屏幕或 iOS 的安装提示。</string>
+    <string name="ipa_queued_restart">IPA 已复制。请重启 iOS，让安装器处理。</string>
     <string name="ipa_target">安装到 iOS</string>
     <string name="ipa_not_ipa">不是 IPA 文件：%1$s</string>
     <string name="ipa_not_zip">%1$s 不是 IPA 文件（不是 ZIP 压缩包）。</string>

@@ -23,6 +23,7 @@ public final class InstallActivity extends Activity {
         super.onCreate(savedInstanceState);
         finish();
         if (Setup.needed(this)) {
+            Installer.record(this, "Import rejected: finish iOS setup first");
             Toast.makeText(this, R.string.ipa_no_ios, Toast.LENGTH_LONG).show();
             return;
         }
@@ -31,6 +32,7 @@ public final class InstallActivity extends Activity {
             String name = Installer.displayName(this, u);
             // A provider that does not say the name: the contents decide (Installer).
             if (name != null && !name.toLowerCase(Locale.ROOT).endsWith(".ipa")) {
+                Installer.record(this, "Import rejected: selected filename does not end in .ipa");
                 Toast.makeText(this, getString(R.string.ipa_not_ipa, name), Toast.LENGTH_LONG).show();
                 continue;
             }
@@ -38,6 +40,7 @@ public final class InstallActivity extends Activity {
             else clip.addItem(new ClipData.Item(u));
         }
         if (clip == null) return;
+        Installer.record(this, "Import received on Android");
         // The permission to read the files goes with the clip to MainActivity, which keeps it
         // while it lives (this activity is gone by the time they are read).
         Intent i = new Intent(this, MainActivity.class)
@@ -48,6 +51,7 @@ public final class InstallActivity extends Activity {
         try {
             startActivity(i);
         } catch (SecurityException e) {  // the sender did not let iDroid read them
+            Installer.record(this, "Import rejected: Android URI permission denied");
             Toast.makeText(this, getString(R.string.ipa_read_failed, clip.getItemAt(0).getUri()), Toast.LENGTH_LONG).show();
         }
     }

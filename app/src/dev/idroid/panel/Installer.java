@@ -14,6 +14,7 @@ import android.provider.OpenableColumns;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
+import android.util.AtomicFile;
 import android.util.Log;
 import android.widget.Toast;
 
@@ -24,6 +25,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -70,7 +72,23 @@ final class Installer {
         }
     }
 
+    // Keep the latest import result so that a busy renderer cannot push it out of logcat.
+    static synchronized void record(Context c, String status) {
+        Log.i(TAG, status);
+        AtomicFile log = new AtomicFile(new File(Kernel.home(c), "ipa-import.log"));
+        FileOutputStream out = null;
+        try {
+            out = log.startWrite();
+            out.write((new Date() + ": " + status + "\n").getBytes(StandardCharsets.UTF_8));
+            log.finishWrite(out);
+        } catch (IOException e) {
+            log.failWrite(out);
+            Log.w(TAG, "cannot save IPA import result", e);
+        }
+    }
+
     private static void install(Context c, Uri uri) {
+        record(c, "Reading IPA");
         File inbox = new File(Kernel.home(c), "root/private/var/mobile/Media/iDroidInbox");
         String name = displayName(c, uri);
         if (name == null) name = String.valueOf(uri.getLastPathSegment());
@@ -80,11 +98,13 @@ final class Installer {
             if (!inbox.isDirectory() && !inbox.mkdirs()) throw new IOException("cannot make " + inbox);
             long size = size(c, uri), free = new StatFs(inbox.getPath()).getAvailableBytes();
             if (size > 0 && size * 2 > free) {  // the app unpacked is about as big again
+                record(c, "Import failed: not enough storage");
                 toast(c, c.getString(R.string.ipa_no_space, Setup.bytes(size * 2), Setup.bytes(free)));
                 return;
             }
             int found = unpack(c, uri, part);
             if (found != 0) {
+                record(c, found < 0 ? "Import failed: unreadable ZIP" : "Import failed: no Payload directory");
                 deleteAll(part);
                 toast(c, c.getString(found < 0 ? R.string.ipa_not_zip : R.string.ipa_no_payload, name));
                 return;
@@ -92,11 +112,14 @@ final class Installer {
             if (!part.renameTo(new File(inbox, entry))) throw new IOException("cannot rename " + part);
         } catch (IOException | SecurityException e) {
             Log.e(TAG, "cannot unpack " + uri, e);
+            record(c, "Import failed while reading or copying: " + e.getClass().getSimpleName());
             deleteAll(part);
             toast(c, c.getString(R.string.ipa_read_failed, name));
             return;
         }
-        wake(new File(inbox, ".wake"));
+        boolean notified = wake(new File(inbox, ".wake"));
+        record(c, notified ? "IPA copied to iOS; installer notified" : "IPA copied to iOS; installer not listening");
+        showToast(c, c.getString(notified ? R.string.ipa_queued : R.string.ipa_queued_restart));
     }
 
     /** Payload/ of the IPA into `to`. 0: done; -1: not a ZIP archive; 1: no Payload/ in it. */
@@ -135,21 +158,26 @@ final class Installer {
     }
 
     /** A byte into the daemon's FIFO; nothing if nobody reads it (iOS not running yet). */
-    private static void wake(File fifo) {
+    private static boolean wake(File fifo) {
         try {
             FileDescriptor fd = Os.open(fifo.getPath(), OsConstants.O_WRONLY | OsConstants.O_NONBLOCK, 0);
             try {
-                Os.write(fd, new byte[] {'\n'}, 0, 1);
+                return Os.write(fd, new byte[] {'\n'}, 0, 1) == 1;
             } finally {
                 Os.close(fd);
             }
         } catch (ErrnoException | IOException e) {
             Log.i(TAG, "installer not running (" + e.getMessage() + "): it looks when iOS starts");
+            return false;
         }
     }
 
     private static void toast(Context c, String text) {
         Log.w(TAG, text);
+        showToast(c, text);
+    }
+
+    private static void showToast(Context c, String text) {
         new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(c, text, Toast.LENGTH_LONG).show());
     }
 

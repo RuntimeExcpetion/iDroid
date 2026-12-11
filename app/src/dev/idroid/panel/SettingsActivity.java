@@ -4,6 +4,9 @@ package dev.idroid.panel;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -34,6 +37,7 @@ import java.io.InputStream;
  * own (AndroidManifest.xml), so that opening it leaves iOS's where it is.
  */
 public final class SettingsActivity extends Activity {
+    private static final int PICK_IPA = 100;
     private enum Page { MAIN, ABOUT, LICENSES, TEXT }
 
     private static final int WHITE = 0xFFF5F5F7, GREY = 0xFF8E8E93, GREEN = 0xFF3DDC84, RED = 0xFFFF453A,
@@ -148,6 +152,7 @@ public final class SettingsActivity extends Activity {
                     getString(software ? R.string.graphics_cpu : R.string.graphics_auto), v -> chooseGraphics());
         }
         g = group(null);
+        row(g, getString(R.string.ipa_pick), getString(R.string.ipa_pick_detail), v -> pickIpa());
         row(g, getString(R.string.settings_feedback), getString(R.string.settings_feedback_detail), v -> feedback());
         logsDetail = row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail), v -> shareLogs());
         if (collecting) logsDetail.setText(R.string.logs_collecting);
@@ -234,6 +239,38 @@ public final class SettingsActivity extends Activity {
     }
 
     // ---- what the rows do ----
+
+    @SuppressWarnings("deprecation")
+    private void pickIpa() {
+        if (Setup.needed(this)) {
+            Toast.makeText(this, R.string.ipa_no_ios, Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*");
+        try {
+            startActivityForResult(picker, PICK_IPA);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, R.string.ipa_no_picker, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_IPA || result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        Intent open = new Intent(this, InstallActivity.class).setAction(Intent.ACTION_VIEW)
+                .setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        open.setClipData(ClipData.newRawUri(null, uri));
+        try {
+            startActivity(open);
+        } catch (SecurityException e) {
+            Installer.record(this, "Picker URI permission denied");
+            Toast.makeText(this, getString(R.string.ipa_read_failed, getString(R.string.ipa_pick)), Toast.LENGTH_LONG).show();
+        }
+    }
 
     private void chooseGraphics() {
         boolean software = Gpu.softwareOnly(Kernel.home(this));
