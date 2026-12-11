@@ -138,6 +138,11 @@
     <string name="graphics_help">如果 iOS 卡在苹果标志或黑屏，可以尝试 CPU 渲染。CPU 渲染可能较慢。切换后请在安卓应用信息中强行停止本应用，再重新打开。</string>
     <string name="graphics_restart">渲染模式已保存。请强行停止本应用，再重新打开以应用更改。</string>
     <string name="graphics_save_failed">无法保存渲染模式。</string>
+    <string name="tiktok_trace">TikTok 启动诊断</string>
+    <string name="tiktok_trace_off">点击为下一次 iOS 启动开启诊断</string>
+    <string name="tiktok_trace_armed">已为下次启动开启，点击可取消。</string>
+    <string name="tiktok_trace_restart">强行停止并重新打开 Manet Panel，再点一次 TikTok。</string>
+    <string name="tiktok_trace_failed">无法保存诊断设置。</string>
     <string name="settings_logs">分享日志</string>
     <string name="settings_logs_detail">iOS、GPU 和安装过程的日志，打包成 ZIP 文件</string>
     <string name="logs_collecting">正在收集日志…</string>

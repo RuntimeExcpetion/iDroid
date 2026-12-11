@@ -156,6 +156,9 @@ public final class SettingsActivity extends Activity {
         row(g, getString(R.string.settings_feedback), getString(R.string.settings_feedback_detail), v -> feedback());
         logsDetail = row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail), v -> shareLogs());
         if (collecting) logsDetail.setText(R.string.logs_collecting);
+        row(g, getString(R.string.tiktok_trace),
+                getString(Kernel.tikTokTraceArmed(this) ? R.string.tiktok_trace_armed : R.string.tiktok_trace_off),
+                v -> toggleTikTokTrace());
         g = group(null);
         row(g, getString(R.string.settings_about), null, v -> go(Page.ABOUT));
         row(g, getString(R.string.settings_licenses), null, v -> go(Page.LICENSES));
@@ -270,6 +273,16 @@ public final class SettingsActivity extends Activity {
             Installer.record(this, "Picker URI permission denied");
             Toast.makeText(this, getString(R.string.ipa_read_failed, getString(R.string.ipa_pick)), Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void toggleTikTokTrace() {
+        boolean armed = !Kernel.tikTokTraceArmed(this);
+        if (!Kernel.armTikTokTrace(this, armed)) {
+            Toast.makeText(this, R.string.tiktok_trace_failed, Toast.LENGTH_LONG).show();
+            return;
+        }
+        render();
+        if (armed) Toast.makeText(this, R.string.tiktok_trace_restart, Toast.LENGTH_LONG).show();
     }
 
     private void chooseGraphics() {

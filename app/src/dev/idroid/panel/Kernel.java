@@ -26,6 +26,16 @@ final class Kernel {
 
     private Kernel() { }
 
+    static boolean tikTokTraceArmed(Context c) {
+        return c.getSharedPreferences("guest-diagnostics", Context.MODE_PRIVATE)
+                .getBoolean("tiktok-next-boot", false);
+    }
+
+    static boolean armTikTokTrace(Context c, boolean enabled) {
+        return c.getSharedPreferences("guest-diagnostics", Context.MODE_PRIVATE)
+                .edit().putBoolean("tiktok-next-boot", enabled).commit();
+    }
+
     static File home(Context c) {
         return c.getFilesDir();
     }
@@ -52,6 +62,8 @@ final class Kernel {
         cmd.add(BatteryLink.socketPath(c).getPath());
         GuestFiles.install(c, new File(home, "root"));  // the speaker's driver, the app installer, an 8-bit framebuffer
         cmd.addAll(Gpu.start(c, home));  // hardware rendering, where the GPU's host starts
+        boolean traceTikTok = tikTokTraceArmed(c);
+        if (traceTikTok) java.util.Collections.addAll(cmd, "--log", "trap,load,vm", "--only", "TikTok");
         cmd.addAll(lines(new File(home, "ikernel.args")));
         java.util.List<String> program = lines(new File(home, "ikernel.run"));
         if (program.isEmpty()) cmd.add("/sbin/launchd"); else cmd.addAll(program);
@@ -61,6 +73,10 @@ final class Kernel {
                     .redirectErrorStream(true)
                     .redirectOutput(new File(home, "ikernel.log"))
                     .start();
+            if (traceTikTok) {
+                if (!armTikTokTrace(c, false)) Log.w(TAG, "could not clear the next-boot diagnostic");
+                Log.i(TAG, "TikTok startup diagnostic enabled for this boot");
+            }
             Log.i(TAG, "booted: " + ikernel);
             return State.RUNNING;
         } catch (IOException e) {
