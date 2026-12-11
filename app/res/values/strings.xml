@@ -149,6 +149,7 @@
     <string name="settings_feedback_detail">On GitHub: a bug report, a question or an idea</string>
     <string name="settings_graphics">Graphics for next boot</string>
     <string name="graphics_auto">Automatic</string>
+    <string name="graphics_turnip">Prefer Turnip (GPU)</string>
     <string name="graphics_cpu">CPU rendering only</string>
     <string name="graphics_help">If iOS gets stuck on the Apple logo or shows a black screen, try CPU rendering. It can be slower. To apply the change, force stop the Android app, then open it again.</string>
     <string name="graphics_restart">Graphics mode saved. Force stop the app and reopen it to apply.</string>

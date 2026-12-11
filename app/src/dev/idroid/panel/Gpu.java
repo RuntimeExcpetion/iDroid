@@ -38,6 +38,19 @@ final class Gpu {
     /** The GPU's host, as the package carries it. */
     static final String HOST = "libgpuhost.so";
     static final String[] PROGRAMS = {HOST, "libreims_vgpu_compile.so", "libidroidrelay.so"};
+    private static final String PREFER_TURNIP = "prefer-turnip";
+
+    enum Mode {
+        AUTO(R.string.graphics_auto, "automatic"),
+        TURNIP(R.string.graphics_turnip, "Turnip preferred"),
+        CPU(R.string.graphics_cpu, "CPU only");
+        final int label;
+        final String diagnosticLabel;
+        Mode(int label, String diagnosticLabel) {
+            this.label = label;
+            this.diagnosticLabel = diagnosticLabel;
+        }
+    }
 
     private Gpu() { }
 
@@ -49,10 +62,18 @@ final class Gpu {
         return new File(home, "no-gpu").exists();
     }
 
-    static void setSoftwareOnly(File home, boolean enabled) throws IOException {
-        File marker = new File(home, "no-gpu");
-        if (enabled) marker.createNewFile();
-        else java.nio.file.Files.deleteIfExists(marker.toPath());
+    static Mode mode(File home) {
+        if (softwareOnly(home)) return Mode.CPU;
+        return new File(home, PREFER_TURNIP).isFile() ? Mode.TURNIP : Mode.AUTO;
+    }
+
+    static void setMode(File home, Mode mode) throws IOException {
+        File cpu = new File(home, "no-gpu");
+        File turnip = new File(home, PREFER_TURNIP);
+        if (mode == Mode.CPU) cpu.createNewFile();
+        if (mode == Mode.TURNIP) turnip.createNewFile();
+        if (mode != Mode.TURNIP) java.nio.file.Files.deleteIfExists(turnip.toPath());
+        if (mode != Mode.CPU) java.nio.file.Files.deleteIfExists(cpu.toPath());
     }
 
     /**
@@ -63,6 +84,10 @@ final class Gpu {
      */
     static final String TURNIP = "libvulkan_freedreno.so";
     private static final String SHIM = "libidroid_vulkan.so";
+    static boolean turnipBundled(Context c) {
+        File libs = new File(c.getApplicationInfo().nativeLibraryDir);
+        return new File(libs, TURNIP).isFile() && new File(libs, SHIM).isFile();
+    }
     /** Beside the root: the driver the last host that took a device had, "turnip" or "system". */
     private static final String DRIVER = "gpu-driver";
 
@@ -180,19 +205,18 @@ final class Gpu {
 
     /**
      * The drivers to try, in order: false for the device's own, true for Turnip. Turnip only
-     * where the package carries it; first where the last host that took a device had it, with
+     * where the package carries it; first when explicitly preferred, or where the last host that took a device had it, with
      * this package and this system (`home`'s record, stamped: an update of either can change
      * which driver takes the device, the device's own first again then; none given: the device's
      * own first).
      */
     private static List<Boolean> drivers(Context c, File home) {
-        File libs = new File(c.getApplicationInfo().nativeLibraryDir);
-        boolean carried = new File(libs, TURNIP).exists() && new File(libs, SHIM).exists();
-        boolean last = carried && home != null
-                && Kernel.lines(new File(home, DRIVER)).equals(java.util.Arrays.asList("turnip", stamp(c)));
+        boolean carried = turnipBundled(c);
+        boolean turnipFirst = carried && home != null && (mode(home) == Mode.TURNIP
+                || Kernel.lines(new File(home, DRIVER)).equals(java.util.Arrays.asList("turnip", stamp(c))));
         List<Boolean> order = new ArrayList<>();
-        order.add(last);
-        if (carried) order.add(!last);
+        order.add(turnipFirst);
+        if (carried) order.add(!turnipFirst);
         return order;
     }
 

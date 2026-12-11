@@ -27,6 +27,7 @@ import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 
@@ -147,9 +148,8 @@ public final class SettingsActivity extends Activity {
         updateDetail = row(g, getString(R.string.settings_update), getString(R.string.settings_version, version()), v -> checkUpdate());
         if (checking) updateDetail.setText(R.string.update_checking);
         if (Gpu.bundled(this)) {
-            boolean software = Gpu.softwareOnly(Kernel.home(this));
             row(group(null), getString(R.string.settings_graphics),
-                    getString(software ? R.string.graphics_cpu : R.string.graphics_auto), v -> chooseGraphics());
+                    getString(Gpu.mode(Kernel.home(this)).label), v -> chooseGraphics());
         }
         g = group(getString(R.string.settings_device));
         for (Device d : Device.values()) {
@@ -343,14 +343,17 @@ public final class SettingsActivity extends Activity {
     }
 
     private void chooseGraphics() {
-        boolean software = Gpu.softwareOnly(Kernel.home(this));
+        File home = Kernel.home(this);
+        Gpu.Mode[] modes = Gpu.turnipBundled(this) ? Gpu.Mode.values()
+                : new Gpu.Mode[]{Gpu.Mode.AUTO, Gpu.Mode.CPU};
+        String[] labels = new String[modes.length];
+        for (int i = 0; i < modes.length; ++i) labels[i] = getString(modes[i].label);
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(R.string.settings_graphics)
-                .setMessage(R.string.graphics_help)
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(software ? R.string.graphics_auto : R.string.graphics_cpu, (dialog, which) -> {
+                .setItems(labels, (dialog, which) -> {
                     try {
-                        Gpu.setSoftwareOnly(Kernel.home(this), !software);
+                        Gpu.setMode(home, modes[which]);
                         render();
                         Toast.makeText(this, R.string.graphics_restart, Toast.LENGTH_LONG).show();
                     } catch (IOException e) {
@@ -439,7 +442,7 @@ public final class SettingsActivity extends Activity {
         s.append("- ROM: ").append(Build.DISPLAY).append('\n');
         s.append("- Kernel: ").append(Setup.kernelRelease()).append('\n');
         s.append("- Graphics for next boot: ")
-                .append(!Gpu.bundled(c) || Gpu.softwareOnly(Kernel.home(c)) ? "CPU only" : "automatic")
+                .append((Gpu.bundled(c) ? Gpu.mode(Kernel.home(c)) : Gpu.Mode.CPU).diagnosticLabel)
                 .append('\n');
         s.append("- Memory: ").append(Setup.bytes(Setup.totalMemory(c))).append('\n');
         Setup.CpuCheck cpu = Setup.checkCpu();

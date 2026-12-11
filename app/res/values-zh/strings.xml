@@ -147,6 +147,7 @@
     <string name="settings_feedback_detail">在 GitHub 上提交：问题报告、提问或建议</string>
     <string name="settings_graphics">下次启动的渲染模式</string>
     <string name="graphics_auto">自动</string>
+    <string name="graphics_turnip">优先使用 Turnip（GPU）</string>
     <string name="graphics_cpu">仅使用 CPU 渲染</string>
     <string name="graphics_help">如果 iOS 卡在苹果标志或黑屏，可以尝试 CPU 渲染。CPU 渲染可能较慢。切换后请在安卓应用信息中强行停止本应用，再重新打开。</string>
     <string name="graphics_restart">渲染模式已保存。请强行停止本应用，再重新打开以应用更改。</string>
