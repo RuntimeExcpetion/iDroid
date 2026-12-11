@@ -234,6 +234,16 @@ uint32_t task_info(int task, int32_t flavor, int32_t* out, uint32_t cap) {
       out[4] = 1;  // TASK_DYLD_ALL_IMAGE_INFO_64
       return 5;
     }
+    case 18: {  // TASK_BASIC_INFO_64_2 (XNU osfmk/mach/task_info.h, packed to 4 bytes)
+      constexpr uint32_t kCount = 10;
+      if (cap < kCount) return 0;
+      // Match the estimates below for MACH_TASK_BASIC_INFO. The two sizes
+      // follow the suspend count, and the policy follows the two time values.
+      const uint64_t sizes[] = {memsize(), 64ull << 20};
+      memcpy(out + 1, sizes, sizeof sizes);
+      out[9] = 1;  // POLICY_TIMESHARE
+      return kCount;
+    }
     case 20: {  // MACH_TASK_BASIC_INFO
       uint64_t v[5] = {memsize(), 64ull << 20, 64ull << 20, 0, 0};
       memcpy(out, v, 40);
@@ -342,7 +352,7 @@ uint64_t serve(trap::Ctx& c, Kobj kind, const Request& rq, uint8_t* out, uint32_
       uint32_t cnt = arg<uint32_t>(rq, 4);
       if (cnt > 128) cnt = 128;
       uint32_t got = task_info(static_cast<int>(rq.kobj_data), flavor, buf, cnt);
-      if (!got) {  // the task is gone
+      if (!got) {
         n = r.simple(KERN_INVALID_ARGUMENT);
         return 0;
       }

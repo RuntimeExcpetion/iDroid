@@ -71,6 +71,22 @@ int main(void) {
     bad += !ok;
   }
 
+  // The caller's input count is a limit. A larger value must not expand flavor 18's reply.
+  {
+    integer_t words[128];
+    memset(words, 0x5a, sizeof words);
+    mach_msg_type_number_t count = 128;
+    kern_return_t kr = task_info(mach_task_self(), TASK_BASIC_INFO_64_2, words, &count);
+    int ok = kr == KERN_SUCCESS && count == TASK_BASIC_INFO_64_2_COUNT;
+    for (size_t i = TASK_BASIC_INFO_64_2_COUNT; i < sizeof words / sizeof words[0]; ++i)
+      ok &= words[i] == 0x5a5a5a5a;
+    count = TASK_BASIC_INFO_64_2_COUNT - 1;
+    kr = task_info(mach_task_self(), TASK_BASIC_INFO_64_2, words, &count);
+    ok &= kr == KERN_INVALID_ARGUMENT;
+    printf("task_info TASK_BASIC_INFO_64_2: %s\n", ok ? "ok" : "FAIL");
+    bad += !ok;
+  }
+
   // 1. PROC_PIDPATHINFO return value & multithreaded safety.
   {
     pthread_t th[4];
