@@ -253,6 +253,12 @@ See [docs/gpu/in-place-attachment-reads.md](../docs/gpu/in-place-attachment-read
 the full root-cause breakdown, standalone Vulkan reproducer table, compatibility
 invariants, and performance analysis.
 
+On devices without rasterization ordering, eligible single-sample triangle-list
+draws that use `[[color(n)]]` restart the render pass once before the first
+triangle. An in-pass barrier lets in-place reads see earlier triangles' writes.
+The workaround skips draws with visibility results and
+non-indexed draws whose vertex shader reads draw bases.
+
 ## What does not work yet
 
 - In the app: tried on one phone, with a Data volume that had booted before. The first
