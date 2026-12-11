@@ -26,6 +26,7 @@ final class Kernel {
      * PanelLink.PORT, unless another program had that pair when the system was booted (#114).
      */
     static volatile int panelPort = PanelLink.PORT;
+    private static volatile File bootLog;  // log of the boot started by this app process
     private static Process process;  // the first ikernel process (launchd), if this app process started it
     private static volatile int generation;  // one more for each boot, to tell a watcher its boot is gone
     private static final Object bootLock = new Object();  // a boot beginning and a watcher reporting do not cross
@@ -98,16 +99,18 @@ final class Kernel {
             cmd.add(String.valueOf(port));
         }
         boolean traceTikTok = phone && tikTokTraceArmed(c);
-        if (traceTikTok) java.util.Collections.addAll(cmd, "--log", "trap,load,vm", "--only", "TikTok");
+        if (traceTikTok) java.util.Collections.addAll(cmd, "--log", "trap,load,vm", "--trace-only", "TikTok");
         cmd.addAll(extra);
         java.util.List<String> program = lines(new File(home, "ikernel.run"));
         if (program.isEmpty()) cmd.add("/sbin/launchd"); else cmd.addAll(program);
+        File output = new File(home, traceTikTok ? "ikernel-tiktok.log" : "ikernel.log");
         try {
             process = new ProcessBuilder(cmd)
                     .directory(home)
                     .redirectErrorStream(true)
-                    .redirectOutput(new File(home, "ikernel.log"))
+                    .redirectOutput(output)
                     .start();
+            bootLog = output;
             if (traceTikTok) {
                 if (!armTikTokTrace(c, false)) Log.w(TAG, "could not clear the next-boot diagnostic");
                 Log.i(TAG, "TikTok startup diagnostic enabled for this boot");
@@ -159,7 +162,8 @@ final class Kernel {
      * fails writes the reason last, and the log of a long run is large (64 KiB read).
      */
     static String why(Context c) {
-        File log = new File(home(c), "ikernel.log");
+        File log = bootLog;
+        if (log == null) log = new File(home(c), "ikernel.log");
         final int tail = 64 * 1024;
         try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(log, "r")) {
             long from = Math.max(0, f.length() - tail);
