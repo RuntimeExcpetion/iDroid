@@ -345,13 +345,14 @@ bool read_guest(uint64_t addr, void* out, size_t n) {
          static_cast<ssize_t>(n);
 }
 
-// A C string of the guest's, for the log: up to cap - 1 bytes, as far as it can be read.
-void read_guest_string(uint64_t addr, char* out, size_t cap) {
+}  // namespace
+
+void read_guest_log_string(uint64_t addr, char* out, size_t cap) {
   size_t n = 0;
   while (n + 1 < cap) {
     // To the end of the page, so that a string that ends before unmapped memory is read.
     size_t want = std::min<size_t>(cap - 1 - n, vm::kPage - (addr + n) % vm::kPage);
-    if (!read_guest(addr + n, out + n, want)) break;
+    if (!vm::range_in_guest(addr + n, want) || !read_guest(addr + n, out + n, want)) break;
     if (void* nul = memchr(out + n, 0, want)) {
       n = static_cast<char*>(nul) - out;
       break;
@@ -360,10 +361,8 @@ void read_guest_string(uint64_t addr, char* out, size_t cap) {
   }
   out[n] = 0;
   for (char* c = out; *c; ++c)
-    if (*c == '\n') *c = ' ';
+    if (*c == '\n' || *c == '\r') *c = ' ';
 }
-
-}  // namespace
 
 // What the process's libraries left for the crash reporter: each image of the shared cache
 // may have a __crash_info section (crashreporter_annotations_t: a version, then pointers to
@@ -400,8 +399,8 @@ void log_crash_messages() {
           for (int f = 1; f < 5; ++f) {
             if (!fields[f]) continue;
             char text[1024], path[256];
-            read_guest_string(fields[f], text, sizeof text);
-            read_guest_string(base + info.path_offset, path, sizeof path);
+            read_guest_log_string(fields[f], text, sizeof text);
+            read_guest_log_string(base + info.path_offset, path, sizeof path);
             const char* name = strrchr(path, '/');
             if (text[0]) logf("  %s's %s: %s", name ? name + 1 : path, kNames[f], text);
           }

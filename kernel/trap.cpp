@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include "commpage.h"
+#include "darwin.h"
 #include "gen/trap_names.inc"
 #include "log.h"
 #include "signals.h"
@@ -28,13 +29,55 @@ void log_frames(int tid, const ucontext_t* uc) {
   uint64_t fp = uc->uc_mcontext.regs[29];
   for (int i = 0; i < 24 && !(fp & 7) && vm::range_in_guest(fp, 16); ++i) {
     uint64_t f[2];
-    memcpy(f, reinterpret_cast<void*>(fp), 16);
+    if (!copy_in(f, fp, sizeof f)) break;
     if (f[1] == 0) break;
     n += snprintf(buf + n, sizeof buf - n, " %#llx", (unsigned long long)(f[1] & 0xffffffffffull));
     if (n >= static_cast<int>(sizeof buf) - 24 || f[0] <= fp) break;
     fp = f[0];
   }
   logf("%s", buf);
+}
+
+// The LP64 prefix of dyld_all_image_infos and entries of its dyld_image_info array
+// (dyld's mach-o/dyld_images.h). Log the runtime load addresses for offline symbolication.
+void log_loaded_images(int tid) {
+  struct ImageList { uint32_t version, count; uint64_t array; } list{};
+  struct Image { uint64_t address, path, mod_date; };
+  const auto info = proc::dyld_info();
+  if (info.size < sizeof list || !copy_in(&list, info.address, sizeof list) ||
+      !vm::range_in_guest(list.array, uint64_t{list.count} * sizeof(Image))) {
+    logf("[%d] SIGABRT: dyld image list unavailable", tid);
+    return;
+  }
+  constexpr uint32_t kMaxImages = 2048;
+  logf("[%d] SIGABRT: dyld image count %u (limit %u)", tid, list.count, kMaxImages);
+  for (uint32_t i = 0; i < list.count && i < kMaxImages; ++i) {
+    Image image{};
+    if (!copy_in(&image, list.array + i * sizeof image, sizeof image)) break;
+    char path[1024];
+    read_guest_log_string(image.path, path, sizeof path);
+    logf("[%d] SIGABRT image %#llx %s", tid, (unsigned long long)image.address,
+         path[0] ? path : "<path unavailable>");
+  }
+}
+
+void log_failed_file_call(int tid, int n, const uint64_t* a, int err, uint64_t lr) {
+  size_t path_arg;
+  switch (n) {
+    case gen::B_open: case gen::B_open_nocancel: case gen::B_open_dprotected_np:
+    case gen::B_guarded_open_np: case gen::B_guarded_open_dprotected_np:
+    case gen::B_statfs: case gen::B_statfs64:
+      path_arg = 0;
+      break;
+    case gen::B_openat: case gen::B_openat_nocancel: case gen::B_openat_dprotected_np:
+      path_arg = 1;
+      break;
+    default: return;
+  }
+  char path[1024];
+  read_guest_log_string(a[path_arg], path, sizeof path);
+  logf("[%d] %s failed: errno %d lr %#llx guest path \"%s\"", tid, bsd_name(n), err,
+       (unsigned long long)lr, path[0] ? path : "<empty or unavailable>");
 }
 
 }  // namespace
@@ -104,9 +147,20 @@ void dispatch(ucontext_t* uc) {
   }
   ILOG(kEnter, "[%d] > %s(%#llx, %#llx, %#llx, %#llx)", c.th ? c.th->host_tid : 0, bsd_name(n),
        (unsigned long long)a[0], (unsigned long long)a[1], (unsigned long long)a[2], (unsigned long long)a[3]);
-  if (log_on(Log::kTrap) && log_on(Log::kCaller)) log_frames(c.th ? c.th->host_tid : 0, uc);
+  const int tid = c.th ? c.th->host_tid : 0;
+  const bool detailed_trace = g_trace_only[0] && log_on(Log::kTrap);
+  constexpr uint64_t kGuestSigabrt = 6;
+  if (detailed_trace && n == gen::B___pthread_kill && a[1] == kGuestSigabrt) {
+    logf("[%d] SIGABRT requested: guest pid %d thread port %#llx", tid, proc::self_pid(),
+         (unsigned long long)a[0]);
+    log_frames(tid, uc);
+    log_loaded_images(tid);
+  } else if (log_on(Log::kTrap) && log_on(Log::kCaller)) {
+    log_frames(tid, uc);
+  }
   Sys r = bsd(c, n, a);
-  ILOG(kTrap, "[%d] %s(%#llx, %#llx, %#llx, %#llx) = %s%#llx", c.th ? c.th->host_tid : 0,
+  if (detailed_trace && r.err) log_failed_file_call(tid, n, a, r.err, uc->uc_mcontext.regs[30]);
+  ILOG(kTrap, "[%d] %s(%#llx, %#llx, %#llx, %#llx) = %s%#llx", tid,
        bsd_name(n), (unsigned long long)a[0], (unsigned long long)a[1], (unsigned long long)a[2],
        (unsigned long long)a[3], r.err ? "errno " : "",
        (unsigned long long)(r.err ? static_cast<uint64_t>(r.err) : r.v0));
