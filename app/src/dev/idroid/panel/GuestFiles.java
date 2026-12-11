@@ -21,7 +21,7 @@ import java.util.zip.ZipFile;
  * This project's own files for iOS's side that the package carries as assets and puts into
  * the root at every boot, so that they are always of the package's build: the speaker's
  * driver (guest/audio, scripts/build-audio.sh), which scripts/install-audio.sh puts there
- * from a computer, and the installer and DNS daemons with their launchd jobs.
+ * from a computer, the installer and DNS daemons, and the optional camera provider.
  * The app also installs the managed preference for an 8-bit framebuffer.
  */
 final class GuestFiles {
@@ -30,10 +30,85 @@ final class GuestFiles {
     private GuestFiles() { }
 
     static void install(Context c, File root) {
+        if (Device.current(c) != Device.PHONE) {  // the daemons and the driver are built for iOS
+            // fwprep's part of an update all the same: its daemon lists and the cache's code
+            // patches for a root an older build prepared (iDroid's own jobs it leaves out there).
+            daemonJobs(c, root);
+            registry(c, root);
+            return;
+        }
         copy(c, "assets/audio/iDroidAudio.driver/", new File(root, "Library/Audio/Plug-Ins/HAL/iDroidAudio.driver"));
-        if (copy(c, "assets/daemons/", new File(root, "usr/libexec")) > 0) daemonJobs(c, root);
+        copy(c, "assets/daemons/", new File(root, "usr/libexec"));
+        daemonJobs(c, root);
         shallowFramebuffer(root);
+        timeZone(root);
         registry(c, root);
+        camera(c, root);
+    }
+
+    private static void camera(Context c, File root) {
+        File staging = new File(c.getFilesDir(), "camera-provider");
+        if (copy(c, "assets/camera/", staging) == 0) return;
+        try {
+            org.json.JSONObject lenses = CameraLink.capabilities(c);
+            File inventory = new File(c.getFilesDir(), "camera-capabilities.json");
+            android.util.AtomicFile file = new android.util.AtomicFile(inventory);
+            FileOutputStream out = file.startWrite();
+            try {
+                out.write(lenses.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                file.finishWrite(out);
+            } catch (IOException e) {
+                file.failWrite(out);
+                throw e;
+            }
+            if (lenses.length() == 0) return;
+            File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
+            Process p = new ProcessBuilder(fwprep.getPath(), "camera", root.getPath(),
+                    new File(staging, "ISP.mediacapture").getPath(), inventory.getPath())
+                    .redirectErrorStream(true)
+                    .redirectOutput(new File(c.getFilesDir(), "fwprep-camera.log")).start();
+            if (!p.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                Log.w(TAG, "Camera preparation timed out");
+            } else if (p.exitValue() != 0) Log.w(TAG, "Camera preparation failed (files/fwprep-camera.log)");
+        } catch (IOException | android.hardware.camera2.CameraAccessException | org.json.JSONException | SecurityException e) {
+            Log.w(TAG, "Cannot prepare camera", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * iOS's time zone, Android's: /var/db/timezone/localtime names the zone, as the firmware's
+     * own Settings writes it (a link into /var/db/timezone/zoneinfo, which tzinit points at the
+     * system's zone data). `fwprep data` makes a Data volume with UTC there; without this the
+     * status bar's clock is the phone's less its offset from UTC. Set at every boot, so that a
+     * zone Android changed to while iOS was off holds at the next. A zone the firmware's data
+     * does not have leaves the link as it is.
+     */
+    private static void timeZone(File root) {
+        String zone = java.util.TimeZone.getDefault().getID();
+        if (!zone.matches("[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*")) return;
+        if (!new File(root, "usr/share/zoneinfo.default/" + zone).isFile()) {
+            Log.w(TAG, "iOS's zone data has no " + zone + ": its time zone stays as it is");
+            return;
+        }
+        File link = new File(root, "private/var/db/timezone/localtime");
+        String target = "/var/db/timezone/zoneinfo/" + zone;
+        try {
+            if (target.equals(android.system.Os.readlink(link.getPath()))) return;
+        } catch (android.system.ErrnoException e) {
+            // No link yet, or not a link: made below.
+        }
+        try {
+            File fresh = new File(link.getPath() + ".new");
+            fresh.delete();
+            link.getParentFile().mkdirs();
+            android.system.Os.symlink(target, fresh.getPath());
+            android.system.Os.rename(fresh.getPath(), link.getPath());
+        } catch (android.system.ErrnoException e) {
+            Log.w(TAG, "cannot set iOS's time zone", e);
+        }
     }
 
     /**
@@ -44,7 +119,7 @@ final class GuestFiles {
     private static void registry(Context c, File root) {
         File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
         if (!fwprep.exists()) return;
-        File tree = new File(FirmwareDownload.dir(c), "DeviceTree.d27ap.im4p");
+        File tree = new File(FirmwareDownload.dir(c), Device.current(c).deviceTree());
         java.util.List<String> cmd = new java.util.ArrayList<>(
                 Arrays.asList(fwprep.getPath(), "registry", "-root", root.getPath()));
         if (tree.exists()) cmd.add(tree.getPath());
@@ -91,15 +166,14 @@ final class GuestFiles {
         }
     }
 
-    // fwprep owns the job cache, which a firmware install replaces.
+    /**
+     * fwprep owns the job cache, which a firmware install replaces: `fwprep job` decides what
+     * a root needs (an older prune version, a missing stamp, iDroid's jobs, the guest daemons
+     * present) and changes nothing where it is current, so it runs before every boot.
+     */
     private static void daemonJobs(Context c, File root) {
-        File cache = new File(root, "System/Library/xpc/launchd.plist");
+        if (!new File(root, "System/Library/xpc/launchd.plist").exists()) return;
         try {
-            // A binary plist keeps its strings as they are: the label is in it once the job is.
-            byte[] all = readAll(cache);
-            String jobs = new String(all, java.nio.charset.StandardCharsets.ISO_8859_1);
-            if (jobs.contains("dev.idroid.installd") &&
-                    jobs.contains("dev.idroid.dns") == new File(root, "usr/libexec/idroid-dns").exists()) return;
             File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
             if (!fwprep.exists()) {
                 Log.w(TAG, "no fwprep in this build: cannot register guest daemons");
