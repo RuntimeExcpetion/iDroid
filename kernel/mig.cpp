@@ -673,6 +673,22 @@ uint64_t serve(trap::Ctx& c, Kobj kind, const Request& rq, uint8_t* out, uint32_
       n = r.ports(&name, &disp, 1);
       return 0;
     }
+    case gen::MIG_mach_vm_read_overwrite: {
+      // (source_address, size, dest_address) -> number of bytes copied. Handle the
+      // caller's own task using the guest-checked copy; other task ports are unsupported.
+      if (kind != Kobj::kTask || static_cast<int>(rq.kobj_data) != ipc::current_task() || rq.data_size < 24) {
+        n = r.simple(KERN_INVALID_ARGUMENT);
+        return 0;
+      }
+      const uint64_t src = arg<uint64_t>(rq, 0), size = arg<uint64_t>(rq, 8), dst = arg<uint64_t>(rq, 16);
+      if (size > (64u << 20)) {
+        n = r.simple(KERN_INVALID_ARGUMENT);
+        return 0;
+      }
+      int kr = memobj::vm_copy(src, size, dst);
+      n = kr ? r.simple(kr) : r.simple(KERN_SUCCESS, &size, sizeof size);
+      return 0;
+    }
     case gen::MIG_mach_vm_read: {
       // (address, size) -> data (out-of-line copy), dataCnt; the target task's memory
       uint64_t addr = arg<uint64_t>(rq, 0), size = arg<uint64_t>(rq, 8);
