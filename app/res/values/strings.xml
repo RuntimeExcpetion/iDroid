@@ -12,8 +12,8 @@
     <string name="back">Back</string>
     <string name="retry">Check again</string>
 
-    <string name="welcome_title">Welcome to iDroid</string>
-    <string name="welcome_body">iDroid runs the system of an iPhone, iOS, inside this app.\n\nBefore the first start the app checks this device, then downloads the iOS firmware from Apple\'s servers (about %1$s) and prepares it. The firmware is Apple\'s software: by downloading it you agree to use it under Apple\'s license.\n\nThis takes a while once. You can leave the app during the download.</string>
+    <string name="welcome_title">Welcome to Manet Panel</string>
+    <string name="welcome_body">Manet Panel runs the system of an iPhone, iOS, inside this app.\n\nBefore the first start the app checks this device, then downloads the iOS firmware from Apple\'s servers (about %1$s) and prepares it. The firmware is Apple\'s software: by downloading it you agree to use it under Apple\'s license.\n\nThis takes a while once. You can leave the app during the download.</string>
     <string name="welcome_start">Start</string>
 
     <string name="device_title">This device</string>
@@ -66,13 +66,13 @@
     <string name="phantom_adb_xiaomi">On Xiaomi, Redmi and POCO phones first turn on <b>USB debugging (Security settings)</b> in Developer options: without it the last command is refused.</string>
     <string name="phantom_adb_note">The app cannot read the limit ADB sets. A device restart may undo it; if iOS stops after a restart, run the commands again.</string>
     <string name="battery_item">Battery optimization</string>
-    <string name="battery_off">Off for iDroid</string>
+    <string name="battery_off">Off for Manet Panel</string>
     <string name="battery_on">On: Android may stop the download or iOS in the background</string>
     <string name="battery_allow">Allow running in the background</string>
-    <string name="vendor_hint">On some phones (Xiaomi, Huawei, OPPO, vivo…) also allow iDroid to auto-start and to run in the background in the system\'s app settings.</string>
+    <string name="vendor_hint">On some phones (Xiaomi, Huawei, OPPO, vivo…) also allow Manet Panel to auto-start and to run in the background in the system\'s app settings.</string>
 
     <string name="firmware_title">iOS firmware</string>
-    <string name="firmware_body">%5$s %1$s (%2$s) for %3$s, from Apple\'s servers: %4$s to download, only the parts iDroid uses.</string>
+    <string name="firmware_body">%5$s %1$s (%2$s) for %3$s, from Apple\'s servers: %4$s to download, only the parts Manet Panel uses.</string>
     <string name="firmware_installed">The firmware is installed.</string>
     <string name="firmware_metered">This is a metered connection (mobile data?). The download is %1$s.</string>
     <string name="firmware_download">Download</string>
@@ -102,7 +102,7 @@
     <string name="firmware_delete">Delete the download</string>
 
     <string name="first_boot_title">The first start</string>
-    <string name="first_boot_body">The first start of iOS builds its app registry and Home Screen. That takes <b>about a minute</b>. Later starts are faster.\n\n• Keep iDroid open and the screen on. Do not swipe it away from the recent apps: that stops iOS.\n• Better plugged in: it works the processor hard.\n• Android\'s back gesture from the left edge is iOS\'s back. The volume keys are the iPhone\'s.</string>
+    <string name="first_boot_body">The first start of iOS builds its app registry and Home Screen. That takes <b>about a minute</b>. Later starts are faster.\n\n• Keep Manet Panel open and the screen on. Do not swipe it away from the recent apps: that stops iOS.\n• Better plugged in: it works the processor hard.\n• Android\'s back gesture from the left edge is iOS\'s back. The volume keys are the iPhone\'s.</string>
     <string name="first_boot_start">Start iOS</string>
     <string name="first_boot_no_firmware">The firmware is not installed yet.</string>
 
@@ -112,12 +112,17 @@
 
     <string name="notification_channel">Firmware download</string>
     <string name="notification_title">Downloading the iOS firmware</string>
-    <!-- Installing an IPA file shared to iDroid or opened with it (InstallActivity, Installer). -->
+    <!-- Installing an IPA file shared to Manet Panel or opened with it (InstallActivity, Installer). -->
+    <string name="ipa_pick">Choose an IPA</string>
+    <string name="ipa_pick_detail">Select a file already downloaded to Android</string>
+    <string name="ipa_no_picker">The Android file picker is unavailable.</string>
+    <string name="ipa_queued">IPA sent to the iOS installer. Check the Home Screen or the iOS installation alert.</string>
+    <string name="ipa_queued_restart">IPA copied. Restart iOS to let the installer try it.</string>
     <string name="ipa_target">Install in iOS</string>
     <string name="ipa_not_ipa">Not an IPA file: %1$s</string>
     <string name="ipa_not_zip">%1$s is not an IPA file (not a ZIP archive).</string>
     <string name="ipa_no_payload">%1$s has no app in it (no Payload folder).</string>
-    <string name="ipa_no_ios">Set up iOS in iDroid first.</string>
+    <string name="ipa_no_ios">Set up iOS in Manet Panel first.</string>
     <string name="ipa_no_space">Not enough storage: %1$s needed, %2$s free.</string>
     <string name="ipa_phone_only">Apps are installed on the iPhone: switch to it in Settings first.</string>
     <string name="ipa_read_failed">Could not read %1$s.</string>
@@ -142,19 +147,30 @@
     <string name="settings_device_busy">A firmware is being downloaded or installed. Pause it or let it finish first.</string>
     <string name="settings_feedback">Report a problem</string>
     <string name="settings_feedback_detail">On GitHub: a bug report, a question or an idea</string>
+    <string name="settings_graphics">Graphics for next boot</string>
+    <string name="graphics_auto">Automatic</string>
+    <string name="graphics_cpu">CPU rendering only</string>
+    <string name="graphics_help">If iOS gets stuck on the Apple logo or shows a black screen, try CPU rendering. It can be slower. To apply the change, force stop the Android app, then open it again.</string>
+    <string name="graphics_restart">Graphics mode saved. Force stop the app and reopen it to apply.</string>
+    <string name="graphics_save_failed">Could not save the graphics mode.</string>
+    <string name="tiktok_trace">TikTok startup diagnostic</string>
+    <string name="tiktok_trace_off">Tap to trace the next iOS boot</string>
+    <string name="tiktok_trace_armed">Armed for next boot. Tap to cancel.</string>
+    <string name="tiktok_trace_restart">Force stop Manet Panel, reopen it, and launch TikTok once.</string>
+    <string name="tiktok_trace_failed">Could not save the diagnostic setting.</string>
     <string name="settings_logs">Share logs</string>
     <string name="settings_logs_detail">iOS\'s, the GPU\'s and the setup\'s logs, in a ZIP file</string>
     <string name="logs_collecting">Collecting the logs…</string>
     <string name="logs_failed">Could not collect the logs: %1$s</string>
     <string name="settings_about">About</string>
     <string name="settings_licenses">Licenses</string>
-    <string name="about_body">iDroid runs the system of an iPhone, iOS, inside an Android app, directly on this device\'s processor.</string>
+    <string name="about_body">Manet Panel runs the system of an iPhone, iOS, inside an Android app, directly on this device\'s processor.</string>
     <string name="about_site">Website</string>
     <string name="about_source">Source code</string>
     <string name="about_releases">All releases</string>
-    <string name="about_firmware">The iOS firmware is Apple\'s software, downloaded from Apple\'s servers and used under Apple\'s license; iDroid contains none of it. iDroid is not affiliated with Apple or Google.</string>
-    <string name="about_trademark">The name iDroid and its picture are the project\'s: the license of the code grants no rights to them (TRADEMARKS.md in the source).</string>
-    <string name="licenses_body">iDroid is free software: you can pass it on and change it under the GNU General Public License, version 3 or (at your option) any later version. It comes with no warranty.</string>
+    <string name="about_firmware">The iOS firmware is Apple\'s software, downloaded from Apple\'s servers and used under Apple\'s license; Manet Panel contains none of it. Manet Panel is not affiliated with Apple or Google.</string>
+    <string name="about_trademark">Manet Panel is based on iDroid. The iDroid name and icon belong to the upstream project.</string>
+    <string name="licenses_body">Manet Panel is free software: you can pass it on and change it under the GNU General Public License, version 3 or (at your option) any later version. It comes with no warranty.</string>
     <string name="licenses_gpl">GNU General Public License</string>
     <string name="licenses_notices">Notices of the parts</string>
     <string name="licenses_components">Parts from others</string>
@@ -162,7 +178,7 @@
     <string name="licenses_missing">This build has no %1$s.</string>
 
     <!-- New versions (UpdateCheck). -->
-    <string name="update_title">iDroid %1$s is available (this is %2$s)</string>
+    <string name="update_title">Manet Panel %1$s is available (this is %2$s)</string>
     <string name="update_no_notes">This release has no notes.</string>
     <string name="update_download">Download</string>
     <string name="update_later">Later</string>

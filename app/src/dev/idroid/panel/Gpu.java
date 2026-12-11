@@ -31,7 +31,7 @@ import java.util.zip.ZipFile;
 final class Gpu {
     private static final String TAG = "iDroid";
     /** The host's socket, in the abstract namespace: this app's processes alone may connect. */
-    private static final String SOCKET = "@dev.idroid.panel.gpu";
+    private static final String SOCKET = "@io.github.runtimeexcpetion.manetpanel.gpu";
     /** The Metal bundle: the phone's, and the same marked as watchOS's for the watch. */
     private static final String BUNDLE = "assets/gpu/reims-graphics.bundle/";
     private static final String WATCH_BUNDLE = "assets/gpu-watch/reims-graphics.bundle/";
@@ -40,6 +40,20 @@ final class Gpu {
     static final String[] PROGRAMS = {HOST, "libreims_vgpu_compile.so", "libidroidrelay.so"};
 
     private Gpu() { }
+
+    static boolean bundled(Context c) {
+        return new File(c.getApplicationInfo().nativeLibraryDir, HOST).exists();
+    }
+
+    static boolean softwareOnly(File home) {
+        return new File(home, "no-gpu").exists();
+    }
+
+    static void setSoftwareOnly(File home, boolean enabled) throws IOException {
+        File marker = new File(home, "no-gpu");
+        if (enabled) marker.createNewFile();
+        else java.nio.file.Files.deleteIfExists(marker.toPath());
+    }
 
     /**
      * Mesa's Turnip and what loads it (scripts/build-gpu.sh driver; gpu/README.md), where the
@@ -66,7 +80,7 @@ final class Gpu {
     static List<String> start(Context c, File home) {
         String libs = c.getApplicationInfo().nativeLibraryDir;
         File host = new File(libs, HOST);
-        if (!host.exists() || new File(home, "no-gpu").exists()) return Collections.emptyList();
+        if (!host.exists() || softwareOnly(home)) return Collections.emptyList();
         File dir = new File(home, "gpu"), log = new File(home, "gpu-host.log");
         new File(dir, "tmp").mkdirs();
         try {

@@ -225,8 +225,15 @@ uint32_t task_info(int task, int32_t flavor, int32_t* out, uint32_t cap) {
       memcpy(out, v, 32);
       return 8;
     }
-    case 17:  // TASK_DYLD_INFO: all_image_info_addr, size, format (none registered)
-      return cap < 5 ? cap : 5;
+    case 17: {  // TASK_DYLD_INFO (two 64-bit fields followed by a 32-bit format)
+      if (task != ipc::current_task() || cap < 5) return 0;
+      const auto info = proc::dyld_info();
+      if (!info.address || !info.size) return 0;
+      memcpy(out, &info.address, sizeof info.address);
+      memcpy(out + 2, &info.size, sizeof info.size);
+      out[4] = 1;  // TASK_DYLD_ALL_IMAGE_INFO_64
+      return 5;
+    }
     case 20: {  // MACH_TASK_BASIC_INFO
       uint64_t v[5] = {memsize(), 64ull << 20, 64ull << 20, 0, 0};
       memcpy(out, v, 40);
@@ -327,6 +334,10 @@ uint64_t serve(trap::Ctx& c, Kobj kind, const Request& rq, uint8_t* out, uint32_
       return 0;
     }
     case gen::MIG_task_info_from_user: {
+      if (kind != Kobj::kTask || rq.data_size < 8) {
+        n = r.simple(KERN_INVALID_ARGUMENT);
+        return 0;
+      }
       int32_t flavor = arg<int32_t>(rq, 0);
       uint32_t cnt = arg<uint32_t>(rq, 4);
       if (cnt > 128) cnt = 128;
@@ -671,6 +682,22 @@ uint64_t serve(trap::Ctx& c, Kobj kind, const Request& rq, uint8_t* out, uint32_
       uint32_t name = arg<uint32_t>(rq, 0), disp = arg<uint32_t>(rq, 4);
       if (static_cast<int>(rq.kobj_data) != ipc::current_task()) { n = r.simple(KERN_INVALID_ARGUMENT); return 0; }
       n = r.ports(&name, &disp, 1);
+      return 0;
+    }
+    case gen::MIG_mach_vm_read_overwrite: {
+      // (source_address, size, dest_address) -> number of bytes copied. Handle the
+      // caller's own task using the guest-checked copy; other task ports are unsupported.
+      if (kind != Kobj::kTask || static_cast<int>(rq.kobj_data) != ipc::current_task() || rq.data_size < 24) {
+        n = r.simple(KERN_INVALID_ARGUMENT);
+        return 0;
+      }
+      const uint64_t src = arg<uint64_t>(rq, 0), size = arg<uint64_t>(rq, 8), dst = arg<uint64_t>(rq, 16);
+      if (size > (64u << 20)) {
+        n = r.simple(KERN_INVALID_ARGUMENT);
+        return 0;
+      }
+      int kr = memobj::vm_copy(src, size, dst);
+      n = kr ? r.simple(kr) : r.simple(KERN_SUCCESS, &size, sizeof size);
       return 0;
     }
     case gen::MIG_mach_vm_read: {

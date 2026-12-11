@@ -3,11 +3,16 @@
 package dev.idroid.panel;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
@@ -18,6 +23,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
 import java.io.ByteArrayOutputStream;
@@ -31,6 +37,7 @@ import java.io.InputStream;
  * own (AndroidManifest.xml), so that opening it leaves iOS's where it is.
  */
 public final class SettingsActivity extends Activity {
+    private static final int PICK_IPA = 100;
     private enum Page { MAIN, ABOUT, LICENSES, TEXT }
 
     private static final int WHITE = 0xFFF5F5F7, GREY = 0xFF8E8E93, GREEN = 0xFF3DDC84, RED = 0xFFFF453A,
@@ -139,6 +146,11 @@ public final class SettingsActivity extends Activity {
         LinearLayout g = group(null);
         updateDetail = row(g, getString(R.string.settings_update), getString(R.string.settings_version, version()), v -> checkUpdate());
         if (checking) updateDetail.setText(R.string.update_checking);
+        if (Gpu.bundled(this)) {
+            boolean software = Gpu.softwareOnly(Kernel.home(this));
+            row(group(null), getString(R.string.settings_graphics),
+                    getString(software ? R.string.graphics_cpu : R.string.graphics_auto), v -> chooseGraphics());
+        }
         g = group(getString(R.string.settings_device));
         for (Device d : Device.values()) {
             boolean now = d == Device.current(this);
@@ -153,9 +165,13 @@ public final class SettingsActivity extends Activity {
                     v -> { BatteryLink.setWatchOnCharger(this, !on); go(Page.MAIN); });
         }
         g = group(null);
+        row(g, getString(R.string.ipa_pick), getString(R.string.ipa_pick_detail), v -> pickIpa());
         row(g, getString(R.string.settings_feedback), getString(R.string.settings_feedback_detail), v -> feedback());
         logsDetail = row(g, getString(R.string.settings_logs), getString(R.string.settings_logs_detail), v -> shareLogs());
         if (collecting) logsDetail.setText(R.string.logs_collecting);
+        row(g, getString(R.string.tiktok_trace),
+                getString(Kernel.tikTokTraceArmed(this) ? R.string.tiktok_trace_armed : R.string.tiktok_trace_off),
+                v -> toggleTikTokTrace());
         g = group(null);
         row(g, getString(R.string.settings_about), null, v -> go(Page.ABOUT));
         row(g, getString(R.string.settings_licenses), null, v -> go(Page.LICENSES));
@@ -199,7 +215,7 @@ public final class SettingsActivity extends Activity {
         ImageView icon = new ImageView(this);
         icon.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
         head.addView(icon, new LinearLayout.LayoutParams(dp(88), dp(88)));
-        TextView name = label(head, "iDroid", 24, WHITE);
+        TextView name = label(head, "Manet Panel", 24, WHITE);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         name.setPadding(0, dp(10), 0, 0);
         name.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -268,6 +284,67 @@ public final class SettingsActivity extends Activity {
     }
 
     // ---- what the rows do ----
+
+    @SuppressWarnings("deprecation")
+    private void pickIpa() {
+        if (Setup.needed(this)) {
+            Toast.makeText(this, R.string.ipa_no_ios, Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*");
+        try {
+            startActivityForResult(picker, PICK_IPA);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, R.string.ipa_no_picker, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_IPA || result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        Intent open = new Intent(this, InstallActivity.class).setAction(Intent.ACTION_VIEW)
+                .setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        open.setClipData(ClipData.newRawUri(null, uri));
+        try {
+            startActivity(open);
+        } catch (SecurityException e) {
+            Installer.record(this, "Picker URI permission denied");
+            Toast.makeText(this, getString(R.string.ipa_read_failed, getString(R.string.ipa_pick)), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void toggleTikTokTrace() {
+        boolean armed = !Kernel.tikTokTraceArmed(this);
+        if (!Kernel.armTikTokTrace(this, armed)) {
+            Toast.makeText(this, R.string.tiktok_trace_failed, Toast.LENGTH_LONG).show();
+            return;
+        }
+        render();
+        if (armed) Toast.makeText(this, R.string.tiktok_trace_restart, Toast.LENGTH_LONG).show();
+    }
+
+    private void chooseGraphics() {
+        boolean software = Gpu.softwareOnly(Kernel.home(this));
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(R.string.settings_graphics)
+                .setMessage(R.string.graphics_help)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(software ? R.string.graphics_auto : R.string.graphics_cpu, (dialog, which) -> {
+                    try {
+                        Gpu.setSoftwareOnly(Kernel.home(this), !software);
+                        render();
+                        Toast.makeText(this, R.string.graphics_restart, Toast.LENGTH_LONG).show();
+                    } catch (IOException e) {
+                        android.util.Log.w("iDroid", "cannot save graphics mode", e);
+                        Toast.makeText(this, R.string.graphics_save_failed, Toast.LENGTH_LONG).show();
+                    }
+                })
+                .show();
+    }
 
     private void checkUpdate() {
         if (checking) return;
@@ -346,6 +423,9 @@ public final class SettingsActivity extends Activity {
         s.append("- Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
         s.append("- ROM: ").append(Build.DISPLAY).append('\n');
         s.append("- Kernel: ").append(Setup.kernelRelease()).append('\n');
+        s.append("- Graphics for next boot: ")
+                .append(!Gpu.bundled(c) || Gpu.softwareOnly(Kernel.home(c)) ? "CPU only" : "automatic")
+                .append('\n');
         s.append("- Memory: ").append(Setup.bytes(Setup.totalMemory(c))).append('\n');
         Setup.CpuCheck cpu = Setup.checkCpu();
         String missing = cpu.missingRequired;

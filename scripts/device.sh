@@ -22,7 +22,7 @@
 # run from there as the app's user (run-as may execute the app's files, the app itself may
 # not), beside the package's.
 export ANDROID_SERIAL="${ANDROID_SERIAL:-emulator-5554}"
-PKG=dev.idroid.panel
+PKG=io.github.runtimeexcpetion.manetpanel
 STAGE=/data/local/tmp/idroid
 case "${IDROID_TARGET:-shell}" in
   shell|app|local) ;;

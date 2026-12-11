@@ -9,6 +9,8 @@
 #include <unistd.h>
 
 extern kern_return_t mach_vm_copy(vm_map_t, mach_vm_address_t, mach_vm_size_t, mach_vm_address_t);
+extern kern_return_t mach_vm_read_overwrite(vm_map_read_t, mach_vm_address_t, mach_vm_size_t,
+                                           mach_vm_address_t, mach_vm_size_t*);
 
 static int check_copy(int fd, const void* src, size_t size, int split) {
   int private_flags = MAP_PRIVATE | MAP_ANON;
@@ -313,6 +315,19 @@ static int check_write_only(void) {
   return bad;
 }
 
+static int check_read_overwrite(void) {
+  const char src[] = "unaligned read";
+  char dst[sizeof src + 2];
+  memset(dst, 0x6a, sizeof dst);
+  mach_vm_size_t copied = 0;
+  kern_return_t kr = mach_vm_read_overwrite(mach_task_self(), (mach_vm_address_t)src, sizeof src,
+                                           (mach_vm_address_t)(dst + 1), &copied);
+  int bad = kr != KERN_SUCCESS || copied != sizeof src || memcmp(dst + 1, src, sizeof src) ||
+            dst[0] != 0x6a || dst[sizeof dst - 1] != 0x6a;
+  kr = mach_vm_read_overwrite(mach_task_self(), 0, 1, (mach_vm_address_t)(dst + 1), &copied);
+  return bad || kr != KERN_INVALID_ADDRESS || memcmp(dst + 1, src, sizeof src);
+}
+
 int main(void) {
   const size_t size = 256 * 1024;
   const int private_flags = MAP_PRIVATE | MAP_ANON;
@@ -359,6 +374,9 @@ int main(void) {
          write_only ? "FAIL" : "ok");
   int bad = shared || split || !isolated || read_only || alias || protected_source ||
             unmapped_source || eof || whole || snapshot_prot || small || small_eof || write_only;
+  int read_overwrite = check_read_overwrite();
+  printf("read overwrite: %s\n", read_overwrite ? "FAIL" : "ok");
+  bad |= read_overwrite;
   puts(bad ? "FAILED" : "done");
   return bad;
 }

@@ -16,6 +16,11 @@ namespace idroid::proc {
 void init_first(int32_t pid);
 int32_t self_pid();
 
+// Image-list metadata registered by this task's dyld. Fork inherits it; exec clears it.
+struct DyldInfo { uint64_t address, size; };
+void set_dyld_info(DyldInfo info);
+DyldInfo dyld_info();
+
 // A kernel object shared by every process, created in the first one (names are fixed in
 // proc.cpp: "personas").
 void* shared_slot(const char* name, size_t size);

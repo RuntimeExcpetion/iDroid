@@ -125,7 +125,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private final Object drawLock = new Object();  // one drawing at a time: the link's thread, the main one, a boot's
     private PanelLink link;
 
-    private final BootAnimation animation = new BootAnimation();
+    private final BootAnimation animation;
     private long downSince = SystemClock.uptimeMillis();  // guarded by lock; when iOS was last seen missing
     private long splashStart;          // guarded by lock; when the animation began, 0 while it is not shown
     private long splashFade;           // guarded by lock; when it began to fade into the picture, or 0
@@ -138,6 +138,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     PanelView(Context context) {
         super(context);
+        animation = new BootAnimation(context);
         Device device = Device.current(context);
         defaultAspect = device.aspect;
         watch = device == Device.WATCH;

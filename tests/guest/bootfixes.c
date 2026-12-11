@@ -60,6 +60,17 @@ static void* pidpath_worker(void* arg) {
 int main(void) {
   int bad = 0;
 
+  // dyld registers its real image-list metadata before the guest starts.
+  {
+    task_dyld_info_data_t info = {};
+    mach_msg_type_number_t count = TASK_DYLD_INFO_COUNT;
+    kern_return_t kr = task_info(mach_task_self(), TASK_DYLD_INFO, (task_info_t)&info, &count);
+    int ok = kr == KERN_SUCCESS && count >= 5 && info.all_image_info_addr &&
+             info.all_image_info_size >= 40 && info.all_image_info_format == TASK_DYLD_ALL_IMAGE_INFO_64;
+    printf("task_info TASK_DYLD_INFO: %s\n", ok ? "ok" : "FAIL");
+    bad += !ok;
+  }
+
   // 1. PROC_PIDPATHINFO return value & multithreaded safety.
   {
     pthread_t th[4];
