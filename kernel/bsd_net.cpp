@@ -451,6 +451,9 @@ Sys accept_socket(int fd, uint64_t dst, uint64_t len) {
 
 Sys connect_socket(int fd, Address& dst) {
   Sys result = host(connect(fd, dst.ptr(), dst.len));
+  if (dst.storage.ss_family == AF_INET || dst.storage.ss_family == AF_INET6)
+    ILOG(kConnect, "connect host pid %d (%s) fd %d family %d guest errno %d",
+         getpid(), g_exe_path, fd, dst.storage.ss_family, result.err);
   if (!result.err || result.err == d::EINPROGRESS_) kevent::socket_connecting(fd);
   return result;
 }
@@ -567,6 +570,7 @@ Sys socket_option(int fd, const uint64_t* a, bool get) {
     } else {
       if (getsockopt(fd, level, opt, &value, len) < 0) return Sys::fail(d::err(errno));
       if (value) value = d::err(value);
+      ILOG(kConnect, "connect host pid %d (%s) fd %d SO_ERROR %d", getpid(), g_exe_path, fd, value);
     }
     *gp<int>(a[3]) = value;
     return Sys::ok();
@@ -891,6 +895,7 @@ bool net_call(int n, const uint64_t* a, Sys* out) {
         e = src.read(ep.src, ep.src_len, true);
         if (!e && bind(fd, src.ptr(), src.len) < 0) e = d::err(errno);
       }
+      if (e) ILOG(kConnect, "connectx host pid %d (%s) fd %d guest errno %d", getpid(), g_exe_path, fd, e);
       *out = e ? Sys::fail(e) : connect_socket(fd, dst);
       if (!out->err || out->err == d::EINPROGRESS_) {
         if (a[6]) *gp<size_t>(a[6]) = 0;

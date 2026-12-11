@@ -866,6 +866,9 @@ trap::Sys kill(trap::Ctx& c, const uint64_t* a) {
     ILOG(kMissing, "kill(self, %d): guest signal delivery not implemented", static_cast<int>(a[1]));
     return trap::Sys::ok();
   }
+  if (sig == SIGKILL)
+    ILOG(kKill, "guest SIGKILL request from pid %d (%s) to pid %d (host %d)",
+         self().pid, g_exe_path, gpid, hpid);
   if (::kill(hpid, sig) != 0) return trap::Sys::fail(d::err(errno));
   if (sig == SIGKILL) {
     // Its parent looks for dead children when the process events change: tell it once

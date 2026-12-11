@@ -45,6 +45,16 @@ final class Kernel {
                 .edit().putBoolean("tiktok-next-boot", enabled).commit();
     }
 
+    static boolean webTraceArmed(Context c) {
+        return c.getSharedPreferences("guest-diagnostics", Context.MODE_PRIVATE)
+                .getBoolean("web-next-boot", false);
+    }
+
+    static boolean armWebTrace(Context c, boolean enabled) {
+        return c.getSharedPreferences("guest-diagnostics", Context.MODE_PRIVATE)
+                .edit().putBoolean("web-next-boot", enabled).commit();
+    }
+
     /** The directory of the device the app is now (Device): files/ for the phone. */
     static File home(Context c) {
         return Device.current(c).home(c);
@@ -98,12 +108,19 @@ final class Kernel {
             cmd.add("--panel-port");
             cmd.add(String.valueOf(port));
         }
-        boolean traceTikTok = phone && tikTokTraceArmed(c);
-        if (traceTikTok) java.util.Collections.addAll(cmd, "--log", "trap,load,vm", "--trace-only", "TikTok");
+        boolean traceWeb = phone && webTraceArmed(c);
+        boolean traceTikTok = phone && !traceWeb && tikTokTraceArmed(c);
+        if (traceWeb) {
+            java.util.Collections.addAll(cmd, "--log", "load,connect,kill", "--trace-only",
+                    "SafariViewService,MobileSafari,com.apple.WebKit.Networking,com.apple.WebKit.WebContent,com.apple.WebKit.GPU");
+        } else if (traceTikTok) {
+            java.util.Collections.addAll(cmd, "--log", "trap,load,vm", "--trace-only", "TikTok");
+        }
         cmd.addAll(extra);
         java.util.List<String> program = lines(new File(home, "ikernel.run"));
         if (program.isEmpty()) cmd.add("/sbin/launchd"); else cmd.addAll(program);
-        File output = new File(home, traceTikTok ? "ikernel-tiktok.log" : "ikernel.log");
+        String logName = traceWeb ? "ikernel-web.log" : (traceTikTok ? "ikernel-tiktok.log" : "ikernel.log");
+        File output = new File(home, logName);
         try {
             process = new ProcessBuilder(cmd)
                     .directory(home)
@@ -111,7 +128,10 @@ final class Kernel {
                     .redirectOutput(output)
                     .start();
             bootLog = output;
-            if (traceTikTok) {
+            if (traceWeb) {
+                if (!armWebTrace(c, false)) Log.w(TAG, "could not clear the next-boot web diagnostic");
+                Log.i(TAG, "Web login diagnostic enabled for this boot (" + (gpu.isEmpty() ? "CPU" : "GPU") + ")");
+            } else if (traceTikTok) {
                 if (!armTikTokTrace(c, false)) Log.w(TAG, "could not clear the next-boot diagnostic");
                 Log.i(TAG, "TikTok startup diagnostic enabled for this boot");
             }

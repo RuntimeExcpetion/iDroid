@@ -172,6 +172,11 @@ public final class SettingsActivity extends Activity {
         row(g, getString(R.string.tiktok_trace),
                 getString(Kernel.tikTokTraceArmed(this) ? R.string.tiktok_trace_armed : R.string.tiktok_trace_off),
                 v -> toggleTikTokTrace());
+        if (Device.current(this) == Device.PHONE) {
+            row(g, getString(R.string.web_trace),
+                    getString(Kernel.webTraceArmed(this) ? R.string.tiktok_trace_armed : R.string.tiktok_trace_off),
+                    v -> toggleWebTrace());
+        }
         g = group(null);
         row(g, getString(R.string.settings_about), null, v -> go(Page.ABOUT));
         row(g, getString(R.string.settings_licenses), null, v -> go(Page.LICENSES));
@@ -325,6 +330,16 @@ public final class SettingsActivity extends Activity {
         }
         render();
         if (armed) Toast.makeText(this, R.string.tiktok_trace_restart, Toast.LENGTH_LONG).show();
+    }
+
+    private void toggleWebTrace() {
+        boolean armed = !Kernel.webTraceArmed(this);
+        if (!Kernel.armWebTrace(this, armed)) {
+            Toast.makeText(this, R.string.tiktok_trace_failed, Toast.LENGTH_LONG).show();
+            return;
+        }
+        render();
+        if (armed) Toast.makeText(this, R.string.web_trace_restart, Toast.LENGTH_LONG).show();
     }
 
     private void chooseGraphics() {

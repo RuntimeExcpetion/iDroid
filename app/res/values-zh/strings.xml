@@ -156,6 +156,8 @@
     <string name="tiktok_trace_armed">已为下次启动开启，点击可取消。</string>
     <string name="tiktok_trace_restart">强行停止并重新打开 Manet Panel，再点一次 TikTok。</string>
     <string name="tiktok_trace_failed">无法保存诊断设置。</string>
+    <string name="web_trace">网页登录诊断</string>
+    <string name="web_trace_restart">强行停止并重新打开 Manet Panel，再打开登录网页一次。</string>
     <string name="settings_logs">分享日志</string>
     <string name="settings_logs_detail">iOS、GPU 和安装过程的日志，打包成 ZIP 文件</string>
     <string name="logs_collecting">正在收集日志…</string>
