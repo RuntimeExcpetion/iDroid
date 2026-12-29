@@ -1643,7 +1643,7 @@ void read_guest_string(uint64_t addr, char* out, size_t cap) {
 // a message, a signature, a backtrace and a second message), where abort(), assertions,
 // the Swift runtime, libdispatch and others put the reason before they stop the process.
 // On a phone the reason is in the crash log; here it is logged with the fault.
-void log_crash_messages() {
+static void log_crash_messages(uint64_t pc, uint64_t lr) {
   const uint64_t base = loader::g_cache.base;
   uint32_t images[2];  // imagesOffset, imagesCount
   if (!base || !read_guest(base + 0x1c0, images, sizeof images) || images[1] > 20000) return;
@@ -1661,6 +1661,23 @@ void log_crash_messages() {
       memcpy(&len, cmds + at + 4, 4);
       if (len < 8 || len > size - at) break;
       if (cmd == 0x19 && len >= 72) {  // LC_SEGMENT_64, its sections after 72 bytes, 80 each
+        // Resolve the fault and caller during the existing cache walk. Only
+        // executable segments identify code; data regions can overlap.
+        uint64_t start, span;
+        uint32_t prot;
+        memcpy(&start, cmds + at + 24, 8);
+        memcpy(&span, cmds + at + 32, 8);
+        memcpy(&prot, cmds + at + 60, 4);
+        if (prot & 4) {  // VM_PROT_EXECUTE
+          auto describe = [&](const char* reg, uint64_t addr) {
+            if (!addr || addr < start || addr - start >= span || addr < info.address) return;
+            char path[256];
+            read_guest_string(base + info.path_offset, path, sizeof path);
+            if (*path) logf("  %s image %s + %#llx", reg, path, (unsigned long long)(addr - info.address));
+          };
+          describe("pc", pc);
+          describe("lr", lr);
+        }
         uint32_t nsects;
         memcpy(&nsects, cmds + at + 64, 4);
         for (uint32_t n = 0; n < nsects && 72 + (n + 1) * 80ull <= len; ++n) {
@@ -1684,6 +1701,8 @@ void log_crash_messages() {
     }
   }
 }
+
+void log_crash_messages() { log_crash_messages(0, 0); }
 
 namespace {
 
@@ -1945,7 +1964,10 @@ void crash_report(int sig, siginfo_t* si, ucontext_t* uc, const char* why) {
   logf("ikernel: guest %s (%s pid %d): signal %d code %d pc %#llx lr %#llx sp %#llx fault %#llx", why,
        g_exe_path, proc::self_pid(), sig, si->si_code, (unsigned long long)m.pc, (unsigned long long)m.regs[30],
        (unsigned long long)m.sp, (unsigned long long)reinterpret_cast<uint64_t>(si->si_addr));
-  if (sig == SIGILL && si->si_code == ILL_ILLOPC && (m.pc & 3) == 0 && vm::range_in_guest(m.pc, 4)) {
+  const bool memory_fault = (sig == SIGSEGV || sig == SIGBUS) && si->si_code > 0;
+  if (memory_fault) logf("  esr %#010x", find_esr(m));
+  if ((memory_fault || (sig == SIGILL && si->si_code == ILL_ILLOPC)) &&
+      (m.pc & 3) == 0 && vm::range_in_guest(m.pc, 4)) {
     uint32_t insn = 0;
     if (read_guest(m.pc, &insn, sizeof insn))
       logf("  insn %#010x", insn);
@@ -1957,7 +1979,7 @@ void crash_report(int sig, siginfo_t* si, ucontext_t* uc, const char* why) {
          (unsigned long long)(i + 3 < 31 ? m.regs[i + 3] : 0));
   log_guest_frames(m.regs[29]);
   identify_tweak_culprit(m.pc, m.regs[30], m.regs[29]);
-  log_crash_messages();
+  log_crash_messages(m.pc, m.regs[30]);
 
   kcdata::CrashInfo ci{};
   ci.fault_addr = reinterpret_cast<uint64_t>(si->si_addr);
