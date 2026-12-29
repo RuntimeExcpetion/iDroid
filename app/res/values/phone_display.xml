@@ -4,7 +4,6 @@
     <string name="display_next_boot">Applies at the next iPhone boot.</string>
     <string name="phone_zoom">Interface size</string>
     <string name="phone_quality">Rendering quality</string>
-    <string name="phone_quality_no_clock">no clock in the status bar</string>
     <string name="phone_immersive">Immersive</string>
     <string name="phone_immersive_detail">Gives the iPhone layout more vertical room on phones taller than 21:9, up to 22.5:9, so the picture keeps its shape and fills the screen instead of leaving black bars. The iPhone 14 interface-size preset stays 390 × 844 pt, so that choice can still leave bars. Applies at the next iPhone boot. Pixel-perfect display still centers the picture at 1:1 and can leave black bars.</string>
     <string name="phone_pixel_perfect">Pixel-perfect display</string>
@@ -17,8 +16,9 @@
     <string name="phone_points_auto_min">Auto · %1$d pt (%2$s at %3$d×, smallest width)</string>
     <string name="phone_points_auto_fallback">Auto · %1$d pt (%2$s at %3$d×)</string>
     <string name="phone_points_auto_cpu">Auto · if using the CPU, %1$d pt (%2$s at 2×)</string>
-    <string name="phone_next_boot">Saved. Force stop iDroid in Android app settings and reopen it to apply. Default is 390 pt at 3×.</string>
-    <string name="phone_quality_auto">Auto · 2× with Android Battery Saver at boot, otherwise 3×</string>
+    <string name="phone_next_boot">Saved. Force stop iDroid in Android app settings and reopen it to apply. Default is Auto.</string>
+    <string name="phone_quality_auto">Auto · 2× on mid/low-tier devices or with Android Battery Saver at boot, otherwise 3×</string>
+    <string name="phone_quality_auto_resolved">Auto · %1$d× · %2$s</string>
     <string name="settings_dynamic_island">Dynamic Island</string>
     <string name="settings_dynamic_island_off">Off</string>
     <string name="settings_dynamic_island_activities">With Live Activities</string>

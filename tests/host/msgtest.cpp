@@ -2433,6 +2433,39 @@ static void* destroy_task(void* arg) {
   ipc::task_destroy(t, ipc::pid_of_task(t));
   return nullptr;
 }
+
+// Firefox's IPC broker (ipc_channel_posix.cc BrokerTransferSendRight) makes a receive right in
+// a content process's space through that process's task port, then gives it a queue limit of 1
+// there with mach_port_set_attributes on the same task port. A refusal ends every tab.
+static void set_attributes_in_another_task() {
+  const int me = ipc::current_task();
+  const int32_t cpid = 7531;
+  const int child = ipc::task_create_for_spawn(cpid, me);
+  ipc::become_task(child);
+  const uint32_t p = ipc::port_allocate(1 /*MACH_PORT_RIGHT_RECEIVE*/);
+  ipc::become_task(me);
+  const int32_t ql1 = 1;
+  check(child >= 0 && p &&
+            ipc::port_set_attributes_task(child, cpid, p, 1 /*MACH_PORT_LIMITS_INFO*/, &ql1, 1) == 0,
+        "set_attributes_task: another task's receive right takes qlimit=1");
+  int32_t limits[1] = {0};
+  uint32_t lcnt = 1;
+  ipc::become_task(child);
+  const bool seen = guest_port_get_attributes(p, 1, limits, &lcnt) == 0 && lcnt == 1 && limits[0] == 1;
+  ipc::become_task(me);
+  check(seen, "set_attributes_task: the limit is the port's, as that task sees it");
+  check(ipc::port_set_attributes_task(child, cpid + 1, p, 1, &ql1, 1) == 16 /*KERN_INVALID_TASK*/,
+        "set_attributes_task: a task port made for another pid is KERN_INVALID_TASK");
+  check(ipc::port_set_attributes_task(child, cpid, 0xDEADFFFFu, 1, &ql1, 1) == 15 /*KERN_INVALID_NAME*/,
+        "set_attributes_task: a name that task does not hold is KERN_INVALID_NAME");
+  const int32_t big = 1025;
+  check(ipc::port_set_attributes_task(child, cpid, p, 1, &big, 1) == 18 /*KERN_INVALID_VALUE*/,
+        "set_attributes_task: qlimit above 1024 is KERN_INVALID_VALUE there too");
+  ipc::task_destroy(child, cpid);
+  check(ipc::port_set_attributes_task(child, cpid, p, 1, &ql1, 1) == 16 /*KERN_INVALID_TASK*/,
+        "set_attributes_task: an ended task is KERN_INVALID_TASK");
+}
+
 static void receive_rights_in_circles() {
   const int me = ipc::current_task();
   const int t = ipc::task_create_for_spawn(7501, me);
@@ -2626,6 +2659,7 @@ int main(int argc, char** argv) {
   calendar_clock_right();
   deallocate_port_set();
   receive_rights_in_circles();
+  set_attributes_in_another_task();
 
   sender_test(port);
   Received virt = roundtrip(port, 1, 64);  // MACH_MSG_VIRTUAL_COPY

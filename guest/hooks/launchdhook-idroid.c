@@ -48,9 +48,9 @@ static int idroidSpawnWith(IDroidSpawnFn spawn, pid_t *restrict pid, const char 
         idroidEnsureRootHideLoaderLink(path, root);
     }
 
-    // Only launchd re-executing itself is left alone. Every other child chain-loads
-    // SystemHook-idroid.dylib; SystemHook itself honors DISABLE_TWEAKS, safe mode,
-    // and kern.idroid.tweaks.
+    // Only launchd re-executing itself is left alone. With a package environment every other
+    // child chain-loads SystemHook-idroid.dylib (idroidInsertHooksFor); SystemHook itself
+    // honors DISABLE_TWEAKS, safe mode, and kern.idroid.tweaks.
     if (!path || strcmp(path, "/sbin/launchd") == 0)
         return spawn(pid, path, actions, attributes, argv, envp);
 

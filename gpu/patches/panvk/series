@@ -1,1 +1,4 @@
 kbase-limit-command-stream-waits-to-reported-scorebo.patch
+kbase-support-uAPI-1.5-CS_TILER_HEAP_INIT-and-MEM_EX.patch
+panvk-refresh-input-attachment-map-ZSD-and-DCD2-on-R.patch
+panvk-release-all-command-pool-BOs-on-reset-trim-and.patch

@@ -189,9 +189,28 @@ static void testInjectionEnvironment(void) {
     IDroidInjectionEnvironment again = idroidInsertHookLibraries(env.values, IDROID_ROOTHIDE_ROOT, extras, 1);
     assert(again.values == NULL);
     idroidFreeEnvironment(&env);
+
+    // Without a package environment nothing is inserted.
+    const IDroidInsertedLibraries none = {{0}, 0};
+    assert(idroidInsertHooksFor(enabled, NULL, &none).values == NULL);
+    assert(idroidInsertHooksFor(enabled, "", &none).values == NULL);
+    env = idroidInsertHooksFor(enabled, IDROID_ROOTHIDE_ROOT, &none);
+    assert(env.values != NULL);
+    assert(strcmp(idroidEnvValue(env.values, "DYLD_INSERT_LIBRARIES"), IDROID_SYSTEM_HOOK) == 0);
+    idroidFreeEnvironment(&env);
+}
+
+static void testProgramsWithoutTweaks(void) {
+    // Both use os_log_set_client_type(), which aborts in a process that has logged.
+    assert(idroidNeverLoadsTweaks("GSSCred"));
+    assert(idroidNeverLoadsTweaks("usermanagerd"));
+    assert(idroidNeverLoadsTweaks("logd"));
+    assert(!idroidNeverLoadsTweaks("SpringBoard"));
+    assert(!idroidNeverLoadsTweaks("GSSCredential"));
 }
 
 int main(void) {
+    testProgramsWithoutTweaks();
     testBootRoot();
     testLoaderLinks();
     testInjectionEnvironment();

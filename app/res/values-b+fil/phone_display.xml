@@ -4,7 +4,6 @@
     <string name="display_next_boot">Malalapat sa susunod na pag-boot ng iPhone.</string>
     <string name="phone_zoom">Laki ng interface</string>
     <string name="phone_quality">Kalidad ng rendering</string>
-    <string name="phone_quality_no_clock">walang orasan sa status bar</string>
     <string name="phone_pixel_perfect">Pixel-perfect na display</string>
     <string name="phone_pixel_perfect_detail">Isinesentro ang display ng iPhone sa 1:1 na may mga itim na bar kapag kasya. Pinapaliit ito upang magkasya sa mas maliliit na window.</string>
     <string name="phone_points">%1$d pt ang lapad · mas kaunting point ay nagpapalaki sa interface</string>
@@ -14,8 +13,6 @@
     <string name="phone_points_auto_min">Auto · %1$d pt (%2$s sa %3$d×, pinakamaliit na lapad)</string>
     <string name="phone_points_auto_fallback">Auto · %1$d pt (%2$s sa %3$d×)</string>
     <string name="phone_points_auto_cpu">Auto · kung ginagamit ang CPU, %1$d pt (%2$s sa 2×)</string>
-    <string name="phone_next_boot">Na-save. I-force stop ang iDroid sa mga setting ng app ng Android at buksan muli upang mailapat. Default ay 390 pt sa 3×.</string>
-    <string name="phone_quality_auto">Auto · 2× kapag naka-on ang Battery Saver ng Android sa pag-boot, kung hindi ay 3×</string>
     <string name="settings_dynamic_island">Dynamic Island</string>
     <string name="settings_dynamic_island_off">Naka-off</string>
     <string name="settings_dynamic_island_activities">May Live Activities</string>

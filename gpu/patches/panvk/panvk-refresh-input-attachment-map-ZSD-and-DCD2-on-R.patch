@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: weishu <twsxtd@gmail.com>
+Date: Tue, 29 Dec 2026 19:25:40 +0800
+Subject: [PATCH] panvk: refresh input attachment map, ZSD, and DCD2 on
+ RENDER_STATE change
+
+prepare_iam_sysvals() packs iam[i].target and iam[i].conversion from
+cmdbuf->state.gfx.render (bound_attachments, color_attachments.fmts,
+flags, and z_attachment.fmt), which change on every vkCmdBeginRendering()
+via PANVK_CMD_GRAPHICS_DIRTY_RENDER_STATE.
+
+Because cmd_prepare_draw_sysvals() only checked
+dyn_gfx_state_dirty(cmdbuf, INPUT_ATTACHMENT_MAP), consecutive dynamic
+renderings in one command buffer that keep the default identity input
+attachment map never refreshed sysvals.iam when attachment formats or
+bound attachments changed (e.g. an RGBA16F pass followed by a BGRA8_UNORM
+pass using VK_EXT_shader_tile_image or SubpassInput). LD_TILE then decoded
+a 32-bit BGRA8 tile buffer with a stale 64-bit RGBA16F conversion word,
+producing solid red corruption on programmable-blending draws.
+
+For the same reason, include gfx_state_dirty(cmdbuf, RENDER_STATE) in CSF
+prepare_ds() (build_zsd() checks has_depth_att()/has_stencil_att()) and
+prepare_dcd() dcd2_dirty (build_dcd_flags() derives DCD2.read_mask from
+render.bound_attachments and v13+ z_write_or_stencil from
+has_stencil_att(), matching dcd0_dirty and dcd1_dirty).
+
+Upstream-Status: Pending
+Signed-off-by: weishu <twsxtd@gmail.com>
+---
+ src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c | 6 ++++--
+ src/panfrost/vulkan/panvk_vX_cmd_draw.c     | 3 ++-
+ 2 files changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c b/src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c
+index 777942a5f2c0d9b1c59a09d2a3944693342e1089..4891b413559bf2f9609c6bdd65a3d530dddfa916 100644
+--- a/src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c
++++ b/src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c
+@@ -2400,7 +2400,8 @@ prepare_ds(struct panvk_cmd_buffer *cmdbuf, struct pan_earlyzs_state earlyzs)
+                 dyn_gfx_state_dirty(cmdbuf, RS_DEPTH_BIAS_FACTORS) ||
+                 dyn_gfx_state_dirty(cmdbuf, MS_ALPHA_TO_COVERAGE_ENABLE) ||
+                 dyn_gfx_state_dirty(cmdbuf, INPUT_ATTACHMENT_MAP) ||
+-                fs_user_dirty(cmdbuf) || gfx_state_dirty(cmdbuf, OQ);
++                fs_user_dirty(cmdbuf) || gfx_state_dirty(cmdbuf, OQ) ||
++                gfx_state_dirty(cmdbuf, RENDER_STATE);
+ 
+    if (!dirty)
+       return VK_SUCCESS;
+@@ -2717,7 +2718,8 @@ prepare_dcd(struct panvk_cmd_buffer *cmdbuf,
+       panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_VERTEX_TILER);
+    bool dcd2_dirty = fs_user_dirty(cmdbuf) ||
+                      dyn_gfx_state_dirty(cmdbuf, INPUT_ATTACHMENT_MAP) ||
+-                     dyn_gfx_state_dirty(cmdbuf, COLOR_ATTACHMENT_MAP);
++                     dyn_gfx_state_dirty(cmdbuf, COLOR_ATTACHMENT_MAP) ||
++                     gfx_state_dirty(cmdbuf, RENDER_STATE);
+ #if PAN_ARCH >= 13
+    dcd2_dirty |= dyn_gfx_state_dirty(cmdbuf, MS_ALPHA_TO_COVERAGE_ENABLE) ||
+                  dyn_gfx_state_dirty(cmdbuf, DS_DEPTH_TEST_ENABLE) ||
+diff --git a/src/panfrost/vulkan/panvk_vX_cmd_draw.c b/src/panfrost/vulkan/panvk_vX_cmd_draw.c
+index 04493dbb86feaab736954634493d368f4c60e730..d2ecd7e649b2f08e5d135deb1e1aa6edc83b870b 100644
+--- a/src/panfrost/vulkan/panvk_vX_cmd_draw.c
++++ b/src/panfrost/vulkan/panvk_vX_cmd_draw.c
+@@ -1041,7 +1041,8 @@ panvk_per_arch(cmd_prepare_draw_sysvals)(struct panvk_cmd_buffer *cmdbuf,
+ 
+    }
+ 
+-   if (dyn_gfx_state_dirty(cmdbuf, INPUT_ATTACHMENT_MAP))
++   if (dyn_gfx_state_dirty(cmdbuf, INPUT_ATTACHMENT_MAP) ||
++       gfx_state_dirty(cmdbuf, RENDER_STATE))
+       prepare_iam_sysvals(cmdbuf, dirty_sysvals);
+ 
+    prepare_gs_viewports(cmdbuf, dirty_sysvals);

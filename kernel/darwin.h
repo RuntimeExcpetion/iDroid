@@ -174,13 +174,13 @@ uint32_t get_guest_flags(const char* host_path, int fd, bool follow = true, uint
 // whose own XNU keeps (tests/abi/deviations.txt).
 int set_guest_crtime(const char* host_path, int fd, int64_t sec, int64_t nsec, bool follow = true);
 bool get_guest_crtime(const char* host_path, int fd, bool follow, int64_t* sec, int64_t* nsec);
-// A file's ACL (kauth_filesec), kept beside the file in kAclAttr so that setattrlist's
-// ATTR_CMN_EXTENDED_SECURITY and getattrlist's answer to it round-trip (needed by bird's
-// libfssync when creating an FPFS domain). Only regular files and directories keep one:
-// Linux has no user.* xattrs on a symbolic link. The stored bytes are not evaluated for
-// access control: the host enforces permissions. set with len == 0 removes the attribute;
-// get returns the number of bytes read, or 0 when none is stored. follow applies to
-// host_path; an fd is read as the file it refers to.
+// A file's ACL (kauth_filesec), kept beside the file in kAclAttr so that what setattrlist's
+// ATTR_CMN_EXTENDED_SECURITY and the *chmod_extended calls set, getattrlist and the
+// *stat64_extended calls give back (needed by bird when creating an FPFS domain). Only regular
+// files and directories keep one: Linux has no user.* xattrs on a symbolic link. The stored
+// bytes are not evaluated for access control: the host enforces permissions. set with len == 0
+// removes the attribute; get returns the number of bytes read, or 0 when none is stored. follow
+// applies to host_path; an fd is read as the file it refers to.
 int set_guest_acl(const char* host_path, int fd, bool follow, const void* data, size_t len);
 ssize_t get_guest_acl(const char* host_path, int fd, bool follow, void* data, size_t cap);
 // XNU (APFS) moves the creation time back to a modification time set before it, by utimes,

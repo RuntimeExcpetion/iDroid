@@ -9,6 +9,7 @@
 //   scripts/test-host.sh
 #include <fcntl.h>
 #include <sys/socket.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <sys/un.h>
@@ -588,6 +589,11 @@ int main() {
   check(darwin::set_guest_crtime(bdir, -1, 1500000001, 8) == 0 &&
             darwin::get_guest_crtime(nullptr, dfd, false, &sec, &nsec) && sec == 1500000001 && nsec == 8,
         "creation time through a directory's O_SYMLINK descriptor, not followed");
+  if (dfd >= 0) close(dfd);
+  // Darwin's O_EVTONLY descriptor is an ordinary one: bird locks a folder's.
+  dfd = open(bdir, darwin::open_flags_to_linux(darwin::O_EVTONLY_ | darwin::O_NOFOLLOW_ | darwin::O_NONBLOCK_, bdir));
+  check(dfd >= 0 && flock(dfd, LOCK_EX | LOCK_NB) == 0 && syscall(SYS_getdents64, dfd, dents, sizeof dents) > 0,
+        "O_EVTONLY opens a directory to be locked and listed");
   if (dfd >= 0) close(dfd);
   rmdir(bdir);
 

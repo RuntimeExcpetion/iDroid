@@ -46,20 +46,23 @@ the user chooses PanVK over a working vendor driver.
    in `gpu/README.md`. This is a conservative workaround rather than a conformance claim:
    re-test future PanVK releases with `IDROID_VULKAN_HIDE_FEEDBACK_LOOP=0`.
 3. **Zero-copy MediaTek `AHardwareBuffer` display (`gpu/host/display_out.hpp`):**
-   When running on PanVK, `DisplayOut` allocates linear uncompressed `AImageReader` buffers
+   When running on PanVK, `DisplayOut` allocates linear uncompressed buffers
    (`GPU_FRAMEBUFFER | GPU_SAMPLED_IMAGE | CPU_READ_OFTEN`, without `COMPOSER_OVERLAY`) and
-   waits on PanVK's acquire fence (`poll` with `EINTR` retry; timed-out frames are returned
-   via `AImage_deleteAsync` without publishing) before handing the buffer to the app,
-   avoiding black frames on MediaTek SurfaceFlinger while keeping hardware AFBC enabled on
-   internal offscreen render targets.
-   PanVK stays with the image reader where other drivers present the library's own buffers
-   (`DisplayOut::presents_ring`): there the wait would hold the window's render thread, which
-   nearly halved the Home Screen's frame rate on a Mali-G610. To test a newer PanVK with the
-   ring, put `--env` and `IDROID_PRESENT_RING=1` in `files/gpu-host.args`, a line each; `0`
-   gives any other driver the image reader.
+   waits on PanVK's acquire fence (`poll` with `EINTR` retry; timed-out frames are released
+   without publishing) before handing the buffer to the app, avoiding black frames on MediaTek
+   SurfaceFlinger while keeping hardware rendering zero-copy.
+   PanVK presents through the direct AHB ring (`DisplayOut::presents_ring`) like other drivers:
+   `metal2vulkan-runtime` keeps PanVK on a single Vulkan queue (so CSF `kbase` release barriers
+   wait on the GPU ring via `pan_kmod_kbase_sync_csf_wait_seq` and export an async `sync_file`
+   without a cross-queue CPU wait), and `DisplayOut::panvk_ahb_loop` polls each acquire fence on
+   a dedicated FIFO worker thread so the window's render thread never blocks on GPU completion.
+   To force the `AImageReader` fallback, put `--env` and `IDROID_PRESENT_RING=0` in
+   `files/gpu-host.args`, a line each (`1` forces the ring).
 4. **Runtime tuning (`app/src/dev/idroid/panel/Gpu.java`):**
-   - Keeps refresh rate at 60 Hz only when running under `M2V_SMALL_FLOOR=1` (e.g. 2-core
-     Mali-G57); GPUs that pass the standard floor keep native high refresh rates (e.g. 120 Hz).
+   - Caps Auto refresh rate at 60 Hz on `M2V_SMALL_FLOOR=1` GPUs (e.g. 2-core Mali-G57) and
+     low-RAM devices (<= 6.5 GiB usable RAM) so high-refresh panels do not saturate GPU
+     bandwidth or swap; full-floor PanVK GPUs with > 6.5 GiB RAM keep native high refresh
+     rates (e.g. 120 Hz).
    - Enables Mesa's size-bounded disk shader cache (`MESA_SHADER_CACHE_DIR`, 512 MiB) and
      async submit thread (`MESA_VK_ENABLE_SUBMIT_THREAD=1`).
 5. **Present wait ceiling (`gpu/host/gpu-host.cpp`):**

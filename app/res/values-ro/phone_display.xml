@@ -4,7 +4,6 @@
     <string name="display_next_boot">Se aplică la următoarea pornire a iPhone-ului.</string>
     <string name="phone_zoom">Dimensiunea interfeței</string>
     <string name="phone_quality">Calitatea randării</string>
-    <string name="phone_quality_no_clock">fără ceas în bara de stare</string>
     <string name="phone_immersive">Imersiv</string>
     <string name="phone_immersive_detail">Oferă interfeței iPhone mai mult spațiu pe verticală pe telefoanele mai alungite de 21:9, până la 22,5:9, astfel încât imaginea își păstrează proporțiile și umple ecranul în loc să lase benzi negre. Presetarea iPhone 14 pentru dimensiunea interfeței rămâne la 390 × 844 pt, deci cu ea pot rămâne benzi. Se aplică la următoarea pornire a iPhone-ului. Afișarea pixel cu pixel centrează în continuare imaginea la 1:1 și poate lăsa benzi negre.</string>
     <string name="phone_pixel_perfect">Afișare pixel cu pixel</string>
@@ -17,8 +16,6 @@
     <string name="phone_points_auto_min">Auto · %1$d pt (%2$s la %3$d×, lățime minimă)</string>
     <string name="phone_points_auto_fallback">Auto · %1$d pt (%2$s la %3$d×)</string>
     <string name="phone_points_auto_cpu">Auto · dacă se folosește CPU, %1$d pt (%2$s la 2×)</string>
-    <string name="phone_next_boot">Salvat. Oprește forțat iDroid din setările aplicației Android și redeschide-l pentru a aplica. Valoarea implicită este 390 pt la 3×.</string>
-    <string name="phone_quality_auto">Auto · 2× dacă Economisirea bateriei Android este activă la pornire, altfel 3×</string>
     <string name="settings_dynamic_island">Dynamic Island</string>
     <string name="settings_dynamic_island_off">Dezactivat</string>
     <string name="settings_dynamic_island_activities">Cu Activități live</string>

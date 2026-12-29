@@ -1,0 +1,121 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: weishu <twsxtd@gmail.com>
+Date: Tue, 29 Dec 2026 20:51:12 +0800
+Subject: [PATCH] panvk: release all command-pool BOs on reset/trim and tighten
+ retention cap
+
+panvk_ResetCommandPool() previously cleaned only tls_big_bo_pool and
+varying_big_bo_pool, and did so before vk_common_ResetCommandPool()
+returned each command buffer's BOs back into the pool's free_bos lists.
+Regular 64 KiB slab pools (cs_bo_pool, desc_bo_pool, varying_bo_pool,
+tls_bo_pool) were therefore never released even when the application
+passed VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT.
+
+In addition, PanVK did not implement panvk_TrimCommandPool(), falling
+back to vk_common_TrimCommandPool(), which destroys recycled command
+buffer wrappers without freeing BOs sitting in pool->*_bo_pool.free_bos.
+
+Finally, PANVK_BO_POOL_MAX_RETAINED was 16 MiB per sub-pool (48 MiB per
+CSF VkCommandPool), allowing applications with a warm command-pool cache
+(such as metal2vulkan's 48 idle recorders) to retain ~250 MiB of 64 KiB
+/dev/mali0 command-pool slabs on a 6 GB phone.
+
+Fix all three:
+- Clean up all six BO pools after vk_common_ResetCommandPool() when
+  VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT is set.
+- Implement panvk_TrimCommandPool() calling vk_command_pool_trim()
+  followed by panvk_cmd_pool_cleanup_bo_pools().
+- Lower PANVK_BO_POOL_MAX_RETAINED from 16 MiB to 2 MiB (32 x 64 KiB
+  slabs per sub-pool = up to 6 MiB per warm CSF command pool).
+
+Upstream-Status: Pending
+Signed-off-by: weishu <twsxtd@gmail.com>
+---
+ src/panfrost/vulkan/panvk_cmd_pool.c | 42 +++++++++++++++++++---------
+ src/panfrost/vulkan/panvk_mempool.h  |  7 +++--
+ 2 files changed, 34 insertions(+), 15 deletions(-)
+
+diff --git a/src/panfrost/vulkan/panvk_cmd_pool.c b/src/panfrost/vulkan/panvk_cmd_pool.c
+index 9c0d4ee8e29373a0ed89162cae86fd83c97323ac..4ec3a3fee5e4158a09bb100166e0b23293d2a6de 100644
+--- a/src/panfrost/vulkan/panvk_cmd_pool.c
++++ b/src/panfrost/vulkan/panvk_cmd_pool.c
+@@ -49,6 +49,17 @@ panvk_CreateCommandPool(VkDevice _device,
+    return VK_SUCCESS;
+ }
+ 
++static void
++panvk_cmd_pool_cleanup_bo_pools(struct panvk_cmd_pool *pool)
++{
++   panvk_bo_pool_cleanup(&pool->cs_bo_pool);
++   panvk_bo_pool_cleanup(&pool->desc_bo_pool);
++   panvk_bo_pool_cleanup(&pool->varying_bo_pool);
++   panvk_bo_pool_cleanup(&pool->varying_big_bo_pool);
++   panvk_bo_pool_cleanup(&pool->tls_bo_pool);
++   panvk_bo_pool_cleanup(&pool->tls_big_bo_pool);
++}
++
+ VKAPI_ATTR void VKAPI_CALL
+ panvk_DestroyCommandPool(VkDevice _device, VkCommandPool commandPool,
+                          const VkAllocationCallbacks *pAllocator)
+@@ -61,12 +72,7 @@ panvk_DestroyCommandPool(VkDevice _device, VkCommandPool commandPool,
+ 
+    vk_command_pool_finish(&pool->vk);
+ 
+-   panvk_bo_pool_cleanup(&pool->cs_bo_pool);
+-   panvk_bo_pool_cleanup(&pool->desc_bo_pool);
+-   panvk_bo_pool_cleanup(&pool->varying_bo_pool);
+-   panvk_bo_pool_cleanup(&pool->varying_big_bo_pool);
+-   panvk_bo_pool_cleanup(&pool->tls_bo_pool);
+-   panvk_bo_pool_cleanup(&pool->tls_big_bo_pool);
++   panvk_cmd_pool_cleanup_bo_pools(pool);
+ 
+    list_for_each_entry_safe(struct panvk_cmd_pool_obj, obj, &pool->push_sets,
+                             node) {
+@@ -83,12 +89,22 @@ panvk_ResetCommandPool(VkDevice _device, VkCommandPool commandPool,
+ {
+    VK_FROM_HANDLE(panvk_cmd_pool, pool, commandPool);
+ 
+-   const bool release_resources =
+-      (flags & VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT) != 0;
+-   if (release_resources) {
+-      panvk_bo_pool_cleanup(&pool->tls_big_bo_pool);
+-      panvk_bo_pool_cleanup(&pool->varying_big_bo_pool);
+-   }
++   VkResult result = vk_common_ResetCommandPool(_device, commandPool, flags);
++   if (result != VK_SUCCESS)
++      return result;
++
++   if (flags & VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT)
++      panvk_cmd_pool_cleanup_bo_pools(pool);
++
++   return VK_SUCCESS;
++}
++
++VKAPI_ATTR void VKAPI_CALL
++panvk_TrimCommandPool(VkDevice _device, VkCommandPool commandPool,
++                      VkCommandPoolTrimFlags flags)
++{
++   VK_FROM_HANDLE(panvk_cmd_pool, pool, commandPool);
+ 
+-   return vk_common_ResetCommandPool(_device, commandPool, flags);
++   vk_command_pool_trim(&pool->vk, flags);
++   panvk_cmd_pool_cleanup_bo_pools(pool);
+ }
+diff --git a/src/panfrost/vulkan/panvk_mempool.h b/src/panfrost/vulkan/panvk_mempool.h
+index 1a385fb67bd31215dbdd2299b8efca64fbd20698..1689f99df4e351be394cbdd0860adeec08befea2 100644
+--- a/src/panfrost/vulkan/panvk_mempool.h
++++ b/src/panfrost/vulkan/panvk_mempool.h
+@@ -16,8 +16,11 @@
+ 
+ /* What a BO pool keeps for reuse is bounded: an application that never trims its command pools
+  * (DXVK does not) would otherwise hold the BOs of its heaviest frame, per command pool, for
+- * good. BOs returned beyond the bound, and single BOs too big to be worth keeping, are freed. */
+-#define PANVK_BO_POOL_MAX_RETAINED (16ull << 20)
++ * good. Each CSF command pool owns three BO pools (CS, descriptors, TLS), so a 2 MiB cap per
++ * sub-pool (32 x 64 KiB slabs) absorbs heavy frames without retaining hundreds of MiB across
++ * idle pools. BOs returned beyond the bound, and single BOs too big to be worth keeping, are
++ * freed. */
++#define PANVK_BO_POOL_MAX_RETAINED (2ull << 20)
+ #define PANVK_BO_POOL_MAX_BO_SIZE  (4ull << 20)
+ 
+ struct panvk_bo_pool {

@@ -752,10 +752,14 @@ static constexpr uint16_t kSupportedFreqs[] = {
 };
 constexpr size_t kNumSupportedFreqs = sizeof(kSupportedFreqs) / sizeof(kSupportedFreqs[0]);
 
-void snapshot_scans_locked() {
+void snapshot_scans_locked(const uint32_t* channels = nullptr, uint32_t count = 0) {
   g_shared->has_active_scans = g_shared->has_latest_scans;
   g_shared->active_scan_count = g_shared->latest_scan_count;
   g_shared->scan_index = 0;
+  // Only the snapshot taken for SCAN_REQ is restricted to its channels.
+  // Android announces subsequent tables separately, even when deferred until EIO.
+  g_shared->scan_channel_count = count;
+  if (count) std::copy_n(channels, count, g_shared->scan_channels);
   g_shared->deferred_scan_pending = false;
   std::copy_n(g_shared->latest_scans, g_shared->active_scan_count, g_shared->active_scans);
 }
@@ -1074,10 +1078,8 @@ Sys handle_set_a80211(const A80211Req& req) {
           shm::Hold hold(g_shared->lock);
           // Snapshot latest Android scan cache at scan-request boundary and keep it pinned until
           // the guest drains SCAN_RESULT through the terminating EIO.
-          snapshot_scans_locked();
+          snapshot_scans_locked(ch_list, ch_count);
           g_shared->scan_enumerating = true;
-          g_shared->scan_channel_count = ch_count;
-          if (ch_count) memcpy(g_shared->scan_channels, ch_list, ch_count * sizeof(uint32_t));
           // Always emit SCAN_DONE so guest scan requests complete even when Android denies scan
           // access (falling back to the associated network), and debounce kCmdScan uniformly.
           push_80211_event_locked(kEvtScanDone);

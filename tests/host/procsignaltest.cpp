@@ -552,6 +552,53 @@ int main() {
       return 1;
     }
     puts("ok jetsam knows such a daemon by its start, and idle-exit and swap use spare the same ones");
+
+    // An active early-shed .appex (tier 0, RunningBoard-managed without DirtyState::kTracked)
+    // that respawns immediately after being shed is pinned by started_ns while pct >= low_pct,
+    // and can still be shed once host memory drops below low_pct.
+    snprintf(child.path, sizeof child.path,
+             "/System/Library/PrivateFrameworks/PosterBoard.framework/PlugIns/"
+             "MercuryPosterExtension.appex/MercuryPosterExtension");
+    auto start_appex = [&](int64_t at) {
+      child.killed_by = 0;
+      child.dirty = {};
+      child.memstat = {};
+      child.started_ns = at;
+    };
+    auto run_appex = [&](int from, int to, int back) {
+      calls = 0;
+      for (int s = from; s < to; ++s) {
+        fake_now = start + s * kSec;
+        const int before = calls;
+        p::shed_under_pressure();
+        if (calls != before) start_appex(fake_now + back * kSec);
+      }
+      return calls;
+    };
+    // 6 GB host (5.33 GiB usable = 5585744 kB) at 15% avail (< ondemand_pct 16%, >= low_pct 12%)
+    // with 35% swap used triggers tier-0 shedding via both ondemand_pct and swap_pressure_policy.
+    snprintf(fake_meminfo, sizeof fake_meminfo,
+             "MemTotal: 5585744 kB\nMemAvailable: %ld kB\nSwapTotal: 4194304 kB\nSwapFree: %ld kB\n",
+             5585744L * 15 / 100 + 1, 4194304L - 5585744L * 35 / 100);
+    start_appex(start + 3900 * kSec);
+    const int appex_ondemand = run_appex(3901, 4500, 3);
+    // Drop below low_pct (10% < 12%): even a pinned appex must be sheddable under real low memory.
+    snprintf(fake_meminfo, sizeof fake_meminfo,
+             "MemTotal: 5585744 kB\nMemAvailable: %ld kB\nSwapTotal: 4194304 kB\nSwapFree: %ld kB\n",
+             5585744L * 10 / 100 + 1, 4194304L - 5585744L * 35 / 100);
+    const int appex_low = run_appex(4500, 4501, 3);
+    fake_now = 0;
+    child.dirty = dirty_before;
+    child.memstat = memstat_before;
+    child.killed_by = 0;
+    child.started_ns = 0;
+    child.path[0] = 0;
+    calls = 0;
+    if (appex_ondemand != 1 || appex_low != 1 || table.lock.s_.load()) {
+      fprintf(stderr, "appex respawn pin: ondemand=%d low=%d\n", appex_ondemand, appex_low);
+      return 1;
+    }
+    puts("ok jetsam pins fast-respawning tier-0 appexes above low_pct");
   }
 
   // pid_suspend holds a running process once (XNU refuses a second), and pid_resume ends the

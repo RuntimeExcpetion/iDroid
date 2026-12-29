@@ -251,12 +251,17 @@ enum Device {
         int w = mode == null ? 0 : mode.getPhysicalWidth();
         int h = mode == null ? 0 : mode.getPhysicalHeight();
         android.os.PowerManager power = c.getSystemService(android.os.PowerManager.class);
+        int shortSide = Math.min(w, h);
         int longSide = Math.max(w, h);
         int navigation = mode == null ? 0 : navigationRoom(c, d, longSide);
         boolean immersive = c.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE)
                 .getBoolean(PhoneDisplay.IMMERSIVE, false);
-        return new PhoneDisplay(points, quality, power != null && power.isPowerSaveMode(),
-                Math.min(w, h), longSide, navigation, immersive);
+        boolean prefer2x = quality == PhoneDisplay.AUTO
+                && ((power != null && power.isPowerSaveMode())
+                        || DeviceTier.preferLightDisplay(Setup.totalMemory(c), shortSide,
+                                Gpu.rememberedSmallFloor(c), DeviceTier.isMidLowCpu()));
+        return new PhoneDisplay(points, quality, prefer2x,
+                shortSide, longSide, navigation, immersive);
     }
 
     /** {@link PhoneDisplay#cameraHole} of this phone, for a picture that begins at the panel's top. */
@@ -277,11 +282,15 @@ enum Device {
         // The rectangles go up to the edge; only the path has the hole's own outline.
         // Rasterize through Region so standalone leading move-to anchors (e.g. "M 0,0 M ..."
         // in OEM cutoutSpec strings) do not pull hole.top down to 0 in Path.computeBounds().
-        android.graphics.Path outline = android.os.Build.VERSION.SDK_INT >= 31 ? cutout.getCutoutPath() : null;
-        if (outline != null) {
+        android.graphics.Path path = android.os.Build.VERSION.SDK_INT >= 31 ? cutout.getCutoutPath() : null;
+        // A rectangle in the edge is a window the camera sits in the middle of; any other outline,
+        // and the rectangles Android reports, end at the camera (#5583).
+        boolean window = false;
+        if (path != null) {
             android.graphics.Region region = new android.graphics.Region();
-            if (region.setPath(outline, new android.graphics.Region(0, 0, real.x, real.y))) {
+            if (region.setPath(path, new android.graphics.Region(0, 0, real.x, real.y))) {
                 hole.set(region.getBounds());
+                window = region.isRect();
             } else {
                 hole.set(rects.get(0));
             }
@@ -295,7 +304,7 @@ enum Device {
                 .getBoolean(PhoneDisplay.PIXEL_PERFECT, false)) return null;
         return PhoneDisplay.cameraHole(width, height, display == null ? 3 : display.scale,
                 navigationRoom(c, d, Math.max(real.x, real.y)), d.getRotation(), real.x, real.y,
-                hole.left, hole.top, hole.right, hole.bottom);
+                hole.left, hole.top, hole.right, hole.bottom, window);
     }
 
     /** What a navigation bar that stays shown takes of `longSide` pixels, or 0. */

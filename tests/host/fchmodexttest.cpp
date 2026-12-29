@@ -107,6 +107,35 @@ int main() {
   check(guest_state(fd, &mode, &uid, &gid) && mode == 0644 && uid == 501 && gid == 502,
         "an all-(-1) call leaves the file as it was");
 
+  // libSystem's acl_set_fd: "no id" is KAUTH_UID_NONE, and only the ACL is given.
+  uint8_t acl[darwin::kFilesecHeader + darwin::kAclEntrySize] = {}, got[darwin::kAclMaxSize];
+  const uint32_t magic = darwin::kFilesecMagic, entries = 1;
+  memcpy(acl, &magic, 4);
+  memcpy(acl + 36, &entries, 4);
+  uint32_t uid0 = 0, gid0 = 0, mode0 = 0;
+  guest_state(fd, &mode0, &uid0, &gid0);
+  check(fchmod_extended(fd, proc::kAuthIdNone, proc::kAuthIdNone, -1, acl, sizeof acl) == 0 &&
+            darwin::get_guest_acl(nullptr, fd, true, got, sizeof got) == static_cast<ssize_t>(sizeof acl) &&
+            !memcmp(got, acl, sizeof acl),
+        "an ACL is kept");
+  guest_state(fd, &mode, &uid, &gid);
+  check(uid == uid0 && gid == gid0 && mode == mode0, "and the owner, the group and the mode stay");
+  check(fchmod_extended(fd, proc::kAuthIdNone, proc::kAuthIdNone, -1, acl, 0) == 0 &&
+            darwin::get_guest_acl(nullptr, fd, true, got, sizeof got) == 0,
+        "an ACL is removed");
+  // On an attached read-only volume nothing changes, the ACL before the mode neither.
+  darwin::g_read_only_folders = [] { return true; };
+  darwin::g_on_attached_volume = [](const char*) { return true; };
+  check(fchmod_extended(fd, 601, 602, 0600, acl, sizeof acl) == EROFS, "a read-only volume's file is EROFS");
+  check(fchmod_extended(fd, proc::kAuthIdNone, proc::kAuthIdNone, -1, acl, sizeof acl) == EROFS,
+        "and so is its ACL alone");
+  check(fchmod_extended(fd, proc::kAuthIdNone, proc::kAuthIdNone, -1) == 0, "no change is no error there");
+  darwin::g_read_only_folders = nullptr;
+  darwin::g_on_attached_volume = nullptr;
+  guest_state(fd, &mode, &uid, &gid);
+  check(uid == uid0 && gid == gid0 && mode == mode0 &&
+            darwin::get_guest_acl(nullptr, fd, true, got, sizeof got) == 0,
+        "the read-only volume's file is as it was");
   check(fchmod_extended(fd, 601, 602, 0600) == 0, "a new owner and mode together");
   check(guest_state(fd, &mode, &uid, &gid) && mode == 0600 && uid == 601 && gid == 602,
         "the guest sees both of them");
@@ -129,6 +158,7 @@ int main() {
   check(fchmod_extended(fd, 0xffffffffu, 0xffffffffu, -1) == 0,
         "an all-(-1) call is allowed for anyone with the descriptor");
   check(fchmod_extended(fd, 501, 502, 0600) == EPERM, "moving the owner to a third party is EPERM");
+  check(fchmod_extended(fd, proc::kAuthIdNone, proc::kAuthIdNone, -1) == 0, "no id is no change for anyone");
   check(fchmod_extended(fd, 4321, 0xffffffffu, -1) == EPERM,
         "taking over another user's file is EPERM");
   check(fchmod_extended(fd, 0xffffffffu, 4321, -1) == EPERM,
@@ -138,6 +168,17 @@ int main() {
   check(fchmod_extended(other_fd, 0xffffffffu, 4321, -1) == 0, "an owner may set its own group");
   check(guest_state(other_fd, &mode, &uid, &gid) && uid == 4321 && gid == 4321,
         "the guest sees the second file under uid 4321 with gid 4321");
+
+  // An O_PATH descriptor (O_EVTONLY's), on which Linux takes no extended attribute calls: the
+  // recorded owner counts there too, and a recorded mode is replaced.
+  check(fchmod_extended(other_fd, 0xffffffffu, 0xffffffffu, 0444) == 0, "an owner may set the mode");
+  const int event_fd = open(other, O_PATH | O_CLOEXEC);
+  check(fchmod_extended(event_fd, proc::kAuthIdNone, proc::kAuthIdNone, 0640, acl, sizeof acl) == 0 &&
+            darwin::get_guest_acl(nullptr, other_fd, true, got, sizeof got) == static_cast<ssize_t>(sizeof acl),
+        "an owner may give an ACL and a mode through an O_PATH descriptor");
+  check(guest_state(other_fd, &mode, &uid, &gid) && uid == 4321 && mode == 0640,
+        "the guest sees mode 0640 with the owner kept");
+  close(event_fd);
 
   check(proc::assume_identity(proc::kAuthIdNone, proc::kAuthIdNone) == 0, "the caller returns to root");
   check(fchmod_extended(fd, 501, 502, 0600) == 0, "root may move the owner again");

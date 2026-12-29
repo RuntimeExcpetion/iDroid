@@ -241,15 +241,18 @@ final class Kernel {
         // stays gated separately below on an installed bootstrap + explicit opt-in.
         boolean packages = !safe && (device.ios() || device == Device.TV);
         PhoneDisplay display = null, lighter = null;
+        boolean autoQuality = false;
         String macPanelSpec = null;
         if (device == Device.PHONE) {
             android.content.SharedPreferences prefs = c.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE);
-            int quality = prefs.getInt(PhoneDisplay.SCALE, 3);
-            int points = prefs.getInt(PhoneDisplay.WIDTH, 390);
+            int quality = prefs.getInt(PhoneDisplay.SCALE, PhoneDisplay.DEFAULT_SCALE);
+            int points = prefs.getInt(PhoneDisplay.WIDTH, PhoneDisplay.DEFAULT_WIDTH);
+            autoQuality = quality == PhoneDisplay.AUTO
+                    && !PhoneDisplay.overrides(extra) && !PhoneDisplay.panel(extra);
             try {
                 display = Device.phoneDisplay(c, points, quality).effective(extra);
-                // Drawn on the CPU, every pixel is the processor's to draw and the link's to
-                // carry: the same layout at 2x has 4/9 of 3x's. --phone-display in
+                // Drawn on the CPU (or on a small-floor/adapter GPU fallback when quality is Auto),
+                // every pixel is lighter: the same layout at 2x has 4/9 of 3x's. --phone-display in
                 // ikernel.args still decides either.
                 lighter = Device.phoneDisplay(c, points, 2).effective(extra);
             } catch (IllegalArgumentException e) {
@@ -294,7 +297,7 @@ final class Kernel {
             prepThread.start();
             Runnable awaitPrep = () -> BootWait.joinUninterruptibly(prepThread);
             try {
-                graphics = Gpu.start(c, home, display, lighter, camera, awaitPrep);
+                graphics = Gpu.start(c, home, display, lighter, autoQuality, camera, awaitPrep);
             } finally {
                 awaitPrep.run();
             }
@@ -304,6 +307,15 @@ final class Kernel {
         boolean displayReady = CarPlay.enabled(c);
         boolean enableIap = regularPhone && (carPlay == BootStats.CarPlayMode.BLUETOOTH || displayReady);
         if (enableIap) cmd.add(displayReady ? "--carplay" : "--carplay-bluetooth");
+        // Preserve the old per-phone package opt-in independently of the tweak switch.
+        if (packages && device == Device.PHONE
+                && panelPrefs.getBoolean(PackageBootstrap.ENABLED + device.model, false)) {
+            try {
+                DaemonClient.adoptLegacyBootstrap(root);
+            } catch (IOException | java.nio.file.DirectoryIteratorException e) {
+                Log.w(TAG, "Cannot register the existing Irisin installation", e);
+            }
+        }
         boolean tweaks = packages
                 && panelPrefs.getBoolean(DaemonClient.TWEAKS_ENABLED + device.model, false)
                 && DaemonClient.readLocalBootstrap(root) != null;
@@ -330,11 +342,12 @@ final class Kernel {
         }
         cmd.addAll(gpu);
         if (device == Device.PHONE) {
-            // The picture drawn on the CPU is the lighter one (Gpu.start gave a host for the
-            // wallpapers the same). Use the resolved scale, including Battery Saver and
-            // command-line overrides. A pre-upgrade installation may have an untracked cache
-            // at either scale.
+            // The picture drawn on the CPU (or on a small-floor/adapter fallback under Auto
+            // quality) is the lighter one (Gpu.start passed the same mode to gpu-host). Use the
+            // resolved scale, including Battery Saver and command-line overrides. A pre-upgrade
+            // installation may have an untracked cache at either scale.
             if (cpuDisplay) display = lighter;
+            else if (graphics.display != null) display = graphics.display;
             android.content.SharedPreferences prefs = c.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE);
             int scale = display == null ? 3 : display.scale;
             int previous = prefs.getInt("boot-scale", 0);

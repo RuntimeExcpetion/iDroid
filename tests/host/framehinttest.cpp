@@ -1156,6 +1156,10 @@ void test_guest_compositor_stays() {
 }
 
 void test_driver_and_display_reader_classification() {
+  for (const char* comm : {"m2v-submit", "m2v-complete", "gpu-service", "display-link",
+                           "display-panvk", "display-panvk\n"}) {
+    check(FrameHint::classify_comm(comm) == FrameHint::ThreadKind::kFrame, comm);
+  }
   for (const char* comm :
        {"mali-event-hand", "mali-event-hand\n", "ImageReader-117", "ImageReader-117\n"}) {
     check(FrameHint::classify_comm(comm) == FrameHint::ThreadKind::kVgpu, comm);

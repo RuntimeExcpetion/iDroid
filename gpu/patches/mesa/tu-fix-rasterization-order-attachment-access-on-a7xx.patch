@@ -1,0 +1,148 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ghost <ghost@gmail.com>
+Date: Tue, 29 Dec 2026 21:44:15 +0800
+Subject: [PATCH] tu: fix rasterization-order attachment access on a7xx/a8xx
+
+Two issues break VK_EXT_rasterization_order_attachment_access on Adreno 7xx/8xx
+(devices with has_coherent_ubwc_flag_caches):
+
+1. tu_pipeline_builder_parse_rasterization_order() reuses the GMEM prim-mode
+   state for sysmem instead of tu6_emit_prim_mode_sysmem(), but never sets
+   pipeline->prim_order.sysmem_single_prim_mode = true. As a result,
+   tu_autotune never forces GMEM for rasterization-order passes on a7xx/a8xx
+   the way it does on a6xx, letting them fall back to sysmem.
+
+2. Whenever a pass runs in sysmem (autotune, TU_DEBUG=sysmem, feedback loops,
+   or GMEM overflow), a preceding draw or vkCmdClearAttachments without
+   RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT runs with
+   SINGLE_PRIM_MODE = NO_FLUSH and leaves writes dirty in the CCU caches. A
+   subsequent ordered draw (FLUSH_PER_OVERLAP) then reads stale data through
+   TP/UCHE, producing diagonal-cut icon and checkerboard tile corruption.
+
+Set sysmem_single_prim_mode = true on has_coherent_ubwc_flag_caches when
+raster_order_attachment_access is enabled, and track unordered draws/clears
+vs. ordered draws in tu_render_pass_state (including secondary command buffer
+merges) to emit a sysmem-only (CP_COND_REG_EXEC_0_SYSMEM) CCU clean + UCHE
+invalidate + WFI before transitioning from an unordered writer to an ordered
+reader, with zero cost in GMEM mode.
+
+Verified on Adreno 840 (SM8850): metalfetch drops from 138,240/262,144 wrong
+pixels to 0 across SAFE, UBWC, and forced SYSMEM modes, and iOS App Library /
+Control Center render cleanly without corruption.
+
+Upstream-Status: Pending
+Signed-off-by: ghost <ghost@gmail.com>
+---
+ src/freedreno/vulkan/tu_clear_blit.cc |  2 ++
+ src/freedreno/vulkan/tu_cmd_buffer.cc | 36 +++++++++++++++++++++++++++
+ src/freedreno/vulkan/tu_cmd_buffer.h  |  6 +++++
+ src/freedreno/vulkan/tu_pipeline.cc   |  6 +++++
+ 4 files changed, 50 insertions(+)
+
+diff --git a/src/freedreno/vulkan/tu_clear_blit.cc b/src/freedreno/vulkan/tu_clear_blit.cc
+index 129ef9b4ba2c280a5f47f810508af6a98d4f7d23..57cea9e5f0b75fafb55117bc6457b4fddfa44203 100644
+--- a/src/freedreno/vulkan/tu_clear_blit.cc
++++ b/src/freedreno/vulkan/tu_clear_blit.cc
+@@ -5305,6 +5305,8 @@ tu_CmdClearAttachments(VkCommandBuffer commandBuffer,
+ {
+    VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);
+ 
++   cmd->state.rp.has_unordered_draw = true;
++
+    for (uint32_t j = 0; j < attachmentCount; j++) {
+       if ((pAttachments[j].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) == 0)
+          continue;
+diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
+index bae6029c11b9a6afd7b255beea01e99d23c63e21..cbda2f49ad386f90d67a26307e130be90891bbcc 100644
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -6414,12 +6414,38 @@ tu_flush_for_stage(struct tu_device *dev,
+    }
+ }
+ 
++template <chip CHIP>
++void
++tu_emit_sysmem_rast_order_flush(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
++{
++   /* In sysmem mode, a preceding draw without
++    * VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT
++    * runs with SINGLE_PRIM_MODE = NO_FLUSH and leaves writes in the CCU caches.
++    * Flush CCU and invalidate UCHE before an ordered draw reads attachments
++    * via TP/UCHE; skip completely in GMEM mode.
++    */
++   tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) |
++                          CP_COND_REG_EXEC_0_SYSMEM);
++   tu_emit_event_write<CHIP>(cmd, cs, FD_CCU_CLEAN_COLOR);
++   tu_emit_event_write<CHIP>(cmd, cs, FD_CCU_CLEAN_DEPTH);
++   tu_emit_event_write<CHIP>(cmd, cs, FD_CACHE_INVALIDATE);
++   tu_cs_emit_wfi(cs);
++   tu_cond_exec_end(cs);
++}
++TU_GENX(tu_emit_sysmem_rast_order_flush);
++
+ static void
+ tu_render_pass_state_merge(struct tu_cmd_buffer *cmd, const struct tu_render_pass_state *src, struct tu_cs *cs)
+ {
+    tu_lrz_merge_stencil_tag_state_at_rp_boundary(cmd, *src, cs);
+ 
+    struct tu_render_pass_state *dst = &cmd->state.rp;
++   if (dst->has_unordered_draw && src->has_ordered_draw) {
++      TU_CALLX(cmd->device, tu_emit_sysmem_rast_order_flush)(cmd, cs);
++   }
++   dst->has_ordered_draw |= src->has_ordered_draw;
++   dst->has_unordered_draw =
++      src->has_unordered_draw || (dst->has_unordered_draw && !src->has_ordered_draw);
+    dst->xfb_used |= src->xfb_used;
+    dst->has_tess |= src->has_tess;
+    dst->has_prim_generated_query_in_rp |= src->has_prim_generated_query_in_rp;
+@@ -8792,6 +8818,16 @@ tu6_draw_common(struct tu_cmd_buffer *cmd,
+ 
+    tu_emit_cache_flush_renderpass<CHIP>(cmd);
+ 
++   if (cmd->state.raster_order_attachment_access) {
++      rp->has_ordered_draw = true;
++      if (rp->has_unordered_draw) {
++         tu_emit_sysmem_rast_order_flush<CHIP>(cmd, cs);
++         rp->has_unordered_draw = false;
++      }
++   } else {
++      rp->has_unordered_draw = true;
++   }
++
+   if (BITSET_TEST(cmd->vk.dynamic_graphics_state.dirty,
+                   MESA_VK_DYNAMIC_IA_PRIMITIVE_RESTART_ENABLE) ||
+       BITSET_TEST(cmd->vk.dynamic_graphics_state.dirty,
+diff --git a/src/freedreno/vulkan/tu_cmd_buffer.h b/src/freedreno/vulkan/tu_cmd_buffer.h
+index 521ef52cbeef3eacab74bdc4eda0df4657f760ba..4b75bbbf46d086d8df3d0dc416bb59db228099d6 100644
+--- a/src/freedreno/vulkan/tu_cmd_buffer.h
++++ b/src/freedreno/vulkan/tu_cmd_buffer.h
+@@ -325,6 +325,12 @@ struct tu_render_pass_state
+    bool has_zpass_done_sample_count_write_in_rp;
+    bool disable_gmem;
+    bool sysmem_single_prim_mode;
++   /* Track unordered draws/clears and rasterization-order draws in the current
++    * render pass so sysmem mode flushes CCU -> UCHE before transitioning from
++    * an unordered writer (SINGLE_PRIM_MODE = NO_FLUSH) to an ordered reader.
++    */
++   bool has_unordered_draw;
++   bool has_ordered_draw;
+    bool lrz_disable_for_next_rp;
+    /* Sticky for the RP duration */
+    bool lrz_write_disabled;
+diff --git a/src/freedreno/vulkan/tu_pipeline.cc b/src/freedreno/vulkan/tu_pipeline.cc
+index 82a6e252c5d948fb1b068d9e1abe95db6770cadb..4b4f7d99054c9d9f6f87352a48a5b01853a26c5b 100644
+--- a/src/freedreno/vulkan/tu_pipeline.cc
++++ b/src/freedreno/vulkan/tu_pipeline.cc
+@@ -4510,6 +4510,12 @@ tu_pipeline_builder_parse_rasterization_order(
+        * in rasterization order, without explicit synchronization.
+        */
+       gmem_prim_mode = FLUSH_PER_OVERLAP;
++      /* On a7xx+, the GMEM prim mode state is reused for sysmem and
++       * tu6_emit_prim_mode_sysmem() is not used, so record
++       * sysmem_single_prim_mode here so autotune forces GMEM just as on a6xx.
++       */
++      if (builder->device->physical_device->info->props.has_coherent_ubwc_flag_caches)
++         pipeline->prim_order.sysmem_single_prim_mode = true;
+    }
+ 
+    struct tu_cs cs;

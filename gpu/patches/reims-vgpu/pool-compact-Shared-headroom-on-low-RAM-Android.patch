@@ -1,0 +1,301 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: weishu <twsxtd@gmail.com>
+Date: Tue, 29 Dec 2026 20:51:58 +0800
+Subject: [PATCH] pool: compact Shared headroom on low-RAM Android
+
+On Android devices with <= 6.5 GiB physical RAM (4 GB and 6 GB phones,
+e.g. 5.33 GiB usable on Redmi Note 11T Pro), keeping 64 MiB (4 x 16 MiB)
+of empty Shared DMA-BUF headroom and waiting 300 s to reclaim excess
+empty blocks while drawing pins 48+ MiB of unswappable DMA-BUF memory
+that triggers aggressive jetsam.
+
+Read /proc/meminfo MemTotal on Android and, when <= 6.5 GiB (13 << 29),
+compact the default Shared pool headroom from 64 MiB to one 16 MiB block
+(LOW_RAM_HEADROOM) and the active drawing reclamation delay from 300 s
+to 30 s (LOW_RAM_DRAWING_DELAY). Non-Android hosts and > 6.5 GiB Android
+devices keep the existing 64 MiB / 300 s defaults unchanged.
+
+Add unit tests covering /proc/meminfo parsing, RAM threshold selection,
+and compact headroom + drawing-delay reclamation.
+
+Upstream-Status: Pending
+Signed-off-by: weishu <twsxtd@gmail.com>
+---
+ crates/reims-vgpu/src/pool.rs       | 93 +++++++++++++++++++++++++--
+ crates/reims-vgpu/src/pool/tests.rs | 99 +++++++++++++++++++++++++++++
+ 2 files changed, 187 insertions(+), 5 deletions(-)
+
+diff --git a/crates/reims-vgpu/src/pool.rs b/crates/reims-vgpu/src/pool.rs
+index e501f2667fdb149b198d8388c9757c263e4c63a2..7c1362960623947cf67c03f350ce32390804decf 100644
+--- a/crates/reims-vgpu/src/pool.rs
++++ b/crates/reims-vgpu/src/pool.rs
+@@ -310,6 +310,56 @@ pub const BLOCK_LEN: u64 = metal2vulkan_runtime::MemoryClass::Shared.block_len()
+ /// no take waited on a growth, with one 64 MiB piece kept (**measured**, 11-19).
+ pub const HEADROOM: u64 = 64 << 20;
+ 
++/// Physical RAM threshold (6.5 GiB) at or below which Android devices tighten Shared pool
++/// headroom and active reclamation delay (covering 4 GB and 6 GB phones).
++const LOW_RAM_BYTES: u64 = 13 << 29;
++
++/// Compact Shared pool headroom on <= 6.5 GiB Android phones: one 16 MiB block (saving 48 MiB
++/// of pinned unswappable DMA-BUF headroom vs 4 x 16 MiB on 8 GB+ devices).
++const LOW_RAM_HEADROOM: u64 = BLOCK_LEN;
++
++/// Compact empty-piece reclamation delay while drawing on <= 6.5 GiB Android phones: 30 s
++/// (vs 300 s on 8 GB+ devices).
++const LOW_RAM_DRAWING_DELAY: Duration = Duration::from_secs(30);
++
++fn parse_memtotal_bytes(meminfo: &str) -> Option<u64> {
++    for line in meminfo.lines() {
++        if let Some(rest) = line.strip_prefix("MemTotal:") {
++            let kb = rest.split_whitespace().next()?.parse::<u64>().ok()?;
++            return (kb > 0).then(|| kb.saturating_mul(1024));
++        }
++    }
++    None
++}
++
++fn headroom_for_ram(total_bytes: Option<u64>) -> u64 {
++    match total_bytes {
++        Some(bytes) if bytes <= LOW_RAM_BYTES => LOW_RAM_HEADROOM,
++        _ => HEADROOM,
++    }
++}
++
++fn drawing_delay_for_ram(total_bytes: Option<u64>) -> Duration {
++    match total_bytes {
++        Some(bytes) if bytes <= LOW_RAM_BYTES => LOW_RAM_DRAWING_DELAY,
++        _ => DRAWING_DELAY,
++    }
++}
++
++fn android_ram_bytes() -> Option<u64> {
++    #[cfg(target_os = "android")]
++    {
++        let text = std::fs::read_to_string("/proc/meminfo").ok()?;
++        parse_memtotal_bytes(&text)
++    }
++    #[cfg(not(target_os = "android"))]
++    {
++        // Keep the parser exercised on non-Android hosts without dead_code suppression.
++        let _ = parse_memtotal_bytes;
++        None
++    }
++}
++
+ /// The alignment of a piece's guest physical address and of a pool's range: 2 MiB, a large page of
+ /// the guest's and of the hypervisors' second-level tables. A piece's length need not be a multiple
+ /// of it: it is its block's, the length asked rounded up to the source's granule (rt's 64 KiB, or
+@@ -822,6 +872,8 @@ impl std::fmt::Debug for PieceKeep {
+ /// What the pool's lock holds.
+ #[derive(Default)]
+ struct State {
++    /// Target empty headroom bytes (defaults to [`HEADROOM`], compacted on <= 6.5 GiB Android).
++    headroom: u64,
+     /// By guest physical address.
+     pieces: BTreeMap<u64, Piece>,
+     /// Each piece's address, by its block.
+@@ -947,13 +999,14 @@ impl State {
+     /// hold fewer than [`HEADROOM`] bytes, asks for a block of [`BLOCK_LEN`] for each piece short,
+     /// so they hold that many: whether it asked.
+     fn keep_headroom(&mut self) -> bool {
++        let target = if self.headroom > 0 { self.headroom } else { HEADROOM };
+         let empty = (self.empties()).fold(0, |all: u64, (_, p, _)| all.saturating_add(p.block.len));
+         let asked =
+             (self.asks.iter()).fold(self.serving, |all: u64, a| all.saturating_add(a.length));
+         let taken = (self.ahead.iter()).fold(asked, |all: u64, b| all.saturating_add(b.len));
+         let mut held = empty.saturating_add(taken);
+-        let ask = held < HEADROOM;
+-        while held < HEADROOM {
++        let ask = held < target;
++        while held < target {
+             self.asks.push_back(Ask { length: BLOCK_LEN });
+             held = held.saturating_add(BLOCK_LEN);
+         }
+@@ -961,13 +1014,14 @@ impl State {
+     }
+ 
+     /// The empty pieces the guest may use, lowest address first, each with whether it is of the
+-    /// headroom: each one whose empty pieces below it hold fewer than [`HEADROOM`] bytes.
++    /// headroom: each one whose empty pieces below it hold fewer than the configured headroom.
+     fn empties(&self) -> impl Iterator<Item = (u64, &Piece, bool)> {
++        let target = if self.headroom > 0 { self.headroom } else { HEADROOM };
+         let mut below: u64 = 0;
+         (self.pieces.iter())
+             .filter(|(_, p)| p.usable() && p.empty_since.is_some())
+             .map(move |(&at, p)| {
+-                let headroom = below < HEADROOM;
++                let headroom = below < target;
+                 below = below.saturating_add(p.block.len);
+                 (at, p, headroom)
+             })
+@@ -1110,6 +1164,8 @@ struct Shared {
+     host: PoolHost,
+     /// [`RELEASE_DELAY`], shorter in the tests.
+     release_delay: Duration,
++    /// [`DRAWING_DELAY`], compacted on <= 6.5 GiB Android phones.
++    drawing_delay: Duration,
+     /// The platform's monotonic clock.
+     now: PoolNow,
+     /// When the guest last presented a surface ([`PoolLedger::presented`]).
+@@ -1252,6 +1308,31 @@ impl Pool {
+         release_delay: Duration,
+         now: PoolNow,
+         source: Arc<dyn BlockSource>,
++    ) -> Result<Pool, Error> {
++        let ram = android_ram_bytes();
++        Pool::with_budget(
++            range,
++            guest_ram,
++            host,
++            release_delay,
++            drawing_delay_for_ram(ram),
++            headroom_for_ram(ram),
++            now,
++            source,
++        )
++    }
++
++    /// [`Pool::new`], with explicit reclamation delays and headroom budget.
++    #[allow(clippy::too_many_arguments)]
++    fn with_budget(
++        range: PoolConfig,
++        guest_ram: Option<u64>,
++        host: PoolHost,
++        release_delay: Duration,
++        drawing_delay: Duration,
++        headroom: u64,
++        now: PoolNow,
++        source: Arc<dyn BlockSource>,
+     ) -> Result<Pool, Error> {
+         if !range.is_valid() {
+             return Err(Error::InvalidArgument);
+@@ -1261,10 +1342,12 @@ impl Pool {
+             guest_ram,
+             host,
+             release_delay,
++            drawing_delay,
+             now,
+             presented: Last::default(),
+             committed: Last::default(),
+             state: Mutex::new(State {
++                headroom,
+                 source: Some(Arc::clone(&source)),
+                 ..State::default()
+             }),
+@@ -1951,7 +2034,7 @@ impl Shared {
+             // it go with the rest, where the guest does nothing more until then.
+             let (alone, until) = match (drawing, working) {
+                 (None, None) => return Some((at, past)),
+-                (Some(until), _) => (since.saturating_add(DRAWING_DELAY), until),
++                (Some(until), _) => (since.saturating_add(self.drawing_delay), until),
+                 (None, Some(until)) => (past, until),
+             };
+             let alone = turn.map_or(alone, |turn| alone.max(turn));
+diff --git a/crates/reims-vgpu/src/pool/tests.rs b/crates/reims-vgpu/src/pool/tests.rs
+index 908e5c1977626cdce9501061f45960186bad4b35..f97d9a5f763e3caaa9a4a3789b44ec22905caeba 100644
+--- a/crates/reims-vgpu/src/pool/tests.rs
++++ b/crates/reims-vgpu/src/pool/tests.rs
+@@ -3146,3 +3146,102 @@ fn a_rejected_adding_piece_waits_for_zeroing_carve_before_release() {
+     let got = answered.flatten().expect("retried take succeeded");
+     assert_eq!(got.length, TAKE_ALIGN);
+ }
++
++#[test]
++fn low_ram_meminfo_and_budget_thresholds() {
++    assert_eq!(
++        parse_memtotal_bytes("MemTotal:        5585744 kB\nMemFree: 100 kB\n"),
++        Some(5_585_744 * 1024)
++    );
++    assert_eq!(parse_memtotal_bytes("MemTotal: 0 kB\n"), None);
++    assert_eq!(parse_memtotal_bytes("MemFree: 5585744 kB\n"), None);
++    assert_eq!(parse_memtotal_bytes("MemTotal: nope kB\n"), None);
++
++    // 4 GB, 6 GB (xaga: 5.33 GiB usable), and exact 6.5 GiB boundary use compact budget.
++    for bytes in [4u64 << 30, 5_585_744 * 1024, LOW_RAM_BYTES] {
++        assert_eq!(headroom_for_ram(Some(bytes)), LOW_RAM_HEADROOM);
++        assert_eq!(drawing_delay_for_ram(Some(bytes)), LOW_RAM_DRAWING_DELAY);
++    }
++    // Above 6.5 GiB or unknown keeps desktop/8 GB+ defaults.
++    for opt in [Some(LOW_RAM_BYTES + 4096), Some(8u64 << 30), None] {
++        assert_eq!(headroom_for_ram(opt), HEADROOM);
++        assert_eq!(drawing_delay_for_ram(opt), DRAWING_DELAY);
++    }
++}
++
++#[test]
++fn compact_headroom_and_drawing_delay_reclaim_earlier() {
++    let host = Arc::new(Host::default());
++    let hand = Arc::new(Hand::default());
++    let blocks = Arc::new(HostBlocks::new());
++    let source: Arc<dyn BlockSource> = Arc::clone(&blocks) as _;
++    let pool = Pool::with_budget(
++        range(64),
++        None,
++        host.pool_host(),
++        RELEASE_DELAY,
++        LOW_RAM_DRAWING_DELAY,
++        LOW_RAM_HEADROOM,
++        hand.clock(),
++        source,
++    )
++    .unwrap();
++    let ledger = pool.ledger();
++
++    // Taking one allocation triggers headroom growth to one extra BLOCK_LEN (2 blocks total),
++    // instead of the 4 empty headroom blocks kept by default HEADROOM.
++    let pending = take(&ledger, 1, BLOCK_LEN);
++    let calls = host.wait_for(2);
++    let adds: Vec<u64> = calls
++        .iter()
++        .filter_map(|c| match *c {
++            Call::Add(at, _) => Some(at),
++            Call::Remove(_, _) => None,
++        })
++        .collect();
++    for &at in &adds {
++        assert_eq!(pool.added(at), Ok(()));
++    }
++    let got = pending
++        .recv_timeout(Duration::from_secs(5))
++        .unwrap()
++        .unwrap();
++    std::thread::sleep(Duration::from_millis(50));
++    assert_eq!(
++        host.calls().len(),
++        2,
++        "compact headroom keeps only one empty block ahead"
++    );
++
++    // Free the allocation so both blocks are empty (one above LOW_RAM_HEADROOM) while drawing.
++    let Give::Given(carve) = ledger.give(1, got.offset, got.length, |_, _| false) else {
++        panic!("not given");
++    };
++    ledger.free(&[carve]);
++    ledger.presented();
++
++    // Advance 20 s while still drawing: below LOW_RAM_DRAWING_DELAY (30 s), nothing removed yet.
++    for _ in 0..40 {
++        hand.on(Duration::from_millis(500));
++        ledger.presented();
++    }
++    pool.shared.wake();
++    std::thread::sleep(Duration::from_millis(50));
++    assert!(
++        !host.calls().iter().any(|c| matches!(c, Call::Remove(_, _))),
++        "extra empty piece stays while drawing before compact drawing delay"
++    );
++
++    // Advance past LOW_RAM_DRAWING_DELAY (30 s) while still drawing: one extra piece goes back,
++    // leaving the single LOW_RAM_HEADROOM piece.
++    for _ in 0..25 {
++        hand.on(Duration::from_millis(500));
++        ledger.presented();
++    }
++    pool.shared.wake();
++    let after = host.wait_for(3);
++    assert!(
++        matches!(after[2], Call::Remove(_, BLOCK_LEN)),
++        "expected Remove of one extra block after compact drawing delay, got {after:?}"
++    );
++}

@@ -849,6 +849,32 @@ void test_scans_and_commands() {
   check(!recv_kev(fd_80211, &msg, 60),
         "empty batch superseding deferred batch suppresses SCAN_DONE");
 
+  // A channel list belongs to one SCAN_REQ. Android can announce another
+  // table either during the filtered read or after its terminating EIO.
+  uint8_t request[0x48 + sizeof(A80211Channel)]{};
+  uint32_t one = 1;
+  A80211Channel channel{1, 6, 0x0a};
+  memcpy(request + 0x44, &one, sizeof one);
+  memcpy(request + 0x48, &channel, sizeof channel);
+  const wifi::ScanEntry both[] = {ap1, ap2};
+  for (bool deferred : {false, true}) {
+    wifi::report_scans(7, both, 2);
+    check(recv_kev(fd_80211, &msg, 200) && msg.event_code == 10, "announce both channels");
+    check(!a80211_set(10, request, sizeof request).err, "request channel 6 only");
+    check(recv_kev(fd_80211, &msg, 200) && msg.event_code == 10, "filtered scan done");
+    check(!a80211_get(11, scan.data(), scan.size()).err &&
+              memcmp(scan.data() + 0x61, ap2.ssid, ap2.ssid_len) == 0,
+          "filtered read skips channel 48");
+    if (deferred) wifi::report_scans(8, &ap1, 1);
+    check(a80211_get(11, scan.data(), scan.size()).err == darwin::EIO_, "filtered scan ends");
+    if (!deferred) wifi::report_scans(8, &ap1, 1);
+    check(recv_kev(fd_80211, &msg, 200) && msg.event_code == 10, "announce channel 48");
+    check(!a80211_get(11, scan.data(), scan.size()).err &&
+              memcmp(scan.data() + 0x61, ap1.ssid, ap1.ssid_len) == 0,
+          deferred ? "deferred table drops old channel filter" : "new table drops old channel filter");
+    check(a80211_get(11, scan.data(), scan.size()).err == darwin::EIO_, "new table ends");
+  }
+
   close(pair[1]);
   session.join();
   wifi::on_fd_closed(fd_80211);

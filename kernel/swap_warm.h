@@ -3,7 +3,9 @@
 // Self-process swapped-page warming for foreground resume: reads /proc/self/smaps to locate
 // private VMAs (anonymous heaps and private file-backed CoW segments) with pages pushed to swap
 // (e.g. by Android/OEM memory reclaimers such as HyperOS mimd), then uses /proc/self/pagemap
-// (bit 62, PM_SWAP) to populate only the exact swapped pages via madvise(MADV_POPULATE_READ),
+// (bit 62, PM_SWAP) to populate only the exact swapped pages via madvise(MADV_POPULATE_READ)
+// (or, on Linux < 5.14 where MADV_POPULATE_READ returns EINVAL, via read-only process_vm_readv
+// with /proc/self/mem fallback, neither of which delivers SIGSEGV on concurrent VMA changes),
 // without faulting untouched holes in sparse arenas. MAP_SHARED mappings are excluded from the
 // generic smaps/pagemap walk because Linux clears process PTEs when swapping shmem pages; for
 // owned sparse memfds (such as gpu-host's /memfd:idroid-surfaces), warm_memfd_ranges() intersects
@@ -20,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/uio.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -209,6 +212,9 @@ struct Seams {
   // or -1 if pagemap is unavailable (triggers safe fallback).
   ssize_t (*read_pagemap)(uint64_t va, uint64_t* out, size_t count, size_t page_size, void* ctx) = nullptr;
   int (*advise)(uint64_t lo, uint64_t len, int advice, void* ctx) = nullptr;
+  // Fallback page-population seam used when MADV_POPULATE_READ returns EINVAL (Linux < 5.14).
+  // Returns bytes populated (>= 0; 0 if range was concurrently unmapped), or -1 if unsupported.
+  int64_t (*populate_read)(uint64_t lo, uint64_t len, size_t page_size, void* ctx) = nullptr;
   void (*yield_fn)(void* ctx) = nullptr;
   void* ctx = nullptr;
 };
@@ -237,6 +243,116 @@ inline int sys_advise(uint64_t lo, uint64_t len, int advice, void*) {
 }
 
 inline void sys_yield(void*) { sched_yield(); }
+
+struct SysPopulateState {
+  int mem_fd = -1;
+  bool vm_readv_blocked = false;
+  bool proc_mem_blocked = false;
+  ~SysPopulateState() {
+    if (mem_fd >= 0) close(mem_fd);
+  }
+};
+
+// Safe Linux < 5.14 read-only prefault helper using batched process_vm_readv(self) (1 byte per
+// page, up to 64 pages per syscall) so swapped pages fault in without ever delivering SIGSEGV on
+// concurrent munmap/mprotect. If process_vm_readv is disallowed (ENOSYS/EPERM/EACCES), falls back
+// to pread on /proc/self/mem (or `backing_fd` when >= 0 for an owned memfd).
+inline int64_t sys_populate_read_impl(uint64_t lo, uint64_t len, size_t page_size,
+                                      SysPopulateState* state, int backing_fd, uint64_t base) {
+  if (!len || !page_size || !state) return 0;
+  const uint64_t end = lo + len;
+  if (end < lo) return 0;
+
+  if (!state->vm_readv_blocked) {
+    constexpr size_t kIovBatch = 64;
+    uint8_t scratch[kIovBatch];
+    struct iovec remote[kIovBatch];
+    const pid_t self = getpid();
+    uint64_t populated = 0;
+    uint64_t at = lo;
+    while (at < end) {
+      const uint64_t rem_pages = (end - at) / page_size;
+      if (!rem_pages) break;
+      const size_t n = static_cast<size_t>(std::min<uint64_t>(rem_pages, kIovBatch));
+      for (size_t i = 0; i < n; ++i) {
+        remote[i].iov_base = reinterpret_cast<void*>(at + static_cast<uint64_t>(i) * page_size);
+        remote[i].iov_len = 1;
+      }
+      struct iovec local = {scratch, n};
+      errno = 0;
+      const ssize_t r = process_vm_readv(self, &local, 1, remote, static_cast<unsigned long>(n), 0);
+      if (r > 0) {
+        const uint64_t got = static_cast<uint64_t>(r);
+        populated += got * page_size;
+        if (got == n) {
+          at += got * page_size;
+        } else {
+          // Stopped at an unreadable/unmapped page at index `got`; skip that page and continue.
+          at += (got + 1) * page_size;
+        }
+      } else if (r == 0) {
+        at += page_size;
+      } else if (errno == EINTR) {
+        continue;
+      } else if (errno == EFAULT) {
+        // First page in batch raced with munmap/mprotect; skip it safely.
+        at += page_size;
+      } else if (errno == ENOSYS || errno == EPERM || errno == EACCES) {
+        state->vm_readv_blocked = true;
+        break;
+      } else {
+        return static_cast<int64_t>(populated);
+      }
+    }
+    if (!state->vm_readv_blocked) return static_cast<int64_t>(populated);
+  }
+
+  // Secondary fallback when process_vm_readv is blocked by seccomp: pread on backing_fd (memfd)
+  // or /proc/self/mem (returns EIO on unmapped pages without delivering SIGSEGV).
+  int read_fd = backing_fd;
+  uint64_t off_base = backing_fd >= 0 ? base : 0;
+  if (read_fd < 0) {
+    if (state->proc_mem_blocked) {
+      errno = EACCES;
+      return -1;
+    }
+    if (state->mem_fd < 0) {
+      state->mem_fd = open("/proc/self/mem", O_RDONLY | O_CLOEXEC);
+      if (state->mem_fd < 0) {
+        state->proc_mem_blocked = true;
+        return -1;
+      }
+    }
+    read_fd = state->mem_fd;
+  }
+
+  uint64_t populated = 0;
+  for (uint64_t at = lo; at < end; at += page_size) {
+    if (at < off_base) break;
+    const uint64_t off = at - off_base;
+    if (off > static_cast<uint64_t>(INT64_MAX)) break;
+    uint8_t b = 0;
+    for (;;) {
+      const ssize_t n = pread(read_fd, &b, 1, static_cast<off_t>(off));
+      if (n == 1) {
+        populated += page_size;
+        break;
+      }
+      if (n < 0 && errno == EINTR) continue;
+      break;  // EIO/EFAULT or EOF: page concurrently unmapped/truncated, skip safely
+    }
+  }
+  return static_cast<int64_t>(populated);
+}
+
+inline int64_t sys_populate_read(uint64_t lo, uint64_t len, size_t page_size, void* raw) {
+  return sys_populate_read_impl(lo, len, page_size, static_cast<SysPopulateState*>(raw), -1, 0);
+}
+
+inline int64_t sys_populate_read_memfd(int fd, uint64_t base, uint64_t lo, uint64_t len,
+                                       size_t page_size, void* raw) {
+  return sys_populate_read_impl(lo, len, page_size, static_cast<SysPopulateState*>(raw), fd, base);
+}
 
 struct SysPagemap {
   int fd = -1;
@@ -286,6 +402,14 @@ inline Stats warm_swapped_pages(const Config& cfg, const std::atomic<bool>* canc
 
   auto advise_fn = seams.advise ? seams.advise : sys_advise;
   auto yield_fn = seams.yield_fn ? seams.yield_fn : sys_yield;
+  SysPopulateState sys_pop;
+  auto populate_fn = seams.populate_read;
+  void* pop_ctx = seams.ctx;
+  if (!populate_fn && !seams.advise) {
+    populate_fn = sys_populate_read;
+    pop_ctx = &sys_pop;
+  }
+  bool use_read_fallback = false;
 
   SysPagemap sys_pm;
   auto pm_fn = seams.read_pagemap;
@@ -311,14 +435,41 @@ inline Stats warm_swapped_pages(const Config& cfg, const std::atomic<bool>* canc
       len = ((cfg.max_warm_bytes - stats.bytes_advised) / page_size) * page_size;
       if (!len) return false;
     }
+    if (advice == kMadvPopulateRead && use_read_fallback) {
+      errno = 0;
+      const int64_t got = populate_fn(lo, len, page_size, pop_ctx);
+      if (got < 0) {
+        stats.unsupported = true;
+        return false;
+      }
+      if (got > 0) {
+        stats.bytes_advised += static_cast<uint64_t>(got);
+        ++stats.ranges_advised;
+      }
+      if (yield_fn) yield_fn(seams.ctx);
+      return stats.bytes_advised < cfg.max_warm_bytes;
+    }
     errno = 0;
     const int rc = advise_fn(lo, len, advice, seams.ctx);
     if (rc == 0) {
       stats.bytes_advised += len;
       ++stats.ranges_advised;
     } else if (advice == kMadvPopulateRead && errno == EINVAL) {
-      stats.unsupported = true;
-      return false;
+      if (!populate_fn) {
+        stats.unsupported = true;
+        return false;
+      }
+      use_read_fallback = true;
+      errno = 0;
+      const int64_t got = populate_fn(lo, len, page_size, pop_ctx);
+      if (got < 0) {
+        stats.unsupported = true;
+        return false;
+      }
+      if (got > 0) {
+        stats.bytes_advised += static_cast<uint64_t>(got);
+        ++stats.ranges_advised;
+      }
     }
     if (yield_fn) yield_fn(seams.ctx);
     return stats.bytes_advised < cfg.max_warm_bytes;
@@ -411,6 +562,9 @@ struct MemfdSeams {
   // Fills vec (1 byte/page, bit 0 = resident) for [addr, addr + len). Returns 0 on success.
   int (*mincore_fn)(uint64_t addr, uint64_t len, uint8_t* vec, void* ctx) = nullptr;
   int (*advise)(uint64_t lo, uint64_t len, int advice, void* ctx) = nullptr;
+  // Fallback page-population seam used when MADV_POPULATE_READ returns EINVAL (Linux < 5.14).
+  int64_t (*populate_read)(int fd, uint64_t base, uint64_t lo, uint64_t len, size_t page_size,
+                           void* ctx) = nullptr;
   void (*yield_fn)(void* ctx) = nullptr;
   // Optional lifetime pin around each range so retirement/hole-punching waits until scanning
   // and population of that range finish. Returning false skips the already-retiring range.
@@ -504,6 +658,14 @@ inline Stats warm_memfd_ranges(int fd, uint64_t base, uint64_t mapping_size,
   auto mincore_fn = seams.mincore_fn ? seams.mincore_fn : sys_mincore;
   auto advise_fn = seams.advise ? seams.advise : sys_advise;
   auto yield_fn = seams.yield_fn ? seams.yield_fn : sys_yield;
+  SysPopulateState sys_pop;
+  auto populate_fn = seams.populate_read;
+  void* pop_ctx = seams.ctx;
+  if (!populate_fn && !seams.advise) {
+    populate_fn = sys_populate_read_memfd;
+    pop_ctx = &sys_pop;
+  }
+  bool use_read_fallback = false;
 
   constexpr size_t kBatchPages = 512;  // 2 MiB per mincore batch at 4 KiB pages
   std::vector<uint8_t> vec(kBatchPages);
@@ -591,14 +753,40 @@ inline Stats warm_memfd_ranges(int fd, uint64_t base, uint64_t mapping_size,
             len = ((cfg.max_warm_bytes - stats.bytes_advised) / page_size) * page_size;
             if (!len) break;
           }
-          errno = 0;
-          const int rc = advise_fn(rlo, len, kMadvPopulateRead, seams.ctx);
-          if (rc == 0) {
-            stats.bytes_advised += len;
-            ++stats.ranges_advised;
-          } else if (errno == EINVAL) {
-            stats.unsupported = true;
-            break;
+          if (use_read_fallback) {
+            errno = 0;
+            const int64_t got = populate_fn(fd, base, rlo, len, page_size, pop_ctx);
+            if (got < 0) {
+              stats.unsupported = true;
+              break;
+            }
+            if (got > 0) {
+              stats.bytes_advised += static_cast<uint64_t>(got);
+              ++stats.ranges_advised;
+            }
+          } else {
+            errno = 0;
+            const int rc = advise_fn(rlo, len, kMadvPopulateRead, seams.ctx);
+            if (rc == 0) {
+              stats.bytes_advised += len;
+              ++stats.ranges_advised;
+            } else if (errno == EINVAL) {
+              if (!populate_fn) {
+                stats.unsupported = true;
+                break;
+              }
+              use_read_fallback = true;
+              errno = 0;
+              const int64_t got = populate_fn(fd, base, rlo, len, page_size, pop_ctx);
+              if (got < 0) {
+                stats.unsupported = true;
+                break;
+              }
+              if (got > 0) {
+                stats.bytes_advised += static_cast<uint64_t>(got);
+                ++stats.ranges_advised;
+              }
+            }
           }
           if (yield_fn) yield_fn(seams.ctx);
         }

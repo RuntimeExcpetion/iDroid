@@ -499,3 +499,127 @@ func TestExtractAPFSSafety(t *testing.T) {
 		t.Fatal("expected error for negative APFS file size")
 	}
 }
+
+func TestLinkOrCopyFallbackPreservesXattrsModeAndMtime(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "first")
+	dst := filepath.Join(dir, "second")
+	if err := os.WriteFile(src, []byte("payload"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var owner [8]byte
+	binary.LittleEndian.PutUint32(owner[0:4], 0)
+	binary.LittleEndian.PutUint32(owner[4:8], 80)
+	var wantMode [2]byte
+	binary.LittleEndian.PutUint16(wantMode[:], 0o444)
+	if err := unix.Setxattr(src, "user.idroid.owner", owner[:], 0); err != nil {
+		if err == unix.ENOTSUP || err == unix.EOPNOTSUPP {
+			t.Skip("filesystem does not support user xattrs")
+		}
+		t.Fatal(err)
+	}
+	if err := unix.Setxattr(src, "user.idroid.mode", wantMode[:], 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Setxattr(src, "user.com.apple.FinderInfo", []byte("finder-info"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Setxattr(src, "user.empty", []byte{}, 0); err != nil {
+		t.Fatal(err)
+	}
+	wantTime := time.Unix(1700000000, 0)
+	if err := os.Chtimes(src, wantTime, wantTime); err != nil {
+		t.Fatal(err)
+	}
+	// Read-only mode verifies Fsetxattr runs before Chmod on Linux/Android.
+	if err := os.Chmod(src, 0o444); err != nil {
+		t.Fatal(err)
+	}
+
+	denyLink := func(string, string) error { return syscall.EACCES }
+	if err := linkOrCopyWith(src, dst, denyLink); err != nil {
+		t.Fatalf("linkOrCopyWith fallback failed: %v", err)
+	}
+	data, err := os.ReadFile(dst)
+	if err != nil || string(data) != "payload" {
+		t.Fatalf("copied data = %q, err = %v; want payload", data, err)
+	}
+	info, err := os.Stat(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o444 {
+		t.Fatalf("copied mode = %#o, want 0444", info.Mode().Perm())
+	}
+	if !info.ModTime().Equal(wantTime) {
+		t.Fatalf("copied mtime = %v, want %v", info.ModTime(), wantTime)
+	}
+	var buf [64]byte
+	n, err := unix.Getxattr(dst, "user.idroid.owner", buf[:])
+	if err != nil {
+		t.Fatalf("get user.idroid.owner: %v", err)
+	}
+	if !bytes.Equal(buf[:n], owner[:]) {
+		t.Fatalf("user.idroid.owner = %x, want %x", buf[:n], owner)
+	}
+	n, err = unix.Getxattr(dst, "user.idroid.mode", buf[:])
+	if err != nil {
+		t.Fatalf("get user.idroid.mode: %v", err)
+	}
+	if !bytes.Equal(buf[:n], wantMode[:]) {
+		t.Fatalf("user.idroid.mode = %x, want %x", buf[:n], wantMode)
+	}
+	n, err = unix.Getxattr(dst, "user.com.apple.FinderInfo", buf[:])
+	if err != nil {
+		t.Fatalf("get user.com.apple.FinderInfo: %v", err)
+	}
+	if string(buf[:n]) != "finder-info" {
+		t.Fatalf("user.com.apple.FinderInfo = %q, want finder-info", buf[:n])
+	}
+	if n, err := unix.Getxattr(dst, "user.empty", buf[:]); err != nil || n != 0 {
+		t.Fatalf("user.empty = %d bytes (err=%v), want 0", n, err)
+	}
+
+	otaDst := filepath.Join(dir, "ota-second")
+	if err := otaLinkWith(src, otaDst, denyLink, copyFileMeta); err != nil {
+		t.Fatalf("otaLinkWith fallback failed: %v", err)
+	}
+	otaData, err := os.ReadFile(otaDst)
+	if err != nil || string(otaData) != "payload" {
+		t.Fatalf("ota copied data = %q, err = %v; want payload", otaData, err)
+	}
+	otaInfo, err := os.Stat(otaDst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if otaInfo.Mode().Perm() != 0o444 {
+		t.Fatalf("ota copied mode = %#o, want 0444", otaInfo.Mode().Perm())
+	}
+	if !otaInfo.ModTime().Equal(wantTime) {
+		t.Fatalf("ota copied mtime = %v, want %v", otaInfo.ModTime(), wantTime)
+	}
+	n, err = unix.Getxattr(otaDst, "user.idroid.owner", buf[:])
+	if err != nil {
+		t.Fatalf("ota get user.idroid.owner: %v", err)
+	}
+	if !bytes.Equal(buf[:n], owner[:]) {
+		t.Fatalf("ota user.idroid.owner = %x, want %x", buf[:n], owner)
+	}
+	n, err = unix.Getxattr(otaDst, "user.idroid.mode", buf[:])
+	if err != nil {
+		t.Fatalf("ota get user.idroid.mode: %v", err)
+	}
+	if !bytes.Equal(buf[:n], wantMode[:]) {
+		t.Fatalf("ota user.idroid.mode = %x, want %x", buf[:n], wantMode)
+	}
+
+	failDst := filepath.Join(dir, "fail-dst")
+	wantErr := errors.New("boom")
+	err = copyFileMetaWith(src, failDst, func(int, int) error { return wantErr })
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("copyFileMetaWith err = %v, want %v", err, wantErr)
+	}
+	if _, statErr := os.Lstat(failDst); !os.IsNotExist(statErr) {
+		t.Fatalf("expected failed copyFileMetaWith destination to be removed, stat err = %v", statErr)
+	}
+}

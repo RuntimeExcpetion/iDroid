@@ -19,7 +19,7 @@ A frame crosses the host in stages, each on a thread that wakes for it:
 | `reims-vgpu.wind` | the library's window draw (Linux truncates the comm at 15 bytes) |
 | `m2v-submit`, `m2v-complete` | the library's submissions and their completions |
 | `gpu-service` | the host's own service thread (the accelerator's interrupt work) |
-| `display-link` | the display relay's |
+| `display-link`, `display-panvk` | the display relay's and PanVK's direct AHB fence handoff worker |
 | `rvg-control`, `rvg-refresh`, `rvg-ring0-*`, `rvg-queue`, `rvg-lane`, `rvg-helper`, `rvg-surfaces-*`, `rvg-views-<N>`, `rvg-into-pages-` | the vGPU workers, including numbered queues, lanes, view builders, and staged surface-download workers (`reims-vgpu.graphics-into-pages-*` truncated at 15 bytes) |
 | `reims-vgpu.rt-h` | the completion-handoff queue (`reims-vgpu.rt-handed-on`, truncated at 15 bytes), which merges back `Copied` buffers and posts guest completions on drivers without host-pointer imports |
 | `reims-vgpu.page` | the parallel surface-cache copy pool (`reims-vgpu.page-copy.*`, truncated at 15 bytes) invoked synchronously during large staged fills and downloads |
@@ -37,8 +37,8 @@ Vulkan API exposing driver TIDs, alongside background threads like `mali-utility
 staged surface-cache copies, putting `reims-vgpu.rt-h`, `rvg-into-pages-`, and `reims-vgpu.page`
 directly on the frame completion and surface copy path. In capped ADPF hint sessions, these
 workers along with `ImageReader-*` and `mali-event-hand` sit in the vGPU tier below
-`reims-vgpu.wind` and the four core frame threads (`m2v-submit`, `m2v-complete`, `gpu-service`,
-`display-link`) so early TIDs cannot evict them. The host scans for frame threads during startup
+`reims-vgpu.wind` and the core frame threads (`m2v-submit`, `m2v-complete`, `gpu-service`,
+`display-link`, `display-panvk`) so early TIDs cannot evict them. The host scans for frame threads during startup
 and on successful `QueueCreate` calls. The service and client threads also place themselves
 directly when they start, even during the cooldown.
 

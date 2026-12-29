@@ -4,7 +4,6 @@
     <string name="display_next_boot">Projeví se při příštím spuštění iPhonu.</string>
     <string name="phone_zoom">Velikost rozhraní</string>
     <string name="phone_quality">Kvalita vykreslování</string>
-    <string name="phone_quality_no_clock">bez hodin ve stavovém řádku</string>
     <string name="phone_pixel_perfect">Zobrazení pixel po pixelu</string>
     <string name="phone_pixel_perfect_detail">Vystředí displej iPhonu v měřítku 1:1 s černými pruhy, pokud se vejde. V menších oknech jej zmenší.</string>
     <string name="phone_points">Šířka %1$d pt · méně bodů zvětší rozhraní</string>
@@ -14,8 +13,6 @@
     <string name="phone_points_auto_min">Automaticky · %1$d pt (%2$s při %3$d×, nejmenší šířka)</string>
     <string name="phone_points_auto_fallback">Automaticky · %1$d pt (%2$s při %3$d×)</string>
     <string name="phone_points_auto_cpu">Automaticky · při použití CPU %1$d pt (%2$s při 2×)</string>
-    <string name="phone_next_boot">Uloženo. Pro použití vynutíte zastavení iDroidu v nastavení aplikací Androidu a znovu jej otevřete. Výchozí je 390 pt při 3×.</string>
-    <string name="phone_quality_auto">Automaticky · 2× při aktivním spořiči baterie Androidu při spuštění, jinak 3×</string>
     <string name="settings_dynamic_island">Dynamic Island</string>
     <string name="settings_dynamic_island_off">Vypnuto</string>
     <string name="settings_dynamic_island_activities">Při živých aktivitách</string>

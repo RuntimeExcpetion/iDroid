@@ -242,6 +242,10 @@ int port_request_notification(uint32_t name, int32_t msgid, uint32_t sync, uint3
                               uint32_t disposition, uint32_t* previous);
 int port_get_attributes(uint32_t name, int32_t flavor, uint64_t info, uint64_t count_ptr);
 int port_set_attributes(uint32_t name, int32_t flavor, const int32_t* info, uint32_t count);
+// mach_port_set_attributes on `name` in task's space, if task is still expected_pid's (this
+// task's own: any pid). port_set_attributes is this for this task.
+int port_set_attributes_task(int task, int32_t expected_pid, uint32_t name, int32_t flavor,
+                             const int32_t* info, uint32_t count);
 int port_get_context(uint32_t name, uint64_t* context);
 // mach_port_peek: the queued message at *seqno (0: the head) of `name`'s receive right in
 // task's space, if task is still expected_pid's (-1: any). 0, or KERN_FAILURE when there is

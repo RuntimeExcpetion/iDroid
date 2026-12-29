@@ -74,12 +74,14 @@ constexpr uint32_t kRgfxSelDoorbell = 0;
 constexpr uint32_t kRgfxSelFeatures = 3;
 constexpr uint32_t kRgfxSelSubmitBatch = 5;
 constexpr uint32_t kRgfxSelTakeAnswers = 7;
+constexpr uint32_t kRgfxSelSurfaceBlockRelease = 8;
 constexpr uint32_t kRgfxSelSurfaceRetire = 9;
 constexpr uint32_t kRgfxSelPoolTake = 16;
 constexpr uint32_t kRgfxSelPoolGive = 17;
 constexpr uint32_t kRgfxSelSharedEventTokenExport = 28;
 constexpr uint32_t kRgfxSelSharedEventTokenImport = 29;
 constexpr uint32_t kRgfxSelOpenContext = 0x100;
+constexpr uint32_t kRgfxSelAlloc = 0x101;
 constexpr uint32_t kRgfxSelFree = 0x102;
 constexpr uint32_t kRgfxSelQueueCreate = 0x103;
 constexpr uint32_t kRgfxSelQueueDestroy = 0x104;
@@ -95,6 +97,7 @@ constexpr uint32_t kRgfxControlRingId = 0;
 constexpr uint32_t kRgfxCmdObjectDestroy = 513;
 constexpr uint32_t kRgfxCmdBufferAtOffset = 518;
 constexpr uint32_t kRgfxCmdTextureFromBuffer = 520;
+constexpr uint32_t kRgfxCmdTextureFromIOSurface = 521;
 constexpr uint32_t kRgfxCmdLibraryCreate = 524;
 constexpr uint32_t kRgfxCmdRenderPipelineCreate = 525;
 constexpr uint32_t kRgfxCmdComputePipelineCreate = 526;
@@ -1318,13 +1321,18 @@ void forget_queue_locked(uint64_t obj_id) { std::erase(g_queues, obj_id); }
 
 bool is_long_blocking_call(gpulink::Op op, uint32_t selector, const std::string& struct_in) {
   if (op == gpulink::kEventExport || op == gpulink::kEventImport) return true;
+  // Calls that may wait on gpu-host/reims-vgpu for GPU work or block release must not hold
+  // g_ordered_lock: reims-vgpu's BLOCK_RELEASE waits for published queue buffers to drain
+  // (drain_context_after_published), which needs concurrent Doorbell calls on g_ordered_lock.
   if (selector == kRgfxSelTakeAnswers || selector == kRgfxSelSurfaceBlock ||
-      selector == kRgfxSelPoolTake)
+      selector == kRgfxSelSurfaceBlockRelease || selector == kRgfxSelPoolTake ||
+      selector == kRgfxSelAlloc || selector == kRgfxSelFree)
     return true;
   if (selector == kRgfxSelSubmit && struct_in.size() >= sizeof(uint32_t)) {
     uint32_t type = 0;
     memcpy(&type, struct_in.data(), sizeof type);
     switch (type) {
+      case kRgfxCmdTextureFromIOSurface:
       case kRgfxCmdLibraryCreate:
       case kRgfxCmdRenderPipelineCreate:
       case kRgfxCmdComputePipelineCreate:

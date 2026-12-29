@@ -506,6 +506,86 @@ public class GpuDriverTest {
         }
     }
 
+    private static void checkAutoRefreshCap() {
+        long ram6g = 5_719_801_856L;  // ~5.33 GiB usable RAM on a 6 GB phone
+        long ram8g = 7_800_000_000L;  // ~7.26 GiB usable RAM on an 8 GB phone
+        long ram16g = 16L << 30;
+        Gpu.Attempt systemFull = new Gpu.Attempt(Gpu.Driver.SYSTEM, false, false, Gpu.Probe.YES);
+        Gpu.Attempt systemSmall = new Gpu.Attempt(Gpu.Driver.SYSTEM, true, false, Gpu.Probe.YES);
+        Gpu.Attempt turnipFull = new Gpu.Attempt(Gpu.Driver.TURNIP, false, false, Gpu.Probe.YES);
+        Gpu.Attempt panvkFull = new Gpu.Attempt(Gpu.Driver.PANVK, false, false, Gpu.Probe.EXPERIMENTAL);
+        Gpu.Attempt panvkSmall = new Gpu.Attempt(Gpu.Driver.PANVK, true, false, Gpu.Probe.EXPERIMENTAL);
+        if (Gpu.capsAutoRefreshTo60(systemFull, ram8g))
+            throw new AssertionError("8 GB full system driver keeps high refresh");
+        if (Gpu.capsAutoRefreshTo60(systemFull, ram16g))
+            throw new AssertionError("16 GB full system driver keeps high refresh");
+        if (Gpu.capsAutoRefreshTo60(turnipFull, ram8g))
+            throw new AssertionError("8 GB full Turnip keeps high refresh");
+        if (Gpu.capsAutoRefreshTo60(systemFull, 0))
+            throw new AssertionError("unknown RAM does not cap full system driver");
+        if (!Gpu.capsAutoRefreshTo60(systemFull, ram6g))
+            throw new AssertionError("6 GB phone caps Auto refresh to 60 Hz");
+        if (!Gpu.capsAutoRefreshTo60(systemFull, Gpu.LOW_RAM_REFRESH_CAP_BYTES))
+            throw new AssertionError("threshold boundary caps Auto refresh to 60 Hz");
+        if (Gpu.capsAutoRefreshTo60(systemFull, Gpu.LOW_RAM_REFRESH_CAP_BYTES + 1))
+            throw new AssertionError("above threshold keeps high refresh");
+        if (!Gpu.capsAutoRefreshTo60(systemSmall, ram16g))
+            throw new AssertionError("small-floor GPU caps Auto refresh to 60 Hz");
+        if (Gpu.capsAutoRefreshTo60(panvkFull, ram8g))
+            throw new AssertionError("8 GB full-floor PanVK keeps high refresh");
+        if (Gpu.capsAutoRefreshTo60(panvkFull, ram16g))
+            throw new AssertionError("16 GB full-floor PanVK keeps high refresh");
+        if (!Gpu.capsAutoRefreshTo60(panvkFull, ram6g))
+            throw new AssertionError("6 GB PanVK caps Auto refresh to 60 Hz via RAM threshold");
+        if (!Gpu.capsAutoRefreshTo60(panvkSmall, ram16g))
+            throw new AssertionError("small-floor PanVK caps Auto refresh to 60 Hz");
+        // Mid/low-tier CPU or <= 720p panel caps Auto refresh to 60 Hz on iPhone even on >= 8 GB RAM,
+        // but non-phone guests (e.g. Mac/Apple TV on an external 120 Hz display) are not capped by
+        // the phone's internal panel or phone CPU tier.
+        if (!Gpu.capsAutoRefreshTo60(systemFull, ram8g, 1080, true))
+            throw new AssertionError("8 GB mid/low CPU caps Auto refresh to 60 Hz");
+        if (!Gpu.capsAutoRefreshTo60(systemFull, ram8g, 720, false))
+            throw new AssertionError("720p panel caps Auto refresh to 60 Hz");
+        if (Gpu.capsAutoRefreshTo60(systemFull, ram8g, 1080, false))
+            throw new AssertionError("8 GB 1080p flagship keeps high refresh");
+        if (Gpu.capsAutoRefreshTo60(Device.MAC, systemFull, ram8g, 720, true))
+            throw new AssertionError("Mac external display must not be capped by internal 720p panel");
+        if (Gpu.capsAutoRefreshTo60(Device.TV, systemFull, ram8g, 720, true))
+            throw new AssertionError("Apple TV external display must not be capped by internal 720p panel");
+        if (!Gpu.capsAutoRefreshTo60(Device.MAC, systemSmall, ram16g, 1440, false))
+            throw new AssertionError("small-floor GPU still caps Mac Auto refresh");
+        if (!Gpu.capsAutoRefreshTo60(Device.MAC, systemFull, ram6g, 1440, false))
+            throw new AssertionError("<= 6.5 GiB RAM still caps Mac Auto refresh");
+        // Remembered small-floor check accepts both "small" and "adapt" (which also runs small=true).
+        String stamp = "install fingerprint AUTO";
+        if (!Gpu.isRememberedSmallFloor(Arrays.asList("system", stamp, "small"), stamp))
+            throw new AssertionError("matching small-floor record detected");
+        if (!Gpu.isRememberedSmallFloor(Arrays.asList("system", stamp, "adapt"), stamp))
+            throw new AssertionError("matching adapter record is also small-floor");
+        if (Gpu.isRememberedSmallFloor(Arrays.asList("system", "stale stamp", "small"), stamp))
+            throw new AssertionError("stale stamp must not match");
+        if (Gpu.isRememberedSmallFloor(Arrays.asList("panvk", stamp), stamp))
+            throw new AssertionError("full-floor record is not small-floor");
+        // Actual small-floor / adapter fallback switches Auto-quality boots to lighter (2x)
+        // even with no prior remembered record (including stock 1170x2532 where display == null).
+        Gpu.Attempt systemAdapt = new Gpu.Attempt(Gpu.Driver.SYSTEM, true, true, Gpu.Probe.APPS);
+        Gpu.Attempt servicesOnly = new Gpu.Attempt(Gpu.Driver.TURNIP, true, false, Gpu.Probe.SERVICES);
+        PhoneDisplay full3x = new PhoneDisplay(360, 3, false, 1080, 2400);
+        PhoneDisplay light2x = new PhoneDisplay(390, 2, false, 1080, 2400);
+        if (Gpu.displayForAttempt(systemFull, full3x, light2x, true) != full3x)
+            throw new AssertionError("full attempt keeps 3x under Auto");
+        if (Gpu.displayForAttempt(systemSmall, full3x, light2x, true) != light2x)
+            throw new AssertionError("small-floor fallback uses 2x under Auto");
+        if (Gpu.displayForAttempt(systemAdapt, full3x, light2x, true) != light2x)
+            throw new AssertionError("adapter fallback uses 2x under Auto");
+        if (Gpu.displayForAttempt(systemSmall, null, light2x, true) != light2x)
+            throw new AssertionError("small-floor fallback overrides stock null display under Auto");
+        if (Gpu.displayForAttempt(systemSmall, full3x, light2x, false) != full3x)
+            throw new AssertionError("explicit 3x or --phone-display override stays 3x on small-floor");
+        if (Gpu.displayForAttempt(servicesOnly, full3x, light2x, false) != light2x)
+            throw new AssertionError("CPU rendering always uses lighter 2x");
+    }
+
     public static void main(String[] args) throws Exception {
         checkDriverPolicy();
         checkProbeMessages();
@@ -521,6 +601,7 @@ public class GpuDriverTest {
         checkCachedDriver("invalid", "panvk", "private", "adapt", "extra");
         checkDriverOrder();
         checkRenderBoxGpu();
+        checkAutoRefreshCap();
         Gpu.Attempt system = new Gpu.Attempt(Gpu.Driver.SYSTEM, false, false, Gpu.Probe.YES);
         checkVibrancy(Device.PHONE, system, true);
         checkVibrancy(Device.PAD, new Gpu.Attempt(Gpu.Driver.PANVK, true, false, Gpu.Probe.EXPERIMENTAL), true);

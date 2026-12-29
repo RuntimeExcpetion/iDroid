@@ -4,7 +4,6 @@
     <string name="display_next_boot">Застосовується під час наступного завантаження iPhone.</string>
     <string name="phone_zoom">Розмір інтерфейсу</string>
     <string name="phone_quality">Якість рендерингу</string>
-    <string name="phone_quality_no_clock">без годинника в рядку стану</string>
     <string name="phone_pixel_perfect">Відображення піксель у піксель</string>
     <string name="phone_pixel_perfect_detail">Центрує дисплей iPhone у масштабі 1:1 із чорними смугами, якщо він поміщається. Зменшує його для менших вікон.</string>
     <string name="phone_points">%1$d pt завширшки · менше точок — більший інтерфейс</string>
@@ -14,8 +13,6 @@
     <string name="phone_points_auto_min">Авто · %1$d pt (%2$s при %3$d×, найменша ширина)</string>
     <string name="phone_points_auto_fallback">Авто · %1$d pt (%2$s при %3$d×)</string>
     <string name="phone_points_auto_cpu">Авто · під час використання CPU — %1$d pt (%2$s при 2×)</string>
-    <string name="phone_next_boot">Збережено. Примусово зупиніть iDroid у налаштуваннях застосунку Android і відкрийте знову, щоб застосувати. Стандартно — 390 pt при 3×.</string>
-    <string name="phone_quality_auto">Авто · 2× за увімкненого режиму енергоощадження Android під час запуску, інакше 3×</string>
     <string name="settings_dynamic_island">Dynamic Island</string>
     <string name="settings_dynamic_island_off">Вимкнено</string>
     <string name="settings_dynamic_island_activities">Із Live Activities</string>

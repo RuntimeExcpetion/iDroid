@@ -4638,8 +4638,18 @@ int port_get_attributes(uint32_t name, int32_t flavor, uint64_t info, uint64_t c
 }
 
 int port_set_attributes(uint32_t name, int32_t flavor, const int32_t* info, uint32_t count) {
+  return port_set_attributes_task(g_task, -1, name, flavor, info, count);
+}
+
+int port_set_attributes_task(int task, int32_t expected_pid, uint32_t name, int32_t flavor,
+                             const int32_t* info, uint32_t count) {
   IpcHold h;
-  Entry* e = entry(name);
+  // Another task's space, through its task port, if the slot is still the task the request
+  // was sent to (as port_extract_right): Firefox's IPC broker sets the queue limit of the
+  // receive right it has just made in a content process (ipc_channel_posix.cc
+  // BrokerTransferSendRight).
+  if (task != g_task && !task_matches(task, expected_pid)) return 16;  // KERN_INVALID_TASK
+  Entry* e = entry_in(task, name);
   if (!e) return 15;       // KERN_INVALID_NAME
   if (!e->recv) return 17;  // KERN_INVALID_RIGHT
   if (flavor == 1 /*MACH_PORT_LIMITS_INFO*/) {

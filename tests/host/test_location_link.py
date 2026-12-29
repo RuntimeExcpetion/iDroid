@@ -150,6 +150,10 @@ STUBS = {
         static final Device PHONE = new Device();
         static Device current(android.content.Context c) { return PHONE; }
     """,
+    "dev.idroid.panel.PanelLink": """
+        boolean retired;
+        boolean stopped() { return retired; }
+    """,
     "dev.idroid.panel.MotionAxes": """
         static float filterSpeed(boolean h, float v) { return v; }
         static float filterCourse(boolean hb, float b, boolean hs, float s) { return b; }
@@ -160,6 +164,7 @@ DRIVER = """package dev.idroid.panel;
 
 import android.content.Context;
 import android.location.Location;
+import android.location.LocationListener;
 import android.location.LocationManager;
 import android.location.LocationRequest;
 import java.util.Arrays;
@@ -196,7 +201,7 @@ public class LocationFilterTest {
         android.os.SystemClock.elapsedNs = t0;
         CarPlay.active = null;
         BatteryLink.posted.clear();
-        Object link1 = new Object();
+        PanelLink link1 = new PanelLink();
         LocationLink.attach(app, link1);
         LocationLink.setDemand(app, link1, LocationLink.DEMAND_OFF);
         LocationLink.start(app);
@@ -240,34 +245,69 @@ public class LocationFilterTest {
         check(BatteryLink.posted.size() == 3, "stale fix after provider upgrade must stay rejected");
 
         // CarPlay disconnects without waiting for a location callback -> immediate drop back to FUSED.
+        LocationListener oldGps = app.lm.activeListener;
         CarPlay.active = null;
         LocationLink.onCarPlayRouteChanged();
         check(app.lm.registered.equals(Arrays.asList(LocationManager.FUSED_PROVIDER)),
                 "CarPlay disconnect without fix must immediately return to FUSED only: " + app.lm.registered);
 
-        // Tunnel fallback (> 3 s after last precise fix) is accepted.
+        // A late GPS callback must neither publish nor restart the hold on coarse fixes.
         android.os.SystemClock.elapsedNs = t0 + 5_000_000_000L;
+        oldGps.onLocationChanged(new Location(t0 + 5_000_000_000L, true, 5f));
+        check(BatteryLink.posted.size() == 3, "retired GPS listener must not post a fix");
         app.lm.activeListener.onLocationChanged(new Location(t0 + 5_000_000_000L, true, 120f));
         check(BatteryLink.posted.size() == 4, "coarse fallback after 3s hold must be accepted");
 
+        LocationListener beforeStop = app.lm.activeListener;
         LocationLink.stop(app);
         check(app.lm.activeListener == null && app.lm.registered.isEmpty(), "stop must remove updates");
+        beforeStop.onLocationChanged(new Location(t0 + 5_000_000_000L, true, 5f));
+        check(BatteryLink.posted.size() == 4, "a callback after stop must not post a fix");
 
         // Demand drop while in foreground removes updates immediately; demand while stopped stays inactive.
         LocationLink.start(app);
         check(app.lm.registered.equals(Arrays.asList(LocationManager.FUSED_PROVIDER)),
                 "re-entering foreground while demanded must re-register");
+        // A stopped reader can clear its own demand, but cannot restart it.
+        link1.retired = true;
+        LocationLink.setDemand(app, link1, LocationLink.DEMAND_OFF);
+        check(app.lm.activeListener == null, "the stopped reader must clear its own demand");
+        LocationLink.setDemand(app, link1, LocationLink.DEMAND_HIGH);
+        check(app.lm.activeListener == null, "a stopped reader must not restart location");
+
         // A retired PanelLink delivering a late positive update and cleanup after a replacement
         // attaches must neither reclaim ownership nor clear the replacement's demand.
-        Object link2 = new Object();
+        PanelLink link2 = new PanelLink();
         LocationLink.attach(app, link2);
         LocationLink.setDemand(app, link2, LocationLink.DEMAND_BALANCED);
+        // The old reader can finish its connection setup after the new one has already read demand.
+        LocationLink.attach(app, link1);
         LocationLink.setDemand(app, link1, LocationLink.DEMAND_HIGH);
         LocationLink.setDemand(app, link1, LocationLink.DEMAND_OFF);
         check(app.lm.registered.equals(Arrays.asList(LocationManager.FUSED_PROVIDER)),
                 "retired owner positive update and cleanup must not affect replacement owner's demand");
         check(app.lm.qualities.equals(Arrays.asList(LocationRequest.QUALITY_BALANCED_POWER_ACCURACY)),
                 "stepping down to balanced must downgrade quality and ignore retired owner");
+        // The callback itself can discover that permission has gone away.
+        app.granted = false;
+        app.lm.activeListener.onLocationChanged(new Location(t0 + 5_000_000_000L, true, 5f));
+        check(app.lm.activeListener == null && BatteryLink.posted.size() == 4,
+                "a fix must not be posted when reconciliation removes its listener");
+        app.granted = true;
+        LocationLink.start(app);
+        check(app.lm.activeListener != null, "the replacement's demand must survive re-grant");
+
+        // A fix can arrive after the route changes but before the route-change callback.
+        LocationListener fused = app.lm.activeListener;
+        int posted = BatteryLink.posted.size();
+        CarPlay.active = new CarPlay.Link();
+        fused.onLocationChanged(new Location(t0 + 5_000_000_000L, true, 5f));
+        check(app.lm.activeListener != fused && BatteryLink.posted.size() == posted + 1,
+                "a live fix that triggers the CarPlay upgrade must still be posted");
+        app.lm.activeListener.onLocationChanged(new Location(t0 + 5_000_000_000L, true, 120f));
+        check(BatteryLink.posted.size() == posted + 1, "route change must retain the new precision hold");
+        CarPlay.active = null;
+        LocationLink.onCarPlayRouteChanged();
         LocationLink.setDemand(app, link2, LocationLink.DEMAND_OFF);
         check(app.lm.activeListener == null && app.lm.registered.isEmpty(),
                 "clearing demand by current owner must remove updates");

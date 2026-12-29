@@ -4,7 +4,6 @@
     <string name="display_next_boot">Aplica-se na próxima inicialização do iPhone.</string>
     <string name="phone_zoom">Tamanho da interface</string>
     <string name="phone_quality">Qualidade de renderização</string>
-    <string name="phone_quality_no_clock">sem relógio na barra de status</string>
     <string name="phone_pixel_perfect">Exibição pixel-perfect</string>
     <string name="phone_pixel_perfect_detail">Centraliza a tela do iPhone em 1:1 com barras pretas quando cabe. Reduz para caber em janelas menores.</string>
     <string name="phone_points">%1$d pt de largura · menos pontos aumentam a interface</string>
@@ -14,8 +13,6 @@
     <string name="phone_points_auto_min">Automático · %1$d pt (%2$s em %3$d×, menor largura)</string>
     <string name="phone_points_auto_fallback">Automático · %1$d pt (%2$s em %3$d×)</string>
     <string name="phone_points_auto_cpu">Automático · %1$d pt (%2$s em 2× CPU)</string>
-    <string name="phone_next_boot">Salvo. Force a parada do iDroid nas configurações de apps do Android e abra-o novamente para aplicar. O padrão é 390 pt em 3×.</string>
-    <string name="phone_quality_auto">Automático · 2× com o Economizador de bateria do Android na inicialização, senão 3×</string>
     <string name="settings_dynamic_island">Dynamic Island</string>
     <string name="settings_dynamic_island_off">Desligado</string>
     <string name="settings_dynamic_island_activities">Com Atividades ao Vivo</string>

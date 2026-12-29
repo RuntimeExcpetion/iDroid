@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ghost <ghost@gmail.com>
+Date: Tue, 29 Dec 2026 22:13:03 +0800
+Subject: [PATCH] Runtime: disable bufferDeviceAddressCaptureReplay on Mesa
+ Turnip
+
+On Android KGSL, Mesa Turnip maps every VkDeviceMemory allocated with
+VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT using
+KGSL_MEMFLAGS_USE_CPU_MAP and a permanent mmap() (bo->never_unmap = true in
+tu_knl_kgsl.cc), including Private 64 MiB pool blocks. That inflates process
+RssShmem (62-309 MiB measured on Adreno 840 / SM8850), VMA count, and pool
+allocation latency.
+
+Add DriverBug::CaptureReplay for vk::DriverId::MESA_TURNIP (open version
+range, repro pointing to PR #5788) and update the driver_bugs unit tests. On
+Adreno 840 with Turnip, gpu-host RssShmem drops to 3.2-5.3 MiB with zero
+64 MiB Private blocks mmap'd.
+
+Upstream-Status: Pending
+Signed-off-by: ghost <ghost@gmail.com>
+---
+ crates/metal2vulkan-runtime/src/driver_bugs.rs       | 10 ++++++++++
+ crates/metal2vulkan-runtime/src/tests/driver_bugs.rs |  1 +
+ 2 files changed, 11 insertions(+)
+
+diff --git a/crates/metal2vulkan-runtime/src/driver_bugs.rs b/crates/metal2vulkan-runtime/src/driver_bugs.rs
+index b5c0898ef5f5aa71d2b7a0428d120338d5609aec..1fc3c545be36552c7ffce6f1b0b9602d71e4bed3 100644
+--- a/crates/metal2vulkan-runtime/src/driver_bugs.rs
++++ b/crates/metal2vulkan-runtime/src/driver_bugs.rs
+@@ -477,6 +477,16 @@ const ROWS: &[Row] = rows! {
+         versions: 0..,
+         repro: "https://github.com/tiann/iDroid/issues/4826",
+     },
++    // Mesa Turnip on Android KGSL: `VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` forces
++    // `KGSL_MEMFLAGS_USE_CPU_MAP` and a permanent `mmap()` (`bo->never_unmap = true`) on every
++    // allocation (`tu_knl_kgsl.cc`), including Private 64 MiB pool blocks, inflating process VMA
++    // count, `RssShmem`, and allocation latency (>200 ms stalls measured on Adreno 840 / SM8850).
++    DriverBug {
++        bug: DriverBug::CaptureReplay,
++        driver: vk::DriverId::MESA_TURNIP,
++        versions: 0..,
++        repro: "https://github.com/tiann/iDroid/pull/5788",
++    },
+     // ARM Mali proprietary driver (reproduced on Xiaomi Pad 7S Pro / XRing O1 / Immortalis-G925,
+     // driverVersion 0x0c401000, Android 17): single-sample 2D colour OPTIMAL images with AFBC
+     // enabled produce persistent 16x16 black tiles on translucent/composited windows. Probing
+diff --git a/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs b/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs
+index c78316becccb0d8389abfc7a529f7eb545bfad7d..f3b6ae5f33388ef25d2ce5f0f1c7f2cc0bc8f960 100644
+--- a/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs
++++ b/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs
+@@ -186,6 +186,7 @@ fn rows_of(driver: vk::DriverId, version: u32, info: &[u8]) -> &'static [DriverB
+             DriverBug::RenderingPoolGrowth,
+         ],
+         vk::DriverId::MESA_PANVK => &[DriverBug::OptimalColorAfbc],
++        vk::DriverId::MESA_TURNIP => &[DriverBug::CaptureReplay],
+         vk::DriverId::IMAGINATION_PROPRIETARY if version == 0x006a_5136 => &[
+             DriverBug::MultisampleTileRead,
+             DriverBug::SecondaryInDynamicRendering,

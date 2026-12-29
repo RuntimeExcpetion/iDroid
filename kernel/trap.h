@@ -290,10 +290,13 @@ AuditIdentity audit_identity_of_pid(int32_t pid);
 // session's auid. false: no such process.
 bool responsible_identity(int32_t pid, proc::ResponsibleProcess* out, int32_t* auid);
 
-// fchmod_extended(fd, uid, gid, mode, xsecurity) (bsd_fs.cpp): the owner and the mode of a
-// descriptor together, an id or a mode of -1 leaving it alone, ACLs not kept; the superuser
-// moves the owner and the owner moves the group to one of its own. 0 or an errno.
-int fchmod_extended(int fd, uint32_t uid, uint32_t gid, int32_t mode);
+// fchmod_extended(fd, uid, gid, mode, xsecurity) (bsd_fs.cpp): the owner, the mode and the ACL
+// (a kauth_filesec; null leaves it, a length of 0 removes it) of a descriptor together, an id
+// of -1 or proc::kAuthIdNone or a mode of -1 leaving it alone; the superuser moves the owner and
+// the owner moves the group to one of its own. No other thread may close `held` meanwhile. 0 or
+// an errno.
+int fchmod_extended(int held, uint32_t uid, uint32_t gid, int32_t mode, const void* acl = nullptr,
+                    size_t acl_len = 0);
 
 // POSIX named semaphores (bsd_fs.cpp).
 Sys named_sem_open(const char* name, int oflag, uint32_t value);

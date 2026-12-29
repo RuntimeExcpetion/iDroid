@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: weishu <twsxtd@gmail.com>
+Date: Tue, 29 Dec 2026 21:44:16 +0800
+Subject: [PATCH] Runtime: allow transient Memoryless colour attachments on
+ input-attachment drivers
+
+transient_plan() passed core.capabilities.feedback_loop directly to
+transient_usage_candidates(). On hybrid drivers that keep feedback_loop
+enabled as a fallback alongside render-pass input attachments (such as Mesa
+Turnip), that made transient_usage_candidates() reject single-sample and MSAA
+Memoryless colour targets with attachment_reads, preventing TRANSIENT_ATTACHMENT
+| INPUT_ATTACHMENT placement in LAZILY_ALLOCATED memory and forcing fallback
+to pooled DRAM.
+
+Pass core.capabilities.feedback_loop && !core.use_inputs(d.sample_count) via
+transient_reads(), and cover the hybrid combination in
+memoryless_transient_tests.
+
+Upstream-Status: Pending
+Signed-off-by: weishu <twsxtd@gmail.com>
+---
+ .../src/tests/memoryless_transient.rs             |  9 ++++++---
+ crates/metal2vulkan-runtime/src/texture.rs        | 15 ++++++++++++++-
+ 2 files changed, 20 insertions(+), 4 deletions(-)
+
+diff --git a/crates/metal2vulkan-runtime/src/tests/memoryless_transient.rs b/crates/metal2vulkan-runtime/src/tests/memoryless_transient.rs
+index 78ef470cdff5798d6ffeddec64bbadb8bee20a8e..0a6596bbce54870a5f3afd73321d133b16615125 100644
+--- a/crates/metal2vulkan-runtime/src/tests/memoryless_transient.rs
++++ b/crates/metal2vulkan-runtime/src/tests/memoryless_transient.rs
+@@ -3,7 +3,7 @@
+ use super::listed_tests::profile;
+ use super::{
+     checked, choose_lazily_allocated_memory_type, form, lazily_allocated_memory_types,
+-    owes_home_zero, transient_usage_candidates,
++    owes_home_zero, transient_reads, transient_usage_candidates,
+ };
+ use crate::{
+     PixelFormat as PF, StorageMode as S, TextureDescriptor, TextureSwizzle, TextureType as TT,
+@@ -63,9 +63,12 @@ fn transient_usage_and_candidates_enforce_vuid_and_backing_guards() {
+     // Without the feedback loop, colour targets take input attachment usage in GENERAL layout.
+     assert!(c(&color, (false, false)) == [Some((ci, L::GENERAL)), None]);
+     // With the feedback loop alone, colour targets with attachment reads stay pooled.
+-    assert!(c(&color, (true, false)) == [None, None]);
++    assert!(c(&color, transient_reads(true, false, false)) == [None, None]);
++    // With feedback loop + render-pass input attachments (e.g. Turnip), colour targets use input
++    // attachments and take transient backing in GENERAL layout.
++    assert!(c(&color, transient_reads(true, true, false)) == [Some((ci, L::GENERAL)), None]);
+     // With coherent tile-image colour reads, single-sample 2D colour targets take transient backing.
+-    assert!(c(&color, (true, true)) == [Some((co, ao)), None]);
++    assert!(c(&color, transient_reads(true, false, true)) == [Some((co, ao)), None]);
+     assert!(cands(&color, 0, (false, false)) == [None, None]);
+ 
+     let msaa = mk(TT::Type2DMultisample, PF::BGRA8UnormSRGB, 4);
+diff --git a/crates/metal2vulkan-runtime/src/texture.rs b/crates/metal2vulkan-runtime/src/texture.rs
+index f3a8431b1e5117c3062e2fed2548ad1e130a22dd..39c181ef801a576f1ae192abacfdf95a26077416 100644
+--- a/crates/metal2vulkan-runtime/src/texture.rs
++++ b/crates/metal2vulkan-runtime/src/texture.rs
+@@ -7389,6 +7389,18 @@ fn try_transient_then_ordinary<T>(
+     }
+ }
+ 
++/// Resolves `(feedback_loop, tile_image_color_read)` for [`transient_usage_candidates`]:
++/// hybrid drivers that keep `feedback_loop` enabled alongside render-pass input attachments
++/// (`Core::use_inputs`) use input attachments for in-place colour reads, so transient `Memoryless`
++/// colour targets can take `INPUT_ATTACHMENT` and `LAZILY_ALLOCATED` memory.
++pub(crate) fn transient_reads(
++    feedback_loop: bool,
++    use_inputs: bool,
++    tile_reads: bool,
++) -> (bool, bool) {
++    (feedback_loop && !use_inputs, tile_reads)
++}
++
+ /// Plans a transient `Memoryless` attachment for `d`, checking the device's image format query
+ /// for each candidate from [`transient_usage_candidates`].
+ fn transient_plan(
+@@ -7399,8 +7411,9 @@ fn transient_plan(
+     plan: &Plan,
+ ) -> Option<Plan> {
+     let lazy = effective_lazily_allocated(core);
+-    let reads = (
++    let reads = transient_reads(
+         core.capabilities.feedback_loop,
++        core.use_inputs(d.sample_count),
+         core.tile_reads(d.sample_count),
+     );
+     for (usage, home) in transient_usage_candidates(d, usage, lazy, reads, plan)

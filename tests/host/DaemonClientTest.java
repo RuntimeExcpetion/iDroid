@@ -25,6 +25,66 @@ public final class DaemonClientTest {
         if (!ok) throw new AssertionError(msg);
     }
 
+    private static void testLegacyAdoption() throws IOException {
+        Path base = Files.createTempDirectory("legacy-bootstrap-");
+        File root = base.toFile();
+        try {
+            Path jb = Files.createDirectories(base.resolve("private/var/jb"));
+            Files.createSymbolicLink(base.resolve("var"), java.nio.file.Paths.get("private/var"));
+            Path apps = Files.createDirectories(base.resolve("private/var/containers/Bundle/Application"));
+            Files.createDirectories(base.resolve("private/var/db"));
+            Path marker = Files.createFile(jb.resolve(".idroid-packages"));
+            check(!DaemonClient.adoptLegacyBootstrap(root), "incomplete installation");
+            Files.createDirectories(jb.resolve("usr/lib"));
+            for (String file : new String[]{"Library/dpkg/status", "Applications/irisin.app/Info.plist",
+                    "Library/LaunchDaemons/wiki.qaq.irisind.plist", "usr/libexec/irisind",
+                    "usr/libexec/irisin-install"}) {
+                Path member = jb.resolve(file);
+                Files.createDirectories(member.getParent());
+                Files.write(member, new byte[]{1});
+            }
+            Path executable = jb.resolve("Applications/irisin.app/irisin");
+            check(!DaemonClient.adoptLegacyBootstrap(root), "missing app executable");
+            Files.createSymbolicLink(executable, jb.resolve("usr/libexec/irisind"));
+            check(!DaemonClient.adoptLegacyBootstrap(root), "linked app executable");
+            Files.delete(executable);
+            Files.createFile(executable);
+            check(!DaemonClient.adoptLegacyBootstrap(root), "empty app executable");
+            Files.write(executable, new byte[]{1});
+            Files.delete(marker);
+            Files.createSymbolicLink(marker, jb.resolve("Library/dpkg/status"));
+            check(!DaemonClient.adoptLegacyBootstrap(root), "linked marker");
+            Files.delete(marker);
+            Files.createFile(marker);
+            Path other = Files.createDirectory(apps.resolve(".jbroot-test"));
+            check(!DaemonClient.adoptLegacyBootstrap(root), "ambiguous installation");
+            Files.delete(other);
+            Path previous = base.resolve("private/var/db/vphoned/bootstrap.json");
+            Files.createDirectories(previous.getParent());
+            Files.createFile(previous);
+            check(!DaemonClient.adoptLegacyBootstrap(root), "preserve daemon migration");
+            Files.delete(previous);
+            Path record = base.resolve(DaemonClient.BOOTSTRAP_RECORD_REL);
+            Files.createDirectory(record.getParent());
+            Files.write(record, "<plist><dict><key>installed</key><false/></dict></plist>".getBytes(StandardCharsets.UTF_8));
+            check(!DaemonClient.adoptLegacyBootstrap(root), "preserve uninstall tombstone");
+            Files.delete(record);
+            Files.delete(record.getParent());
+            check(DaemonClient.adoptLegacyBootstrap(root), "adopt a complete installation");
+            DaemonClient.BootstrapInfo info = DaemonClient.readLocalBootstrap(root);
+            check(info != null && info.isCompleted() && "rootless".equals(info.layout)
+                    && "/var/jb".equals(info.jbroot), "boot can read the adopted layout");
+            check(!DaemonClient.adoptLegacyBootstrap(root), "idempotent adoption");
+            check(!DaemonClient.deleteLegacyBootstrap(root), "adopted installation is protected");
+            check(Files.size(jb.resolve("Library/dpkg/status")) == 1, "keeps package database");
+        } finally {
+            try (java.util.stream.Stream<Path> paths = Files.walk(base)) {
+                for (Path path : (Iterable<Path>) paths.sorted(java.util.Comparator.reverseOrder())::iterator)
+                    Files.deleteIfExists(path);
+            }
+        }
+    }
+
     private static byte[] httpJson(int status, String json) {
         byte[] body = json.getBytes(StandardCharsets.UTF_8);
         String head = "HTTP/1.1 " + status + (status == 200 ? " OK" : " Bad Request") + "\r\n"
@@ -282,6 +342,7 @@ public final class DaemonClientTest {
     }
 
     private static void testLocalPlistAndLegacyCleanup() throws Exception {
+        testLegacyAdoption();
         Path tmp = Files.createTempDirectory("daemon-client-test-");
         try {
             File root = tmp.toFile();

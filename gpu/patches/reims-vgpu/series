@@ -66,3 +66,5 @@ Keep-late-tiled-textures-coherent-over-copied-host-p.patch
 Use-linear-ten-bit-layers-for-the-mono-headset-displ.patch
 Limit-compiler-pressure-for-the-mono-compositor.patch
 graphics-allow-partial-memory_map-without-capping-ho.patch
+RtSwapchain-enable-mutable-sRGB-drawable-views-when-.patch
+pool-compact-Shared-headroom-on-low-RAM-Android.patch

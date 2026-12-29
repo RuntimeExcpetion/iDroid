@@ -542,8 +542,9 @@ void test_frame_thread_names() {
   check(!GpuPerf::is_frame_thread("reims-vgpu.grap"), "not the shader compile pool");
   check(GpuPerf::is_frame_thread("m2v-submit") && GpuPerf::is_frame_thread("m2v-complete"),
         "the submissions and their completions");
-  check(GpuPerf::is_frame_thread("gpu-service") && GpuPerf::is_frame_thread("display-link"),
-        "the host's service thread and the display relay's");
+  check(GpuPerf::is_frame_thread("gpu-service") && GpuPerf::is_frame_thread("display-link") &&
+            GpuPerf::is_frame_thread("display-panvk"),
+        "the host's service thread, the display relay's, and PanVK's AHB fence thread");
   for (const char* comm : {"rvg-control", "rvg-refresh", "rvg-ring0-0", "rvg-surfaces-0",
                            "rvg-views-0", "rvg-views-12\n", "rvg-into-pages-", "rvg-into-pages-\n",
                            "reims-vgpu.rt-h", "reims-vgpu.rt-h\n", "reims-vgpu.page",

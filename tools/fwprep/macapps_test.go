@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"unicode/utf16"
 
@@ -160,6 +161,39 @@ func TestMacApps(t *testing.T) {
 	}
 	if data, err := os.ReadFile(src); err != nil || !bytes.Equal(data, image) {
 		t.Fatal("source changed", err)
+	}
+}
+
+// Android starts the panel under umask 0077. The guest sees the host mode, so
+// a bundle left at 0700 cannot be read by the guest user once it is moved to
+// /Applications (root:admin), and e.g. secinitd's access(R_OK) fails (#5367).
+// Entries must keep the modes the unpacker names.
+func TestMacAppsUmask(t *testing.T) {
+	old := syscall.Umask(0o077)
+	defer syscall.Umask(old)
+	home, dir := appDownloads(t)
+	if err := os.WriteFile(dir+"/Test.DMG", appFixture(t, "示例.app", "MacOS/Test", nil), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := unpackMacApps(home, "Test.DMG"); err != nil {
+		t.Fatal(err)
+	}
+	app := dir + "/Test/示例.app"
+	for name, want := range map[string]os.FileMode{
+		app:                           0755,
+		app + "/Contents":             0755,
+		app + "/Contents/Info.plist":  0644,
+		app + "/Contents/MacOS":       0755,
+		app + "/Contents/MacOS/Test":  0755,
+		app + "/Contents/MacOS/Empty": 0644,
+	} {
+		info, err := os.Stat(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != want {
+			t.Errorf("%s: mode %04o, want %04o", name, got, want)
+		}
 	}
 }
 

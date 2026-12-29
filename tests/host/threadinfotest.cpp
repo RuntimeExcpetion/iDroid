@@ -229,6 +229,14 @@ int port_set_attributes(uint32_t name, int32_t flavor, const int32_t* info, uint
   set_attr_val = (info && count > 0) ? info[0] : -1;
   return set_attr_rc;
 }
+static int set_attr_task = -1;
+static int32_t set_attr_pid = 0;
+int port_set_attributes_task(int task, int32_t expected_pid, uint32_t name, int32_t flavor,
+                             const int32_t* info, uint32_t count) {
+  set_attr_task = task;
+  set_attr_pid = expected_pid;
+  return port_set_attributes(name, flavor, info, count);
+}
 static int extract_calls = 0;
 static int extract_task = -1;
 static int32_t extract_pid = -1;
@@ -2019,9 +2027,9 @@ int main() {
 
   // 4b2. mach_port_set_attributes (MIG 3218) wire validation, task filter, and argument forwarding.
   {
-    auto call_set_attr = [](mig::Kobj kind, uint64_t kdata, uint32_t bits, uint32_t name, int32_t flavor,
-                            uint32_t cnt, int32_t val, uint32_t body_bytes, uint32_t* rsize, uint32_t* rid,
-                            int32_t* ret) {
+    auto call_set_attr = [](mig::Kobj kind, uint64_t kdata, int32_t kpid, uint32_t bits, uint32_t name,
+                            int32_t flavor, uint32_t cnt, int32_t val, uint32_t body_bytes, uint32_t* rsize,
+                            uint32_t* rid, int32_t* ret) {
       uint8_t body[64] = {0, 0, 0, 0, 1, 0, 0, 0};  // NDR
       memcpy(body + 8, &name, 4);
       memcpy(body + 12, &flavor, 4);
@@ -2035,6 +2043,7 @@ int main() {
       rq.id = 3218;  // MIG_mach_port_set_attributes
       rq.body = body;
       rq.kobj_data = kdata;
+      rq.kobj_pid = kpid;
       if (!mig::parse(rq)) return false;
       uint8_t reply[256] = {};
       uint64_t notifier = 0;
@@ -2049,23 +2058,28 @@ int main() {
     int32_t ret = -1;
     ipc::set_attr_calls = 0;
     ipc::set_attr_rc = 0;
-    check(call_set_attr(mig::Kobj::kTask, 0, 0, 0x1903, 1, 1, 7, 24, &rsize, &rid, &ret) &&
+    check(call_set_attr(mig::Kobj::kTask, 0, 0, 0, 0x1903, 1, 1, 7, 24, &rsize, &rid, &ret) &&
               rsize == 36 && rid == 3318 && ret == 0 && ipc::set_attr_calls == 1 &&
               ipc::set_attr_name == 0x1903 && ipc::set_attr_flavor == 1 && ipc::set_attr_cnt == 1 &&
-              ipc::set_attr_val == 7,
+              ipc::set_attr_val == 7 && ipc::set_attr_task == 0,
           "mach_port_set_attributes forwards name, flavor, count, and info");
     ipc::set_attr_rc = 18;  // KERN_INVALID_VALUE
-    check(call_set_attr(mig::Kobj::kTask, 0, 0, 0x1903, 1, 1, 9999, 24, &rsize, &rid, &ret) &&
+    check(call_set_attr(mig::Kobj::kTask, 0, 0, 0, 0x1903, 1, 1, 9999, 24, &rsize, &rid, &ret) &&
               ret == 18 && ipc::set_attr_calls == 2,
           "mach_port_set_attributes propagates KERN_INVALID_VALUE");
     int before = ipc::set_attr_calls;
-    check(call_set_attr(mig::Kobj::kTask, 0, 0, 0x1903, 1, 1, 1, 20, &rsize, &rid, &ret) &&
+    check(call_set_attr(mig::Kobj::kTask, 0, 0, 0, 0x1903, 1, 1, 1, 20, &rsize, &rid, &ret) &&
               ret == -304 && ipc::set_attr_calls == before,
           "mach_port_set_attributes rejects truncated payload with MIG_BAD_ARGUMENTS");
-    check(call_set_attr(mig::Kobj::kTask, 2, 0, 0x1903, 1, 1, 1, 24, &rsize, &rid, &ret) &&
-              ret == 4 && ipc::set_attr_calls == before,
-          "mach_port_set_attributes rejects remote task with KERN_INVALID_ARGUMENT");
-    check(call_set_attr(mig::Kobj::kHost, 0, 0, 0x1903, 1, 1, 1, 24, &rsize, &rid, &ret) &&
+    // Another task's port (Firefox's IPC broker, ipc_channel_posix.cc BrokerTransferSendRight):
+    // the call goes to that task's space with the pid its task port was made for.
+    ipc::set_attr_rc = 0;
+    check(call_set_attr(mig::Kobj::kTask, 2, 4242, 0, 0x2a03, 1, 1, 1, 24, &rsize, &rid, &ret) &&
+              ret == 0 && ipc::set_attr_calls == before + 1 && ipc::set_attr_task == 2 &&
+              ipc::set_attr_pid == 4242 && ipc::set_attr_name == 0x2a03 && ipc::set_attr_val == 1,
+          "mach_port_set_attributes forwards another task's port with its pid");
+    before = ipc::set_attr_calls;
+    check(call_set_attr(mig::Kobj::kHost, 0, 0, 0, 0x1903, 1, 1, 1, 24, &rsize, &rid, &ret) &&
               ret == 16 && ipc::set_attr_calls == before,
           "mach_port_set_attributes rejects non-task kobject with KERN_INVALID_TASK");
   }

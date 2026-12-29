@@ -17,6 +17,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"unicode"
 	"unicode/utf8"
 
@@ -67,6 +68,13 @@ func unpackMacApps(home, name string) error {
 	if !dmgName(out) {
 		return errors.New("invalid destination name")
 	}
+	// Android starts the panel under umask 0077 and the guest sees the host
+	// mode: a bundle written under that mask stays 0700, and once it is moved
+	// to /Applications (root:admin) the guest user cannot read it, so e.g.
+	// secinitd's access(R_OK) check fails. Create every entry with the mode
+	// named below, as the other fwprep writers do.
+	oldMask := syscall.Umask(0)
+	defer syscall.Umask(oldMask)
 	const dirFlags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
 	dir, err := unix.Open(home, dirFlags, 0)
 	if err != nil {

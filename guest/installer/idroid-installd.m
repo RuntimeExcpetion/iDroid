@@ -602,7 +602,7 @@ static NSString* installEntry(NSString* entry, NSString** name, NSString** insta
   for (NSString* rel in entries) {
     @autoreleasepool {
       NSString* full = [app stringByAppendingPathComponent:rel];
-      chmod(full.fileSystemRepresentation, 0755);
+      makeExecutable(full);
       enum AdhocSignResult sr = signBinary(full, infoCache, allowResign);
       if (sr == ADHOC_SIGN_SIGNED) {
         ++signedCount;

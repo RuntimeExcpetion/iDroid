@@ -3873,6 +3873,20 @@ static bool takes_fd(int n) {
   }
 }
 
+// What the *stat64_extended calls add: the file's ACL (a kauth_filesec) where `xsec` has room
+// for it, and its size, 0 for none. Apart from bsd() for the size of its stack.
+__attribute__((noinline)) static Sys give_acl(const char* host_path, int fd, bool follow, uint64_t xsec,
+                                              uint64_t size_at) {
+  if (!xsec) return Sys::ok();
+  uint8_t acl[d::kAclMaxSize];
+  uint64_t room = 0;
+  const ssize_t n = d::get_guest_acl(host_path, fd, follow, acl, sizeof acl);
+  const uint64_t size = n > 0 ? static_cast<uint64_t>(n) : 0;
+  if (!copy_in(&room, size_at, sizeof room) || !copy_out(size_at, &size, sizeof size)) return Sys::fail(d::EFAULT_);
+  if (size && room >= size && !copy_out(xsec, acl, size)) return Sys::fail(d::EFAULT_);
+  return Sys::ok();
+}
+
 // The ioctls of /dev/fsevents and of a watcher. Apart from bsd() for the size of its stack.
 __attribute__((noinline)) static Sys fsevents_ioctl(int fd, uint32_t req, uint64_t arg) {
   if (req == fsevents::kClone) {
@@ -4350,7 +4364,7 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
     }
     case B_stat64: case B_lstat64: case B_stat64_extended: case B_lstat64_extended: {
       // _extended: (path, stat*, xsecurity*, size_t* xsecurity_size) also gives the
-      // file's ACL. No file here has one: its size comes back 0.
+      // file's ACL.
       char gpth[path::kMax], hp[path::kMax];
       if (int e = copy_in_str(a[0], gpth, sizeof gpth)) return Sys::fail(e);
       bool follow = n == B_stat64 || n == B_stat64_extended;
@@ -4361,19 +4375,13 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
         return Sys::fail(e);
       if (sandbox::host_path_denied(hp, false)) return Sys::fail(d::EPERM_);
       Sys r = do_stat(hp, follow, a[1], have_st ? &st : nullptr);
-      uint64_t zero = 0;
-      if (!r.err && (n == B_stat64_extended || n == B_lstat64_extended) && a[3] &&
-          !copy_out(a[3], &zero, sizeof zero))
-        return Sys::fail(d::EFAULT_);
-      return r;
+      if (r.err || n == B_stat64 || n == B_lstat64) return r;
+      return give_acl(hp, -1, follow, a[2], a[3]);
     }
     case B_fstat64_extended: {
       uint64_t args[2] = {a[0], a[1]};
       Sys r = bsd(c, B_fstat64, args);
-      uint64_t zero = 0;
-      if (!r.err && a[3] && !copy_out(a[3], &zero, sizeof zero))
-        return Sys::fail(d::EFAULT_);
-      return r;
+      return r.err ? r : give_acl(nullptr, static_cast<int>(a[0]), true, a[2], a[3]);
     }
     case B_fstatat64: {
       char gpth[path::kMax], hp[path::kMax];

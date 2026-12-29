@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: weishu <twsxtd@gmail.com>
+Date: Tue, 29 Dec 2026 12:01:00 +0800
+Subject: [PATCH] kbase: support uAPI 1.5 CS_TILER_HEAP_INIT and MEM_EXEC_INIT
+ order
+
+Older Mali CSF kernels (such as r32p1 / uAPI 1.5 on MT6895 / Mali-G610)
+use the 16-byte CS_TILER_HEAP_INIT struct without buf_desc_va and refuse
+the 24-byte ioctl with ENOTTY, and refuse MEM_EXEC_INIT with EPERM when
+called after MEM_JIT_INIT.
+
+Initialize the executable VA zone before MEM_JIT_INIT, and fall back
+from the 24-byte CS_TILER_HEAP_INIT ioctl to the 16-byte prefix on
+ENOTTY, caching the accepted command atomically as CS_QUEUE_GROUP_CREATE
+already does.
+
+Upstream-Status: Pending
+Signed-off-by: weishu <twsxtd@gmail.com>
+---
+ src/panfrost/lib/kmod/kbase_kmod.c | 36 ++++++++++++++++++++++++------
+ 1 file changed, 29 insertions(+), 7 deletions(-)
+
+diff --git a/src/panfrost/lib/kmod/kbase_kmod.c b/src/panfrost/lib/kmod/kbase_kmod.c
+index 0a5d0b970974e17ab394258d86e2e2d83b545c77..3d67362bee804e271998c774e869e5f5608354d9 100644
+--- a/src/panfrost/lib/kmod/kbase_kmod.c
++++ b/src/panfrost/lib/kmod/kbase_kmod.c
+@@ -538,11 +538,14 @@ kbase_kmod_dev_create(int fd, uint32_t flags, const struct pan_kmod_allocator *a
+          goto err_free_dev;
+       }
+ 
+-      /* Reserve the executable VA zone. Without this, an allocation asking for GPU_EX is
+-       * silently downgraded to SAME_VA and returns a cookie instead of an address -- silently,
+-       * because nothing fails: the allocation succeeds and only the address is wrong. Not fatal
+-       * if the kernel refuses it; shader BOs then just live in the ordinary zone. */
++      /* Reserve the executable VA zone before initialising JIT. Older kbase (uAPI 1.5 / r32p1)
++       * refuses MEM_EXEC_INIT with EPERM once JIT has been initialised. Without this, an
++       * allocation asking for GPU_EX is silently downgraded to SAME_VA and returns a cookie
++       * instead of an address. Not fatal if the kernel refuses it; shader BOs then just live in
++       * the ordinary zone. */
+       struct kbase_ioctl_mem_exec_init ei = {.va_pages = KBASE_EXEC_ZONE_PAGES};
++      if (pan_kmod_ioctl(fd, KBASE_IOCTL_MEM_EXEC_INIT, &ei))
++         mesa_logw("kbase: MEM_EXEC_INIT failed (err=%d); executable BOs will be SAME_VA", errno);
+ 
+       /* CSF: the kernel's own allocations for this context (tiler heap contexts and chunks)
+        * come from the CUSTOM_VA zone, which a 64-bit context only has once JIT is initialised:
+@@ -557,8 +560,6 @@ kbase_kmod_dev_create(int fd, uint32_t flags, const struct pan_kmod_allocator *a
+          if (pan_kmod_ioctl(fd, KBASE_IOCTL_MEM_JIT_INIT, &jit))
+             mesa_logw("kbase: MEM_JIT_INIT failed (err=%d); no tiler heap", errno);
+       }
+-      if (pan_kmod_ioctl(fd, KBASE_IOCTL_MEM_EXEC_INIT, &ei))
+-         mesa_logw("kbase: MEM_EXEC_INIT failed (err=%d); executable BOs will be SAME_VA", errno);
+    }
+ 
+    const struct pan_kmod_driver drv_info = {
+@@ -2500,6 +2501,9 @@ struct kbase_ioctl_cs_tiler_heap_term {
+    _IOW(KBASE_IOCTL_TYPE, 43, struct kbase_ioctl_cs_queue_group_term)
+ #define KBASE_IOCTL_CS_TILER_HEAP_INIT                                                            \
+    _IOWR(KBASE_IOCTL_TYPE, 48, union kbase_ioctl_cs_tiler_heap_init)
++/* Older CSF kbase (such as UAPI 1.5 / r32p1) takes the 16-byte prefix without buf_desc_va. */
++#define KBASE_IOCTL_CS_TILER_HEAP_INIT_16                                                         \
++   _IOC(_IOC_READ | _IOC_WRITE, KBASE_IOCTL_TYPE, 48, 16)
+ #define KBASE_IOCTL_CS_TILER_HEAP_TERM                                                            \
+    _IOW(KBASE_IOCTL_TYPE, 49, struct kbase_ioctl_cs_tiler_heap_term)
+ #define KBASE_IOCTL_CS_GET_GLB_IFACE                                                              \
+@@ -3107,7 +3111,25 @@ pan_kmod_kbase_csf_tiler_heap_create(struct pan_kmod_dev *dev, uint32_t chunk_si
+          .target_in_flight = target_in_flight,
+       },
+    };
+-   if (pan_kmod_ioctl(dev->fd, KBASE_IOCTL_CS_TILER_HEAP_INIT, &req)) {
++   static const unsigned long tiler_heap_init_cmds[] = {
++      KBASE_IOCTL_CS_TILER_HEAP_INIT,
++      KBASE_IOCTL_CS_TILER_HEAP_INIT_16,
++   };
++   static unsigned tiler_heap_init_cmd;
++   int ret = -1;
++   for (unsigned i = p_atomic_read(&tiler_heap_init_cmd); i < ARRAY_SIZE(tiler_heap_init_cmds);
++        i++) {
++      const union kbase_ioctl_cs_tiler_heap_init in = req;
++      ret = pan_kmod_ioctl(dev->fd, tiler_heap_init_cmds[i], &req);
++      if (!ret) {
++         p_atomic_set(&tiler_heap_init_cmd, i);
++         break;
++      }
++      if (errno != ENOTTY)
++         break;
++      req = in;
++   }
++   if (ret) {
+       mesa_loge("kbase: CS_TILER_HEAP_INIT failed (err=%d)", errno);
+       return false;
+    }

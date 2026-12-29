@@ -464,7 +464,8 @@ final class IpaPayload {
     /**
      * Checks that a symlink target is a non-empty relative path whose lexically normalized
      * destination stays strictly inside the owning {@code .app} bundle (or {@code payloadRoot} if
-     * the link is not inside a top-level {@code .app}).
+     * the link is not inside a top-level {@code .app}). {@code ..} is taken only at the start: after
+     * a name, which can be another link, the file system may go elsewhere than the text says.
      */
     static boolean symlinkTargetSafe(File payloadRoot, File linkFile, String rawTarget) {
         if (payloadRoot == null || linkFile == null || rawTarget == null
@@ -483,6 +484,18 @@ final class IpaPayload {
         Path boundary = relLink.getNameCount() >= 2 && relLink.getName(0).toString().endsWith(".app")
                 ? root.resolve(relLink.getName(0))
                 : root;
+        Path at = parentPath;
+        boolean named = false;
+        for (String part : rawTarget.split("/")) {
+            if (part.isEmpty() || part.equals(".")) continue;
+            if (!part.equals("..")) {
+                named = true;
+            } else if (named || at.equals(boundary)) {
+                return false;
+            } else {
+                at = at.getParent();
+            }
+        }
         Path resolved = parentPath.resolve(rawTarget).normalize();
         return resolved.startsWith(boundary) && !resolved.equals(boundary);
     }

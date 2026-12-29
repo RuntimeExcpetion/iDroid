@@ -190,27 +190,47 @@ final class Gpu {
     }
 
     static final class Launch {
-        static final Launch NONE = new Launch(null, Collections.emptyList());
+        static final Launch NONE = new Launch(null, Collections.emptyList(), null);
         final Process displayHost;  // null if the CPU still draws the screen
         final List<String> options;
+        /** Effective phone display chosen for the winning attempt (e.g. 2× on small-floor Auto). */
+        final PhoneDisplay display;
 
         Launch(Process displayHost, List<String> options) {
+            this(displayHost, options, null);
+        }
+
+        Launch(Process displayHost, List<String> options, PhoneDisplay display) {
             this.displayHost = displayHost;
             this.options = options;
+            this.display = display;
         }
+    }
+
+    /**
+     * Selects the phone display mode for an attempt: CPU-rendering modes always use {@code lighter},
+     * and small-floor/adapter GPU attempts also step down to {@code lighter} when Rendering quality
+     * is Auto (matching {@link #capsAutoRefreshTo60}). Explicit user scales or command-line display
+     * overrides pass {@code autoQuality = false} and keep {@code display}.
+     */
+    static PhoneDisplay displayForAttempt(Attempt a, PhoneDisplay display, PhoneDisplay lighter,
+                                          boolean autoQuality) {
+        if (a != null && a.probe.cpuRendering()) return lighter;
+        if (autoQuality && a != null && a.small && lighter != null) return lighter;
+        return display;
     }
 
     /**
      * Starts the host and returns ikernel's options for a boot that draws with it; none
      * where there is no host to start. See attempts() for driver and compositor selection.
-     * `lighter`: the iPhone's picture where the CPU draws it (Probe.cpuRendering), the one a
-     * host for the wallpapers alone is told of.
+     * `lighter`: the iPhone's picture where the CPU draws it (Probe.cpuRendering) or where an
+     * Auto-quality boot settles on a small-floor/adapter GPU attempt.
      * Runs beforeOptions (if non-null) before selecting the panel mode when it comes from the guest identity file
      * (iPad), and otherwise after gpu-host is listening and before inspecting root state
      * (wallpaper cache and camera provider) so guest preparation can overlap Vulkan startup.
      */
     static Launch start(Context c, File home, PhoneDisplay display, PhoneDisplay lighter,
-            boolean enableCamera, Runnable beforeOptions) {
+            boolean autoQuality, boolean enableCamera, Runnable beforeOptions) {
         if (!supportsHost()) return Launch.NONE;
         String libs = c.getApplicationInfo().nativeLibraryDir;
         File host = new File(libs, HOST);
@@ -250,7 +270,7 @@ final class Gpu {
                         "--env", "IDROID_SHARED_TEXTURES=1",
                         "--env", "IDROID_VISION_MONO=1");
                 cmd.addAll(hostFlags(home));
-                PhoneDisplay drawn = a.probe.cpuRendering() ? lighter : display;
+                PhoneDisplay drawn = displayForAttempt(a, display, lighter, autoQuality);
                 // The pictures are the guest's panel (--mode): the app lays the panel out by
                 // them, and the identity says what the guest was told to draw. A watch's stay the
                 // iPhone's, as its case is sized from the watch's own (PanelView, WatchCase).
@@ -290,10 +310,10 @@ final class Gpu {
                     }
                     if (a.probe == Probe.SERVICES)
                         return new Launch(null, serviceOptions(home, socket, true,
-                                device == Device.PHONE && enableCamera));
+                                device == Device.PHONE && enableCamera), drawn);
                     List<String> o = options(c, home, socket, device, a, enableCamera);
                     if (probe == Probe.APPS) Collections.addAll(o, "--gpu-not", "backboardd");
-                    return new Launch(probe == Probe.APPS ? null : p, o);
+                    return new Launch(probe == Probe.APPS ? null : p, o, drawn);
                 }
                 if (p.isAlive()) timedOut = true;
                 boolean ended = end(p);
@@ -686,6 +706,27 @@ final class Gpu {
         return "invalid";
     }
 
+    /**
+     * Whether a saved gpu-driver record matches the current stamp and settled on a small-floor
+     * attempt (either plain {@code "small"} or the Vulkan 1.3 {@code "adapt"} fallback, which
+     * also runs with {@code Attempt.small == true}).
+     */
+    static boolean isRememberedSmallFloor(List<String> saved, String currentStamp) {
+        if (saved == null || saved.size() != 3
+                || currentStamp == null || !currentStamp.equals(saved.get(1))) return false;
+        String mode = saved.get(2);
+        return "small".equals(mode) || "adapt".equals(mode);
+    }
+
+    /** Whether this device's remembered GPU driver for the current install/mode uses small-floor mode. */
+    static boolean rememberedSmallFloor(Context c) {
+        File home = Kernel.home(c);
+        File file = new File(home, DRIVER);
+        if (!file.isFile() || file.length() > 4096) return false;
+        DriverMode mode = DriverMode.current(c);
+        return isRememberedSmallFloor(Kernel.lines(file), stamp(c, mode));
+    }
+
     static String formatRecord(Attempt a, String stamp, boolean persistMode) {
         String mode = persistMode ? a.mode() : "";
         return a.driver.id + "\n" + stamp + "\n" + (mode.isEmpty() ? "" : mode + "\n");
@@ -828,6 +869,47 @@ final class Gpu {
                 "--system-env", "CA_DISABLE_COMPUTE_DOWNSAMPLE_BLUR=1");
     }
 
+    /**
+     * Physical RAM threshold (6.5 GiB) at or below which Auto refresh caps to 60 Hz, matching
+     * {@link DeviceTier#LOW_RAM_BYTES} and metal2vulkan-runtime's low-RAM pool sizing.
+     */
+    static final long LOW_RAM_REFRESH_CAP_BYTES = DeviceTier.LOW_RAM_BYTES;
+
+    /**
+     * Whether Auto refresh caps to 60 Hz for this boot attempt based on GPU floor and RAM.
+     */
+    static boolean capsAutoRefreshTo60(Attempt a, long totalMemoryBytes) {
+        return capsAutoRefreshTo60(a, totalMemoryBytes, 0, false);
+    }
+
+    /**
+     * Whether Auto refresh caps to 60 Hz for this boot attempt: shares {@link DeviceTier}'s
+     * mid/low-tier policy on iPhone (small-floor GPUs, <= 6.5 GiB RAM, <= 720p screens, or
+     * mid/low CPUs) so mid/low-end phones default consistently to 2× + 60 Hz, while keeping
+     * RAM + small-floor GPU checks for other guests (so an internal 720p phone screen never
+     * caps an external 120 Hz Mac or Apple TV display).
+     */
+    static boolean capsAutoRefreshTo60(Attempt a, long totalMemoryBytes,
+                                       int shortSidePx, boolean midLowCpu) {
+        return capsAutoRefreshTo60(Device.PHONE, a, totalMemoryBytes, shortSidePx, midLowCpu);
+    }
+
+    static boolean capsAutoRefreshTo60(Device device, Attempt a, long totalMemoryBytes,
+                                       int shortSidePx, boolean midLowCpu) {
+        if (device != Device.PHONE) {
+            return DeviceTier.preferLightDisplay(totalMemoryBytes, 0, a != null && a.small, false);
+        }
+        return DeviceTier.preferLightDisplay(totalMemoryBytes, shortSidePx,
+                a != null && a.small, midLowCpu);
+    }
+
+    private static int defaultDisplayShortSide(Context c) {
+        DisplayManager dm = c.getSystemService(DisplayManager.class);
+        Display d = dm != null ? dm.getDisplay(Display.DEFAULT_DISPLAY) : null;
+        Display.Mode mode = d != null ? d.getMode() : null;
+        return mode == null ? 0 : Math.min(mode.getPhysicalWidth(), mode.getPhysicalHeight());
+    }
+
     private static List<String> options(Context c, File home, String socket, Device device, Attempt a, boolean enableCamera) {
         List<String> o = serviceOptions(home, socket, false, enableCamera);
         addRenderingEnvironment(o, device, a);
@@ -843,9 +925,15 @@ final class Gpu {
         // saver is on the guest may pace above the 60 Hz panel until saver turns off.
         // Settings' refresh rate lowers that rate, for this boot, the same way: the guest then
         // paces its frames at the limit and PanelView asks the panel for its reported rate.
-        // Keep 60 Hz on small-floor GPUs (e.g. 2-core Mali-G57) so high-refresh panels do not saturate them.
+        // Keep 60 Hz on mid/low-tier phones (small-floor GPUs, <= 6.5 GiB RAM, <= 720p panels,
+        // or mid/low-tier CPUs) and on low-RAM/small-floor non-phone guests so high-refresh
+        // panels do not saturate GPU bandwidth or swap.
         // The single visionOS framebuffer runs at the compositor's fixed 60 Hz.
-        float allowed = device == Device.VISION ? 60 : allowedRate(c, device, a.small);
+        boolean cap60 = device == Device.PHONE
+                ? capsAutoRefreshTo60(device, a, Setup.totalMemory(c),
+                        defaultDisplayShortSide(c), DeviceTier.isMidLowCpu())
+                : capsAutoRefreshTo60(device, a, Setup.totalMemory(c), 0, false);
+        float allowed = device == Device.VISION ? 60 : allowedRate(c, device, cap60);
         int limit = device == Device.VISION ? 60 : RefreshMode.current(c).hz;
         if (limit > 0 && allowed > limit) allowed = limit;
         if (allowed >= 10) Collections.addAll(o, "--refresh", String.valueOf(Math.round(allowed)));

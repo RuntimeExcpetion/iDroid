@@ -48,7 +48,7 @@ final class LocationLink {
     private static LocationListener listener;
     private static boolean foreground;
     private static int demandLevel;
-    private static Object demandOwner;
+    private static PanelLink demandOwner;
     private static boolean carPlayNavActive;
     private static boolean highAccuracyActive;
     private static long lastPreciseFixNs;
@@ -117,37 +117,39 @@ final class LocationLink {
     static synchronized void start(Context c) {
         activeApp = c.getApplicationContext();
         foreground = true;
-        reconcileLocked(true);
+        reconcileLocked(true, null);
     }
 
     /**
      * Binds location demand ownership to the newly connected PanelLink so neither late positive
      * messages nor cleanup from a retired reader can interfere with the replacement connection.
      */
-    static synchronized void attach(Context c, Object owner) {
+    static synchronized void attach(Context c, PanelLink owner) {
+        // An old reader can finish connecting after its replacement. Check the volatile
+        // stop flag here, under the same lock as the handover.
+        if (owner.stopped() || demandOwner == owner) return;
         if (c != null && activeApp == null) activeApp = c.getApplicationContext();
-        if (demandOwner == owner) return;
         demandOwner = owner;
         if (demandLevel != DEMAND_OFF) {
             demandLevel = DEMAND_OFF;
-            reconcileLocked(true);
+            reconcileLocked(true, null);
         }
     }
 
     /**
      * Called when the guest reports its location demand tier (0 off, 1 balanced, 2 high).
-     * Ignores both positive and negative updates from retired PanelLink readers.
+     * Only the current owner may update demand. Its final cleanup can still turn it off.
      */
-    static synchronized void setDemand(Context c, Object owner, int level) {
+    static synchronized void setDemand(Context c, PanelLink owner, int level) {
+        if (owner != demandOwner || (level > DEMAND_OFF && owner.stopped())) return;
         if (c != null && activeApp == null) activeApp = c.getApplicationContext();
-        if (owner != demandOwner) return;
         int clamped = level <= 0 ? DEMAND_OFF : (level >= DEMAND_HIGH ? DEMAND_HIGH : DEMAND_BALANCED);
         if (demandLevel == clamped) return;
         demandLevel = clamped;
-        reconcileLocked(true);
+        reconcileLocked(true, null);
     }
 
-    private static void reconcileLocked(boolean resetFilter) {
+    private static void reconcileLocked(boolean resetFilter, Location fix) {
         if (activeApp == null) return;
         boolean carPlayNav = carPlayNavigationActive(activeApp);
         boolean want = foreground && (demandLevel != DEMAND_OFF || carPlayNav) && granted(activeApp);
@@ -155,6 +157,9 @@ final class LocationLink {
             removeUpdatesLocked(activeApp, true);
             return;
         }
+        // A fix from the current listener can be the first sign of a route change.
+        // Accept it while demand and permission still hold, before replacing providers.
+        if (fix != null) sendLocked(activeApp, fix);
         boolean wantHigh = carPlayNav || demandLevel >= DEMAND_HIGH;
         if (listener == null) {
             startInternal(activeApp, carPlayNav, wantHigh, resetFilter);
@@ -183,8 +188,7 @@ final class LocationLink {
         LocationListener l = new LocationListener() {
             @Override
             public void onLocationChanged(Location loc) {
-                send(app, loc);
-                syncProviders(app, this);
+                onFix(this, loc);
             }
 
             // (Abstract before Android 11: these three have no default there.)
@@ -261,7 +265,7 @@ final class LocationLink {
                 }
             }
         }
-        if (best != null) send(app, best);  // something at once, until the first fresh fix
+        if (best != null) sendLocked(app, best);  // something at once, until the first fresh fix
         if (any) {
             activeApp = app;
             listener = l;
@@ -272,12 +276,11 @@ final class LocationLink {
 
     /** Reconciles providers immediately when CarPlay publishes or clears its route. */
     static synchronized void onCarPlayRouteChanged() {
-        reconcileLocked(false);
+        reconcileLocked(false, null);
     }
 
-    private static synchronized void syncProviders(Context app, LocationListener current) {
-        if (listener != current) return;
-        reconcileLocked(false);
+    private static synchronized void onFix(LocationListener current, Location loc) {
+        if (listener == current) reconcileLocked(false, loc);
     }
 
     static synchronized void stop(Context c) {
@@ -286,16 +289,14 @@ final class LocationLink {
         if (app != null) removeUpdatesLocked(app, true);
     }
 
-    private static void send(Context app, Location loc) {
+    private static void sendLocked(Context app, Location loc) {
         if (loc == null) return;
         long fixNs = clampFixTimeNs(loc.getElapsedRealtimeNanos(), SystemClock.elapsedRealtimeNanos());
         boolean hasAcc = loc.hasAccuracy() && loc.getAccuracy() > 0f;
         float acc = hasAcc ? loc.getAccuracy() : 65f;
-        synchronized (LocationLink.class) {
-            if (!shouldAcceptFix(hasAcc, acc, fixNs, lastPreciseFixNs)) return;
-            if (hasAcc && acc <= HIGH_ACCURACY_MAX_M && fixNs > lastPreciseFixNs) {
-                lastPreciseFixNs = fixNs;
-            }
+        if (!shouldAcceptFix(hasAcc, acc, fixNs, lastPreciseFixNs)) return;
+        if (hasAcc && acc <= HIGH_ACCURACY_MAX_M && fixNs > lastPreciseFixNs) {
+            lastPreciseFixNs = fixNs;
         }
         ByteBuffer b = ByteBuffer.allocate(48).order(ByteOrder.LITTLE_ENDIAN);
         b.putInt(MAGIC);

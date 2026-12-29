@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: weishu <twsxtd@gmail.com>
+Date: Tue, 29 Dec 2026 14:01:09 +0800
+Subject: [PATCH] Runtime: allow view format list on swapchain drawable
+ textures
+
+Add Device::new_drawable_texture_with_views mirroring new_external_drawable_texture_with_views so VK_KHR_swapchain_mutable_format swapchains can record compatible view formats and expose hardware sRGB sibling views.
+
+Upstream-Status: Pending
+Signed-off-by: weishu <twsxtd@gmail.com>
+---
+ crates/metal2vulkan-runtime/src/texture.rs | 23 +++++++++++++++++++++-
+ 1 file changed, 22 insertions(+), 1 deletion(-)
+
+diff --git a/crates/metal2vulkan-runtime/src/texture.rs b/crates/metal2vulkan-runtime/src/texture.rs
+index f4b7d4ba1c0c66d0ce2bab6da6a3a74a9bc27187..f3a8431b1e5117c3062e2fed2548ad1e130a22dd 100644
+--- a/crates/metal2vulkan-runtime/src/texture.rs
++++ b/crates/metal2vulkan-runtime/src/texture.rs
+@@ -3576,6 +3576,27 @@ impl Device {
+         swapchain: &vk::SwapchainCreateInfoKHR<'_>,
+     ) -> Result<Texture, Error> {
+         // SAFETY: caller upholds `new_drawable_texture` contract for a swapchain image.
++        unsafe { self.new_drawable_texture_with_views(descriptor, index, image, swapchain, &[]) }
++    }
++
++    /// Like [`Self::new_drawable_texture`], also declaring the compatible Vulkan view formats
++    /// (`VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR` + `VkImageFormatListCreateInfo`) the caller
++    /// created the swapchain with, so `new_texture_view` can create e.g. an sRGB sibling view.
++    ///
++    /// # Safety
++    ///
++    /// Same contract as [`Self::new_drawable_texture`], and when `view_formats` is non-empty,
++    /// `swapchain` must have been created with `VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR` and a
++    /// format list containing every format in `view_formats`.
++    pub unsafe fn new_drawable_texture_with_views(
++        &self,
++        descriptor: &TextureDescriptor,
++        index: Option<u32>,
++        image: vk::Image,
++        swapchain: &vk::SwapchainCreateInfoKHR<'_>,
++        view_formats: &[vk::Format],
++    ) -> Result<Texture, Error> {
++        // SAFETY: caller upholds `new_drawable_texture_with_views` contract for a swapchain image.
+         unsafe {
+             self.new_drawable_texture_with_layout(
+                 descriptor,
+@@ -3585,7 +3606,7 @@ impl Device {
+                 swapchain.image_array_layers,
+                 swapchain.image_format,
+                 swapchain.image_usage,
+-                &[],
++                view_formats,
+                 vk::ImageLayout::PRESENT_SRC_KHR,
+             )
+         }

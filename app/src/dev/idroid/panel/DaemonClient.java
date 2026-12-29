@@ -524,6 +524,64 @@ final class DaemonClient {
         return new BootstrapInfo(true, layout, jbroot, tag, Collections.singletonList(jbroot));
     }
 
+    // PackageBootstrap wrote .idroid-packages last. Adopt only that completed
+    // Irisin layout. A leftover directory, an older Sileo marker, another root,
+    // a daemon record (including an uninstall tombstone), or a link is not enough.
+    static boolean adoptLegacyBootstrap(File root) throws IOException {
+        Path base = root.toPath();
+        Path record = base.resolve(BOOTSTRAP_RECORD_REL);
+        if (!Files.notExists(record, LinkOption.NOFOLLOW_LINKS)
+                || !Files.notExists(base.resolve(LEGACY_VPHONED_RECORD_REL), LinkOption.NOFOLLOW_LINKS)
+                || !Files.notExists(base.resolve("private/var/db/vphoned/bootstrap.json"), LinkOption.NOFOLLOW_LINKS)
+                || !Files.notExists(base.resolve("usr/libexec/.vphoned-boostrap-completed"), LinkOption.NOFOLLOW_LINKS))
+            return false;
+        Path jb = base.resolve("private/var/jb");
+        if (!Files.isDirectory(base, LinkOption.NOFOLLOW_LINKS)
+                || !Files.isDirectory(base.resolve("private"), LinkOption.NOFOLLOW_LINKS)
+                || !Files.isDirectory(base.resolve("private/var"), LinkOption.NOFOLLOW_LINKS)
+                || !Files.isDirectory(jb, LinkOption.NOFOLLOW_LINKS)
+                || !Files.isRegularFile(jb.resolve(".idroid-packages"), LinkOption.NOFOLLOW_LINKS))
+            return false;
+        Path var = base.resolve("var");
+        if (!Files.isSymbolicLink(var) || !"private/var".equals(Files.readSymbolicLink(var).toString()))
+            return false;
+        for (String dir : new String[]{"usr", "usr/lib", "usr/libexec", "Library", "Library/dpkg",
+                "Library/LaunchDaemons", "Applications", "Applications/irisin.app"}) {
+            if (!Files.isDirectory(jb.resolve(dir), LinkOption.NOFOLLOW_LINKS)) return false;
+        }
+        for (String file : new String[]{"Library/dpkg/status", "Applications/irisin.app/Info.plist",
+                "Applications/irisin.app/irisin", "Library/LaunchDaemons/wiki.qaq.irisind.plist",
+                "usr/libexec/irisind", "usr/libexec/irisin-install"}) {
+            Path member = jb.resolve(file);
+            if (!Files.isRegularFile(member, LinkOption.NOFOLLOW_LINKS) || Files.size(member) == 0) return false;
+        }
+        Path apps = base.resolve("private/var/containers/Bundle/Application");
+        if (!Files.isDirectory(apps, LinkOption.NOFOLLOW_LINKS)) return false;
+        try (java.nio.file.DirectoryStream<Path> others = Files.newDirectoryStream(apps, ".jbroot-*")) {
+            if (others.iterator().hasNext()) return false;
+        }
+        if (!Files.isDirectory(base.resolve("private/var/db"), LinkOption.NOFOLLOW_LINKS)) return false;
+        Path dir = record.getParent();
+        if (Files.notExists(dir, LinkOption.NOFOLLOW_LINKS)) Files.createDirectory(dir);
+        if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) return false;
+
+        // Both the Android boot path and idroid-daemon consume the same record.
+        // Publish the full plist before either starts. No package is reinstalled.
+        String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                + "<plist version=\"1.0\"><dict>\n"
+                + "<key>layout</key><string>rootless</string>\n"
+                + "<key>jbroot</key><string>/var/jb</string>\n"
+                + "</dict></plist>\n";
+        Path temp = Files.createTempFile(dir, "rootless-", ".part");
+        try {
+            Files.write(temp, xml.getBytes(StandardCharsets.UTF_8));
+            Files.move(temp, record);
+            return true;
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+    }
+
     /**
      * Detects a legacy iDroid {@code /var/jb} bootstrap (installed by the old {@code PackageBootstrap}
      * flow without a {@code private/var/db/idroid/bootstrap.plist} record).

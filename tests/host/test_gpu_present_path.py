@@ -28,6 +28,10 @@ inline void AHardwareBuffer_acquire(AHardwareBuffer*) {}
 inline void AHardwareBuffer_release(AHardwareBuffer*) {}
 inline void AHardwareBuffer_describe(const AHardwareBuffer*, AHardwareBuffer_Desc*) {}
 inline int AHardwareBuffer_sendHandleToUnixSocket(const AHardwareBuffer*, int) { return 0; }
+extern "C" int AHardwareBuffer_getId(const AHardwareBuffer* b, uint64_t* id) {
+  *id = reinterpret_cast<uintptr_t>(b);
+  return 0;
+}
 inline int ANativeWindow_setBuffersDataSpace(ANativeWindow*, int) { return 0; }
 inline media_status_t AImageReader_newWithUsage(int, int, int, uint64_t, int, AImageReader** r) {
   *r = reinterpret_cast<AImageReader*>(8); return AMEDIA_OK;
@@ -54,13 +58,118 @@ HEADERS = ('android/data_space.h', 'android/hardware_buffer.h', 'android/native_
            'media/NdkImageReader.h', 'reims_vgpu.h')
 
 # Prints "reader", "ring" (its present came back before the frame's fence) or "ring held".
+# With arg "fifo": binds a mock direct display link in the parent process, verifies PanVK AHB
+# present returns before fences signal, nothing reaches the socket before fence 1 signals, and
+# both frames arrive in FIFO order without kDisplayAcquireFence after their fences signal.
 MAIN = r'''
 #include "display_out.hpp"
 #include <cstdio>
+#include <cstring>
+#include <sys/un.h>
 static void say(const char*, ...) {}
 static void released(void*, int32_t fence, bool) { if (fence >= 0) close(fence); }
-int main() {
+
+static int run_fifo_test() {
+  int srv = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+  if (srv < 0) return 2;
+  sockaddr_un sa = {};
+  sa.sun_family = AF_UNIX;
+  const char* name = IDROID_COMPANION_DISPLAY_NAME;
+  const size_t n = strlen(name);
+  memcpy(sa.sun_path + 1, name, n);
+  const socklen_t len = offsetof(sockaddr_un, sun_path) + 1 + n;
+  if (bind(srv, reinterpret_cast<sockaddr*>(&sa), len) != 0 || listen(srv, 4) != 0) return 2;
+
+  int sync_p[2], ack_p[2];
+  if (pipe(sync_p) != 0 || pipe(ack_p) != 0) return 2;
+
+  pid_t child = fork();
+  if (child < 0) return 2;
+  if (child == 0) {
+    close(srv);
+    close(sync_p[0]);
+    close(ack_p[1]);
+    setenv("IDROID_DISPLAY_DIRECT", "1", 1);
+    setenv(IDROID_COMPANION_DISPLAY_ENV, "1", 1);
+    auto* out = new DisplayOut(say);
+    if (!out->start(64, 64, "/libidroidrelay.so")) _exit(2);
+    for (int i = 0; i < 200 && !out->showing(); ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    if (!out->showing()) _exit(3);
+    const RvgAndroidAhbSink sink = out->ahb_sink();
+    if (!sink.present) _exit(4);
+    int f1[2], f2[2];
+    if (pipe(f1) != 0 || pipe(f2) != 0) _exit(2);
+    auto t0 = std::chrono::steady_clock::now();
+    sink.present(sink.ctx, &f1, reinterpret_cast<void*>(0x101), f1[0], 1, released, nullptr);
+    sink.present(sink.ctx, &f1, reinterpret_cast<void*>(0x202), f2[0], 2, released, nullptr);
+    auto dt_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                     std::chrono::steady_clock::now() - t0).count();
+    char ok = dt_ms < 100 ? '1' : '0';
+    // Signal frame 2 before frame 1 to prove strict FIFO ordering.
+    (void)!write(f2[1], "", 1);
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    (void)!write(sync_p[1], &ok, 1);
+    // Wait until parent completes its pre-signal poll before signaling fence 1.
+    char go = 0;
+    if (read(ack_p[0], &go, 1) != 1) _exit(5);
+    close(ack_p[0]);
+    (void)!write(f1[1], "", 1);
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    close(f1[1]); close(f2[1]); close(sync_p[1]);
+    _exit(0);
+  }
+  close(sync_p[1]);
+  close(ack_p[0]);
+  int conn = accept(srv, nullptr, nullptr);
+  if (conn < 0) return 2;
+  DisplayPacket show = {kDisplayShowing, 1, 0, kDisplayVersion, 0};
+  if (send(conn, &show, sizeof show, 0) != static_cast<ssize_t>(sizeof show)) return 2;
+
+  char dt_ok = '0';
+  if (read(sync_p[0], &dt_ok, 1) != 1) return 2;
+  close(sync_p[0]);
+  // Check non-blocking: zero packets should be readable before frame 1's fence signals.
+  pollfd pfd = {conn, POLLIN, 0};
+  int before = poll(&pfd, 1, 0);
+  printf("dt_ok=%c before=%d\n", dt_ok, before);
+  (void)!write(ack_p[1], "1", 1);
+  close(ack_p[1]);
+
+  int got_frames = 0;
+  while (got_frames < 2) {
+    pollfd w = {conn, POLLIN, 0};
+    if (poll(&w, 1, 2000) <= 0) break;
+    DisplayPacket p = {};
+    ssize_t r = recv(conn, &p, sizeof p, 0);
+    if (r <= 0) break;
+    if (p.magic == kDisplayFrame) {
+      printf("frame buf=%#x seq=%u acq=%u\n", p.a, p.c, (p.d & kDisplayAcquireFence) ? 1u : 0u);
+      ++got_frames;
+    }
+  }
+  fflush(stdout);
+  close(conn);
+  close(srv);
+  int st = 0;
+  waitpid(child, &st, 0);
+  return WIFEXITED(st) && WEXITSTATUS(st) == 0 ? 0 : 1;
+}
+
+int main(int argc, char** argv) {
   signal(SIGPIPE, SIG_IGN);
+  if (argc >= 2 && strcmp(argv[1], "fifo") == 0) _exit(run_fifo_test());
+  if (argc >= 2 && strcmp(argv[1], "ram") == 0) {
+    printf("%d %d %d %d %d %d\n",
+           DisplayOut::ring_images_for_ram(0),
+           DisplayOut::ring_images_for_ram(4ULL << 30),
+           DisplayOut::ring_images_for_ram(5585744ULL * 1024ULL),
+           DisplayOut::ring_images_for_ram(DisplayOut::kLowRamBytes),
+           DisplayOut::ring_images_for_ram(DisplayOut::kLowRamBytes + 4096ULL),
+           DisplayOut::ring_images_for_ram(8ULL << 30));
+    fflush(stdout);
+    _exit(0);
+  }
   auto* out = new DisplayOut(say);
   if (!out->start(64, 64, "exit 1 #")) return 2;
   const RvgAndroidAhbSink sink = out->ahb_sink();
@@ -94,7 +203,7 @@ class PresentPath(unittest.TestCase):
         (base / 'ndk.h').write_text(ANDROID)
         (base / 'main.cpp').write_text('#include <csignal>\n' + MAIN)
         cls.program = base / 'present-path'
-        subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++17', '-O1', '-pthread', '-I', base,
+        subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++17', '-O1', '-pthread', '-rdynamic', '-I', base,
                         '-I', ROOT / 'gpu/host', '-I', ROOT / 'kernel', base / 'main.cpp', '-o', cls.program,
                         '-ldl'], check=True)
 
@@ -111,8 +220,20 @@ class PresentPath(unittest.TestCase):
         return subprocess.run([self.program], env=env, check=True, timeout=20, stdout=subprocess.PIPE,
                               text=True).stdout.strip()
 
-    def test_panvk_keeps_the_image_reader(self):
-        self.assertEqual(self.way('libvulkan_panfrost.so'), 'reader')
+    def test_panvk_presents_ring_asynchronously(self):
+        self.assertEqual(self.way('libvulkan_panfrost.so'), 'ring')
+        self.assertEqual(self.way('libvulkan_panfrost.so', '1'), 'ring')
+
+    def test_panvk_ring_polls_fences_in_fifo_order(self):
+        env = {k: v for k, v in os.environ.items() if not k.startswith('IDROID_')}
+        env['IDROID_VULKAN_DRIVER_NAME'] = 'libvulkan_panfrost.so'
+        out = subprocess.run([self.program, 'fifo'], env=env, check=True, timeout=20,
+                             stdout=subprocess.PIPE, text=True).stdout.strip().splitlines()
+        self.assertEqual(out, [
+            'dt_ok=1 before=0',
+            'frame buf=0x101 seq=1 acq=0',
+            'frame buf=0x202 seq=2 acq=0',
+        ])
 
     def test_other_drivers_present_the_ring(self):
         self.assertEqual(self.way(), 'ring')
@@ -120,9 +241,13 @@ class PresentPath(unittest.TestCase):
 
     def test_either_way_can_be_asked_for(self):
         self.assertEqual(self.way(asked='0'), 'reader')
-        self.assertEqual(self.way('libvulkan_panfrost.so', ''), 'reader')
-        # The wait that keeps PanVK off the ring.
-        self.assertEqual(self.way('libvulkan_panfrost.so', '1'), 'ring held')
+        self.assertEqual(self.way('libvulkan_panfrost.so', '0'), 'reader')
+        self.assertEqual(self.way('libvulkan_panfrost.so', ''), 'ring')
+
+    def test_ring_images_scales_with_ram(self):
+        out = subprocess.run([self.program, 'ram'], check=True, timeout=20,
+                             stdout=subprocess.PIPE, text=True).stdout.strip()
+        self.assertEqual(out, '8 4 4 4 8 8')
 
 
 if __name__ == '__main__':

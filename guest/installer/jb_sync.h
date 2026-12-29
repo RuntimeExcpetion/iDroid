@@ -262,10 +262,7 @@ static inline void syncJailbreakApps(NSString* jbAppsDir, NSString* trackingPlis
       for (NSString* rel in [[fm enumeratorAtPath:stagingApp] allObjects]) {
         @autoreleasepool {
           NSString* full = [stagingApp stringByAppendingPathComponent:rel];
-          struct stat fst;
-          if (lstat(full.fileSystemRepresentation, &fst) == 0 && !S_ISLNK(fst.st_mode)) {
-            chmod(full.fileSystemRepresentation, 0755);
-          }
+          makeExecutable(full);
           if (signFn) {
             enum AdhocSignResult sr = signFn(full, infoCache);
             if (sr == ADHOC_SIGN_SIGNED) {

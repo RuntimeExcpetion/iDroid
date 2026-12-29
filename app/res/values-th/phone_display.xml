@@ -4,7 +4,6 @@
     <string name="display_next_boot">มีผลเมื่อบูต iPhone ครั้งถัดไป</string>
     <string name="phone_zoom">ขนาดอินเทอร์เฟซ</string>
     <string name="phone_quality">คุณภาพการเรนเดอร์</string>
-    <string name="phone_quality_no_clock">ไม่มีนาฬิกาในแถบสถานะ</string>
     <string name="phone_pixel_perfect">การแสดงผลแบบพิกเซลต่อพิกเซล</string>
     <string name="phone_pixel_perfect_detail">จัดกึ่งกลางหน้าจอ iPhone ที่อัตราส่วน 1:1 พร้อมขอบดำเมื่อมีพื้นที่เพียงพอ ย่อขนาดลงให้พอดีกับหน้าต่างที่เล็กกว่า</string>
     <string name="phone_points">กว้าง %1$d pt · ค่าน้อยลงจะขยายอินเทอร์เฟซให้ใหญ่ขึ้น</string>
@@ -14,8 +13,6 @@
     <string name="phone_points_auto_min">อัตโนมัติ · %1$d pt (%2$s ที่ %3$d×, ความกว้างต่ำสุด)</string>
     <string name="phone_points_auto_fallback">อัตโนมัติ · %1$d pt (%2$s ที่ %3$d×)</string>
     <string name="phone_points_auto_cpu">อัตโนมัติ · หากใช้ CPU จะใช้ %1$d pt (%2$s ที่ 2×)</string>
-    <string name="phone_next_boot">บันทึกแล้ว บังคับหยุด iDroid ในการตั้งค่าแอป Android แล้วเปิดใหม่เพื่อให้มีผล ค่าเริ่มต้นคือ 390 pt ที่ 3×</string>
-    <string name="phone_quality_auto">อัตโนมัติ · 2× เมื่อเปิดโหมดประหยัดแบตเตอรี่ของ Android ตอนบูต มิฉะนั้น 3×</string>
     <string name="settings_dynamic_island">Dynamic Island</string>
     <string name="settings_dynamic_island_off">ปิด</string>
     <string name="settings_dynamic_island_activities">เมื่อมีกิจกรรมสด</string>

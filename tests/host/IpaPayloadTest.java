@@ -322,6 +322,13 @@ public final class IpaPayloadTest {
             check(!IpaPayload.symlinkTargetSafe(payloadRoot, appChildLink, ".."));
             check(!IpaPayload.symlinkTargetSafe(payloadRoot, new File(payloadRoot, "top"), "."));
             check(!IpaPayload.symlinkTargetSafe(payloadRoot, new File(home, "outside/Link"), "Target"));
+            // A name before ".." can be another link: only the text of these stays in the .app.
+            File deepLink = new File(payloadRoot, "Reader.app/a/b/c/Link");
+            check(IpaPayload.symlinkTargetSafe(payloadRoot, deepLink, "../../x/y"));
+            check(IpaPayload.symlinkTargetSafe(payloadRoot, deepLink, ".././../../x"));
+            check(!IpaPayload.symlinkTargetSafe(payloadRoot, deepLink, "up/../../x"));
+            check(!IpaPayload.symlinkTargetSafe(payloadRoot, deepLink, "./up//../x"));
+            check(!IpaPayload.symlinkTargetSafe(payloadRoot, deepLink, "../../../../Reader.app/x"));
 
             // Extraction + container relocation: relative framework symlinks survive moving the .app.
             File relocZip = new File(home, "reloc.ipa");

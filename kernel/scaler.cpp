@@ -439,14 +439,14 @@ std::vector<Tap> taps(int64_t pos, int64_t step, int count, int size) {
   return result;
 }
 
-struct YuvEnlargement {
+struct YuvFilter {
   const PlaneCopy& plane;
   std::vector<Tap> x, y;
 };
 
 template <int channels, bool turn>
-void enlarge_yuv8_rows(void* ctx, int first, int last) {
-  const auto& job = *static_cast<const YuvEnlargement*>(ctx);
+void filter_yuv8_rows(void* ctx, int first, int last) {
+  const auto& job = *static_cast<const YuvFilter*>(ctx);
   const PlaneCopy& c = job.plane;
   const Plane& src = c.s->pl[c.plane];
   const Plane& dst = c.d->pl[c.plane];
@@ -458,7 +458,8 @@ void enlarge_yuv8_rows(void* ctx, int first, int last) {
   for (int base = x0; base < x1; base += tile) {
     const int n = std::min(tile, x1 - base);
     // Adjacent source rows occupy opposite slots. Enlarging an image can
-    // reuse both horizontally filtered rows for several output lines.
+    // reuse both horizontally filtered rows for several output lines. At the same
+    // height or a smaller one the gain is the taps and the blend of whole rows alone.
     uint16_t cache[2][tile * channels];
     int tag[2] = {-1, -1};
     auto line = [&](int sy) {
@@ -501,7 +502,7 @@ void enlarge_yuv8_rows(void* ctx, int first, int last) {
   }
 }
 
-bool try_copy_or_enlarge_yuv8(const PlaneCopy& c, int rows, bool turn) {
+bool try_copy_or_filter_yuv8(const PlaneCopy& c, int rows, bool turn) {
   const Plane& src = c.s->pl[c.plane];
   const Plane& dst = c.d->pl[c.plane];
   const Walk& w = c.walk[c.plane];
@@ -514,14 +515,12 @@ bool try_copy_or_enlarge_yuv8(const PlaneCopy& c, int rows, bool turn) {
              src.p + ((w.y0 >> 16) + y) * src.stride + (w.x0 >> 16) * src.bpe, width * src.bpe);
     return true;
   }
-  // Cache filtered rows for enlargement along the source vertical axis.
-  // A quarter turn advances along that axis across a destination row.
+  // A quarter turn advances along the source's vertical axis across a destination row.
   const int64_t step = turn ? w.dxy : w.dyy;
-  if (std::abs(step) >= one) return false;
-  YuvEnlargement job{c, taps(w.x0, turn ? w.dyx : w.dxx, turn ? rows : width, src.w),
-                     taps(w.y0, step, turn ? width : rows, src.h)};
-  auto fn = turn ? (c.plane ? enlarge_yuv8_rows<2, true> : enlarge_yuv8_rows<1, true>)
-                 : (c.plane ? enlarge_yuv8_rows<2, false> : enlarge_yuv8_rows<1, false>);
+  YuvFilter job{c, taps(w.x0, turn ? w.dyx : w.dxx, turn ? rows : width, src.w),
+                taps(w.y0, step, turn ? width : rows, src.h)};
+  auto fn = turn ? (c.plane ? filter_yuv8_rows<2, true> : filter_yuv8_rows<1, true>)
+                 : (c.plane ? filter_yuv8_rows<2, false> : filter_yuv8_rows<1, false>);
   Pool::run(rows, fn, &job);
   return true;
 }
@@ -641,7 +640,7 @@ void copy(const iosurface::Props& sp, const uint8_t* sbase, Rect from, const ios
     }
     Pool::Fn rows = copy_rows;
     if (s.f.kind == Kind::kYuv8 && sp.pixel_format == dp.pixel_format) {
-      if (sbase != dbase && try_copy_or_enlarge_yuv8(c, y1 - c.y0, transform & kTurn)) continue;
+      if (sbase != dbase && try_copy_or_filter_yuv8(c, y1 - c.y0, transform & kTurn)) continue;
       rows = dpl ? copy_yuv8_rows<1> : copy_yuv8_rows<0>;
     }
     Pool::run(y1 - c.y0, rows, &c);

@@ -1,0 +1,156 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: weishu <twsxtd@gmail.com>
+Date: Tue, 29 Dec 2026 14:08:48 +0800
+Subject: [PATCH] Runtime: keep Mesa PanVK on a single Vulkan queue on Android
+
+On Mali CSF kbase, panvk_queue_submit_kbase can wait on the GPU ring
+(pan_kmod_kbase_sync_csf_wait_seq) only for semaphores signaled by the
+same queue group. A second present queue causes RtAhbSwapchain's
+release barrier to fall back to a synchronous CPU wait on the draw
+queue before exporting its sync_file.
+
+Keep queue_count = 1 when driver_id == VK_DRIVER_ID_MESA_PANVK so AHB
+release barriers stay on the draw queue and export asynchronous
+sync_files immediately.
+
+Upstream-Status: Pending
+Signed-off-by: weishu <twsxtd@gmail.com>
+---
+ crates/metal2vulkan-runtime/src/device.rs     | 48 ++++++++++++++-----
+ .../metal2vulkan-runtime/src/tests/device.rs  | 11 ++++-
+ .../src/tests/one_path.rs                     |  8 ++--
+ 3 files changed, 51 insertions(+), 16 deletions(-)
+
+diff --git a/crates/metal2vulkan-runtime/src/device.rs b/crates/metal2vulkan-runtime/src/device.rs
+index b9bf0392da0268a773928665b8b39ea9287539b7..8f0aff91aafa1bd68705655ad438b1c5e610cc5b 100644
+--- a/crates/metal2vulkan-runtime/src/device.rs
++++ b/crates/metal2vulkan-runtime/src/device.rs
+@@ -753,6 +753,18 @@ pub(crate) fn replay_gap(bugs: &[DriverBug]) -> ReplayGap {
+     }
+ }
+ 
++/// Queue count to request from `family`: Android asks for a second queue where offered so
++/// `vkQueuePresentKHR` (which can sleep inside `BufferQueueProducer`) does not block runtime
++/// submissions, except on Mesa PanVK where Mali CSF kbase has no cross-group GPU sync and a
++/// second queue forces `panvk_queue_submit_kbase` into a synchronous CPU wait on the draw queue.
++fn chosen_queue_count(android: bool, single_queue: bool, available: u32) -> u32 {
++    if android && !single_queue {
++        available.min(2).max(1)
++    } else {
++        1
++    }
++}
++
+ impl Device {
+     /// `MTLCreateSystemDefaultDevice`, for the physical device the consumer chose.
+     ///
+@@ -760,8 +772,9 @@ impl Device {
+     /// features and extensions, each of the optional features and extensions the device has, and
+     /// each of the consumer's extensions ([`DeviceOptions::extensions`]) the device offers with the
+     /// features the consumer needs, and chooses its memory types on it. It submits on the first queue
+-    /// of the floor's family. The consumer presents on the second on Android where offered,
+-    /// otherwise on that same queue ([`Device::with_present_queue`]). It makes one allocation of each
++    /// of the floor's family. The consumer presents on the second on Android where offered (except
++    /// Mesa PanVK, which stays on one queue), otherwise on that same queue
++    /// ([`Device::with_present_queue`]). It makes one allocation of each
+     /// memory class for blocks, then starts the block-maker thread, the submit thread and the
+     /// completion thread. The block-maker thread's first work, after the call
+     /// returns, is the runtime's fixed-size internals: the zero source (64 KiB) and the parameter
+@@ -839,14 +852,12 @@ impl Device {
+         }
+         answer(&mut queried.properties.limits);
+         let queue_family = queried.families[family as usize];
+-        // On Android, ask for a second queue of `family` where offered so `vkQueuePresentKHR`
+-        // (which can sleep inside Android's BufferQueueProducer) does not block runtime
+-        // submissions. Elsewhere, keep one queue on every device.
+-        let queue_count = if cfg!(target_os = "android") {
+-            queue_family.queue_count.min(2)
+-        } else {
+-            1
+-        };
++        let panvk = queried.vulkan12.driver_id == vk::DriverId::MESA_PANVK;
++        let queue_count = chosen_queue_count(
++            cfg!(target_os = "android"),
++            panvk,
++            queue_family.queue_count,
++        );
+         let priorities = [1.0_f32; 2];
+         let queue_info = vk::DeviceQueueCreateInfo::default()
+             .queue_family_index(family)
+@@ -1181,7 +1192,7 @@ impl Device {
+         imports.non_coherent_host_import =
+             cfg!(all(target_os = "android", target_arch = "aarch64"))
+                 && coherence.is_some()
+-                && (arm_proprietary || vulkan12.driver_id == vk::DriverId::MESA_PANVK);
++                && (arm_proprietary || panvk);
+         let resolve_modes = ResolveModes {
+             depth: vulkan12.supported_depth_resolve_modes,
+             stencil: vulkan12.supported_stencil_resolve_modes,
+@@ -3152,3 +3163,18 @@ impl Drop for Core {
+         self.counters.fall_by(Gauge::RingBlocks, ring_blocks as u64);
+     }
+ }
++
++#[cfg(test)]
++mod queue_count_tests {
++    use super::*;
++
++    #[test]
++    fn android_single_queue_driver_stays_on_one_queue() {
++        assert_eq!(chosen_queue_count(true, true, 2), 1);
++        assert_eq!(chosen_queue_count(true, true, 4), 1);
++        assert_eq!(chosen_queue_count(true, false, 2), 2);
++        assert_eq!(chosen_queue_count(true, false, 4), 2);
++        assert_eq!(chosen_queue_count(true, false, 1), 1);
++        assert_eq!(chosen_queue_count(false, false, 2), 1);
++    }
++}
+diff --git a/crates/metal2vulkan-runtime/src/tests/device.rs b/crates/metal2vulkan-runtime/src/tests/device.rs
+index d3f01f229b9d231780046abeb388a09fad8f1221..6effec7f85b2f2eac0b17a2c24ea5e3504ce9374 100644
+--- a/crates/metal2vulkan-runtime/src/tests/device.rs
++++ b/crates/metal2vulkan-runtime/src/tests/device.rs
+@@ -161,8 +161,15 @@ fn every_device_of_the_cfgs_kind_opens_presents_and_tears_down_to_zero() {
+             "{name}: queue family {} offers {} queues",
+             raw.queue_family_index, family.queue_count
+         );
+-        let index = u32::from(cfg!(target_os = "android") && family.queue_count > 1);
+-        // SAFETY: the device requests the second queue only where the family offers it.
++        let mut vulkan12 = vk::PhysicalDeviceVulkan12Properties::default();
++        let mut props2 = vk::PhysicalDeviceProperties2::default().push_next(&mut vulkan12);
++        // SAFETY: `physical` is one of `instance`'s.
++        unsafe { vk_instance.get_physical_device_properties2(physical.raw(), &mut props2) };
++        let single_queue = vulkan12.driver_id == vk::DriverId::MESA_PANVK;
++        let index =
++            u32::from(cfg!(target_os = "android") && !single_queue && family.queue_count > 1);
++        // SAFETY: the device requests the second queue only where the family offers it and the
++        // driver is not kept on a single queue.
+         let expected = unsafe { raw.device.get_device_queue(raw.queue_family_index, index) };
+         // The memory types are the device's, with the flags the floor asks of each.
+         let memory_types = device.memory_types();
+diff --git a/crates/metal2vulkan-runtime/src/tests/one_path.rs b/crates/metal2vulkan-runtime/src/tests/one_path.rs
+index c677aa439b87646f994f222caf06301cde85e161..5a84b59b8ca047662ccfb8c18ad90c849c82e543 100644
+--- a/crates/metal2vulkan-runtime/src/tests/one_path.rs
++++ b/crates/metal2vulkan-runtime/src/tests/one_path.rs
+@@ -94,17 +94,19 @@ const ALLOWED: &[(&str, &str)] = &[
+         "metal2vulkan-runtime/src/pass_trace.rs",
+         "std::env::var(\"M2V_TRACE_PASSES\")",
+     ),
+-    // Two measured Mali policies in iDroid. Non-coherent host imports require a verified
++    // Measured Mali policies in iDroid. Non-coherent host imports require a verified
+     // in-place mapping and active cache maintenance (#549, #2483). Giving every pipeline
+     // raster order avoids tile drains on Arm but serializes unrelated draws on Qualcomm
+-    // (#3383). Actual driver faults belong to the rows in driver_bugs.rs.
++    // (#3383). Keeping PanVK on one Vulkan queue avoids CPU waits across Mali CSF kbase
++    // groups when exporting AHB release sync_files. Actual driver faults belong to the
++    // rows in driver_bugs.rs.
+     (
+         "metal2vulkan-runtime/src/device.rs",
+         "let arm_proprietary = vulkan12.driver_id == vk::DriverId::ARM_PROPRIETARY;",
+     ),
+     (
+         "metal2vulkan-runtime/src/device.rs",
+-        "&& (arm_proprietary || vulkan12.driver_id == vk::DriverId::MESA_PANVK);",
++        "let panvk = queried.vulkan12.driver_id == vk::DriverId::MESA_PANVK;",
+     ),
+     // Unified memory, decided by Vulkan's device type alone (rule 2).
+     (

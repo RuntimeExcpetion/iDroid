@@ -30,7 +30,7 @@
 // on a OnePlus CPH2651) but accept the advertised count (5). After a refusal, try that count if
 // smaller, then halve down to one. Prefer the thread reporting the frame, then the window and
 // core translation/display threads (`reims-vgpu.wind`, `m2v-submit`, `m2v-complete`,
-// `gpu-service`, `display-link`), then frame-critical vGPU, completion-handoff, staged-copy,
+// `gpu-service`, `display-link`, `display-panvk`), then frame-critical vGPU, completion-handoff, staged-copy,
 // display-reader, and GPU driver event threads (`rvg-control`, `rvg-refresh`, `rvg-ring0-*`,
 // `reims-vgpu.rt-h`, `rvg-queue-*`, `rvg-lane-*`, `rvg-helper`, `rvg-surfaces-*`, `rvg-views-*`,
 // `rvg-into-pages-`, `reims-vgpu.page`, `ImageReader-*`, `mali-event-hand`), then the host's own
@@ -162,7 +162,8 @@ class FrameHint {
   static ThreadKind classify_comm(const char* comm) {
     if (strncmp(comm, "reims-vgpu.wind", 15) == 0) return ThreadKind::kWindow;
     if (strncmp(comm, "m2v-submit", 10) == 0 || strncmp(comm, "m2v-complete", 12) == 0 ||
-        strncmp(comm, "gpu-service", 11) == 0 || strncmp(comm, "display-link", 12) == 0)
+        strncmp(comm, "gpu-service", 11) == 0 || strncmp(comm, "display-link", 12) == 0 ||
+        strncmp(comm, "display-panvk", 13) == 0)
       return ThreadKind::kFrame;
     if (strncmp(comm, "rvg-control", 11) == 0 || strncmp(comm, "rvg-refresh", 11) == 0 ||
         strncmp(comm, "rvg-ring0-", 10) == 0 || matches_worker(comm, "rvg-queue", 9) ||

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -481,9 +482,14 @@ func unlink(path string) error {
 	}
 }
 
-// Android may deny hard links to an app. A copy needs the complete file too.
+// Android may deny hard links to an app. A copy needs the complete file too,
+// along with guest extended attributes (user.*) and modification time.
 func linkOrCopy(from, to string) error {
-	err := os.Link(from, to)
+	return linkOrCopyWith(from, to, os.Link)
+}
+
+func linkOrCopyWith(from, to string, linkFn func(string, string) error) error {
+	err := linkFn(from, to)
 	if err == nil {
 		return nil
 	}
@@ -491,10 +497,10 @@ func linkOrCopy(from, to string) error {
 	if removeErr := unlink(to); removeErr != nil && !os.IsNotExist(removeErr) {
 		return removeErr
 	}
-	if os.IsExist(err) && os.Link(from, to) == nil {
+	if os.IsExist(err) && linkFn(from, to) == nil {
 		return nil
 	}
-	return copyFile(from, to)
+	return copyFileMeta(from, to)
 }
 
 func (e *extractor) file(r volumeReader, buf []byte, id uint64, path string) error {
@@ -691,4 +697,140 @@ func copyFile(from, to string) error {
 		return err
 	}
 	return os.Chmod(to, mode)
+}
+
+// copyFileMeta copies a regular file along with its guest extended attributes (user.*)
+// and modification time. Extended attributes are applied via Fsetxattr before Chmod so
+// read-only guest modes (e.g. 0444) do not fail Linux/Android MAY_WRITE checks.
+func copyFileMeta(from, to string) error {
+	return copyFileMetaWith(from, to, copyUserXattrs)
+}
+
+func copyFileMetaWith(from, to string, copyXattrs func(srcFd, dstFd int) error) error {
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	mode := unixMode(info.Mode())
+	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode|0o600)
+	if err != nil {
+		return err
+	}
+	fail := func(err error) error {
+		out.Close()
+		_ = os.Remove(to)
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		return fail(err)
+	}
+	if err := copyXattrs(int(in.Fd()), int(out.Fd())); err != nil {
+		return fail(err)
+	}
+	if err := out.Chmod(mode); err != nil {
+		return fail(err)
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(to)
+		return err
+	}
+	mt := info.ModTime()
+	_ = os.Chtimes(to, mt, mt)
+	return nil
+}
+
+func readUserXattr(fd int, name string) ([]byte, error) {
+	var err error
+	for range 4 {
+		var n int
+		n, err = unix.Fgetxattr(fd, name, nil)
+		if err != nil {
+			return nil, err
+		}
+		if n == 0 {
+			return []byte{}, nil
+		}
+		if n > hfsMaxAttr {
+			return nil, unix.E2BIG
+		}
+		buf := make([]byte, n)
+		n, err = unix.Fgetxattr(fd, name, buf)
+		if err == unix.ERANGE {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		return buf[:n], nil
+	}
+	return nil, err
+}
+
+func copyUserXattrs(srcFd, dstFd int) error {
+	var names []byte
+	var err error
+	for range 4 {
+		var n int
+		n, err = unix.Flistxattr(srcFd, nil)
+		if err == unix.ENOTSUP || err == unix.EOPNOTSUPP {
+			return nil
+		}
+		if err != nil || n == 0 {
+			return err
+		}
+		if n > 1<<20 {
+			return fmt.Errorf("extended attribute list too large (%d bytes)", n)
+		}
+		names = make([]byte, n)
+		n, err = unix.Flistxattr(srcFd, names)
+		if err == unix.ERANGE {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		names = names[:n]
+		break
+	}
+	if err != nil {
+		return err
+	}
+	for _, raw := range bytes.Split(names, []byte{0}) {
+		if len(raw) == 0 {
+			continue
+		}
+		name := string(raw)
+		if !strings.HasPrefix(name, "user.") {
+			continue
+		}
+		val, err := readUserXattr(srcFd, name)
+		if err != nil && name == "user.idroid.owner" {
+			return fmt.Errorf("read %s: %w", name, err)
+		}
+		if err == noXattr || err == unix.ENOTSUP || err == unix.EOPNOTSUPP {
+			continue
+		}
+		if err != nil {
+			if err == unix.E2BIG || err == unix.ENOSPC || err == unix.ERANGE {
+				continue
+			}
+			return fmt.Errorf("read %s: %w", name, err)
+		}
+		if err := unix.Fsetxattr(dstFd, name, val, 0); err != nil {
+			if name == "user.idroid.owner" {
+				return fmt.Errorf("set %s: %w", name, err)
+			}
+			if err == unix.E2BIG || err == unix.ENOSPC || err == unix.ERANGE ||
+				err == unix.ENOTSUP || err == unix.EOPNOTSUPP {
+				continue
+			}
+			return fmt.Errorf("set %s: %w", name, err)
+		}
+	}
+	return nil
 }

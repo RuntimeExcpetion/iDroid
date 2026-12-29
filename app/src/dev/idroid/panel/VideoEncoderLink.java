@@ -37,6 +37,9 @@ final class VideoEncoderLink {
     private static final int FLEXIBLE = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible;
     private final boolean flexible;
     private static final int CARPLAY_FPS = 30;
+    // guest/camera/encoder.m gives the camera handshake two seconds. Reserve the last
+    // half second for the reply; all candidates share the same time for their probes.
+    private static final long CAMERA_PROBE_MS = 1500;
     private final MediaCodec codec;
     private final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
     private final int width, height, stride, slice;
@@ -83,6 +86,7 @@ final class VideoEncoderLink {
                 : (carplay ? AvcProtocol.carPlayBitrate(w, h)
                            : (int) Math.min(Integer.MAX_VALUE, (long) w * h * (rate > 30 ? 14L : 9L)));
         if (rate <= 0 || rate > 240 || bits <= 0) return;
+        long deadline = mode == MODE_CAMERA_AVC ? SystemClock.elapsedRealtime() + CAMERA_PROBE_MS : 0;
         String mime = screen ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC;
         MediaCodecInfo[] infos;
         try {
@@ -91,18 +95,16 @@ final class VideoEncoderLink {
             Log.w(TAG, "Hardware " + mime + " unavailable", e);
             return;
         }
-        MediaCodec codec = null;
-        int minBits = 0, maxBits = 0, chosenBits = bits;
-        boolean chosenCbr = false;
+        byte[] pixels = null;
         // Prefer encoders that support the originally requested bitrate in their existing order,
         // then retry candidates that require clamping into their advertised bitrate range.
         // Keep all existing NV12 choices ahead of the flexible Camera AVC fallback.
-        boolean usePlanes = false;
         for (int pass = 0; pass < (screen || carplay ? 2 : 4); pass++) {
             boolean allowClamp = (pass & 1) != 0;
             int color = pass < 2 ? NV12 : FLEXIBLE;
-            if (codec != null) break;
             for (MediaCodecInfo entry : infos) {
+                MediaCodec codec = null;
+                boolean retry = true;
                 try {
                     if (!isHardware(entry, mime, color)) continue;
                     MediaCodecInfo.CodecCapabilities caps = entry.getCapabilitiesForType(mime);
@@ -127,32 +129,37 @@ final class VideoEncoderLink {
                     if (useCbr)
                         format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
                     if (carplay) format.setInteger(MediaFormat.KEY_OPERATING_RATE, rate);
+                    if (deadline != 0 && SystemClock.elapsedRealtime() >= deadline) return;
                     codec = MediaCodec.createByCodecName(entry.getName());
                     codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
                     codec.start();
-                    minBits = cMin;
-                    maxBits = cMax;
-                    chosenBits = candidateBits;
-                    chosenCbr = useCbr;
-                    usePlanes = color == FLEXIBLE;
-                    break;
-                } catch (IOException | RuntimeException e) {
-                    Log.w(TAG, "Hardware " + entry.getName() + " unavailable", e);
-                    if (codec != null) {
-                        codec.release();
-                        codec = null;
+                    // Only camera recordings try another codec after start(). The selected
+                    // encoder must take a black frame and return it without looking ahead.
+                    retry = mode == MODE_CAMERA_AVC;
+                    VideoEncoderLink encoder = new VideoEncoderLink(codec, w, h, rate, candidateBits,
+                            screen, carplay, useCbr, cMin, cMax, color == FLEXIBLE, pixels);
+                    long startMs = SystemClock.elapsedRealtime();
+                    if (pixels == null) {
+                        pixels = encoder.pixels;
+                        Arrays.fill(pixels, 0, w * h, (byte) 16);
+                        Arrays.fill(pixels, w * h, pixels.length, (byte) 128);
                     }
+                    byte[][] sets = encoder.probe(deadline);
+                    // Even a failed write may have sent part of the parameter sets.
+                    retry = false;
+                    encoder.record(socket, in, out, sets, startMs);
+                    return;
+                } catch (IOException | RuntimeException e) {
+                    if (!retry) {
+                        if (e instanceof IOException) throw (IOException) e;
+                        Log.w(TAG, "Hardware " + mime + " failed", e);
+                        return;
+                    }
+                    Log.w(TAG, "Hardware " + entry.getName() + " unavailable", e);
+                } finally {
+                    if (codec != null) codec.release();
                 }
             }
-        }
-        if (codec == null) return;
-        try {
-            new VideoEncoderLink(codec, w, h, rate, chosenBits, screen, carplay, chosenCbr, minBits, maxBits, usePlanes)
-                    .record(socket, in, out);
-        } catch (RuntimeException e) {
-            Log.w(TAG, "Hardware " + mime + " failed", e);
-        } finally {
-            codec.release();
         }
     }
 
@@ -200,7 +207,8 @@ final class VideoEncoderLink {
     }
 
     private VideoEncoderLink(MediaCodec codec, int w, int h, int rate, int targetBits,
-                             boolean screen, boolean carplay, boolean cbr, int minBits, int maxBits, boolean flexible) throws IOException {
+                             boolean screen, boolean carplay, boolean cbr, int minBits, int maxBits,
+                             boolean flexible, byte[] pixels) throws IOException {
         this.flexible = flexible;
         this.codec = codec;
         this.rate = rate;
@@ -217,20 +225,19 @@ final class VideoEncoderLink {
         int rows = layout.getInteger(MediaFormat.KEY_SLICE_HEIGHT, height);
         slice = rows == 0 ? height : rows;
         if (!flexible && (stride < width || slice < height)) throw new IOException("Invalid NV12 layout");
-        pixels = new byte[w * h * 3 / 2];
+        this.pixels = pixels != null ? pixels : new byte[w * h * 3 / 2];
     }
 
-    private void record(LocalSocket socket, DataInputStream in, DataOutputStream out) throws IOException {
-        // Admit only a codec that actually returns a frame without looking ahead.
-        // The guest can still select its software encoder until it receives SPS/PPS.
-        long startMs = SystemClock.elapsedRealtime();
-        Arrays.fill(pixels, 0, width * height, (byte) 16);
-        Arrays.fill(pixels, width * height, pixels.length, (byte) 128);
-        submit(0);
-        receive(0);
+    private byte[][] probe(long deadline) throws IOException {
+        submit(0, deadline);
+        receive(0, deadline);
         MediaFormat output = codec.getOutputFormat();
-        byte[][] sets = screen ? parameterSets(output.getByteBuffer("csd-0"), 32, 33, 34)
+        return screen ? parameterSets(output.getByteBuffer("csd-0"), 32, 33, 34)
                 : AvcProtocol.encoderParameterSets(output.getByteBuffer("csd-0"), output.getByteBuffer("csd-1"));
+    }
+
+    private void record(LocalSocket socket, DataInputStream in, DataOutputStream out,
+                        byte[][] sets, long startMs) throws IOException {
         for (byte[] set : sets) out.writeInt(set.length);
         for (byte[] set : sets) out.write(set);
         // CameraLink bounds the handshake. A paused session can be idle for longer.
@@ -273,7 +280,7 @@ final class VideoEncoderLink {
                 synchronized (submittedPts) {
                     submittedPts.addLast(ptsUs);
                 }
-                submit(ptsUs);
+                submit(ptsUs, 0);
                 queued.release();
             }
         } finally {
@@ -297,7 +304,7 @@ final class VideoEncoderLink {
                     if (next == null) throw new IOException("Missing encoder timestamp");
                     ptsUs = next;
                 }
-                receive(ptsUs);
+                receive(ptsUs, 0);
                 ++frames;
                 totalBytes += info.size;
                 boolean key = (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
@@ -325,8 +332,15 @@ final class VideoEncoderLink {
         }
     }
 
-    private void submit(long pts) throws IOException {
-        int index = codec.dequeueInputBuffer(500000);
+    private static long waitUs(long deadline) throws IOException {
+        if (deadline == 0) return 500_000;
+        long left = deadline - SystemClock.elapsedRealtime();
+        if (left <= 0) throw new IOException("Camera encoder probe timed out");
+        return Math.min(left, 500) * 1000;
+    }
+
+    private void submit(long pts, long deadline) throws IOException {
+        int index = codec.dequeueInputBuffer(waitUs(deadline));
         if (index < 0) throw new IOException("Input stalled");
         if (flexible) {
             // getInputImage invalidates this buffer view. Save the full writable range
@@ -358,9 +372,9 @@ final class VideoEncoderLink {
         codec.queueInputBuffer(index, 0, buffer.position(), pts, 0);
     }
 
-    private void receive(long pts) throws IOException {
+    private void receive(long pts, long deadline) throws IOException {
         for (;;) {
-            int index = codec.dequeueOutputBuffer(info, 500000);
+            int index = codec.dequeueOutputBuffer(info, waitUs(deadline));
             if (index == MediaCodec.INFO_TRY_AGAIN_LATER) throw new IOException("Output stalled");
             if (index < 0) continue;
             try {

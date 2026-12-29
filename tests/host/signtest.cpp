@@ -313,7 +313,50 @@ static bool verify_entitled_slice(const uint8_t* d, size_t len, const char* want
   return true;
 }
 
+// A signature that the file says lies inside its load commands: replacing it would keep only the
+// bytes before it, and then write to commands that are past the end of what was kept.
+static void test_signature_inside_commands() {
+  constexpr uint32_t kPad = 0x4000, kText = 32, kJunk = kText + 72, kSig = kJunk + 8;
+  constexpr uint32_t kLinkedit = kSig + kPad, kCommand = kLinkedit + 72, kEnd = kCommand + 16;
+  std::vector<uint8_t> b(kEnd);
+  const uint32_t header[] = {ADHOC_MH_MAGIC_64, ADHOC_CPU_TYPE_ARM64, 0, ADHOC_MH_EXECUTE, 4, kEnd - 32};
+  for (size_t i = 0; i < 6; ++i) adhoc_put_le32(&b[i * 4], header[i]);
+  auto segment = [&](uint32_t at, const char* name, uint64_t vmaddr, uint64_t fileoff, uint64_t filesize) {
+    adhoc_put_le32(&b[at], ADHOC_LC_SEGMENT_64);
+    adhoc_put_le32(&b[at + 4], 72);
+    memcpy(&b[at + 8], name, strlen(name));
+    adhoc_put_le64(&b[at + 24], vmaddr);
+    adhoc_put_le64(&b[at + 32], 0x4000);
+    adhoc_put_le64(&b[at + 40], fileoff);
+    adhoc_put_le64(&b[at + 48], filesize);
+  };
+  segment(kText, "__TEXT", 0x100000000ULL, 0, 0x4000);
+  adhoc_put_le32(&b[kJunk], 0x7e);  // a command no one reads, with a superblob of no blobs in it
+  adhoc_put_le32(&b[kJunk + 4], 8 + kPad);
+  adhoc_put_be32(&b[kSig], ADHOC_CSMAGIC_EMBEDDED_SIGNATURE);
+  adhoc_put_be32(&b[kSig + 4], 12);
+  segment(kLinkedit, "__LINKEDIT", 0x100004000ULL, kSig, kEnd - kSig);
+  adhoc_put_le32(&b[kCommand], ADHOC_LC_CODE_SIGNATURE);
+  adhoc_put_le32(&b[kCommand + 4], 16);
+  adhoc_put_le32(&b[kCommand + 8], kSig);
+  adhoc_put_le32(&b[kCommand + 12], kEnd - kSig);
+
+  uint8_t *xml = nullptr, *der = nullptr, *out = nullptr;
+  size_t out_len = 0;
+  struct AdhocSignInfo info = {"com.example.app", "IDROIDAPPS", nullptr, 0, nullptr, 0, false};
+  check(adhoc_app_entitlements("IDROIDAPPS", "com.example.app", &xml, &info.ents_xml_len, &der, &info.ents_der_len),
+        "entitlements for the signature inside the commands");
+  info.ents_xml = xml;
+  info.ents_der = der;
+  check(adhoc_sign_buffer(b.data(), b.size(), &info, &out, &out_len) == ADHOC_SIGN_SKIPPED && !out,
+        "a signature inside the load commands is not replaced");
+  free(out);
+  free(xml);
+  free(der);
+}
+
 int main() {
+  test_signature_inside_commands();
   // 1. SHA-256 NIST test vectors
   {
     uint8_t h[32];

@@ -150,9 +150,7 @@ __attribute__((constructor)) static void idroidSystemHookInit(void) {
 
     const char *name = strrchr(path, '/');
     name = name ? name + 1 : path;
-    if (strcmp(name, "idroid-daemon") == 0 || strcmp(name, "idroid-installd") == 0 ||
-        strcmp(name, "logd") == 0 || strcmp(name, "notifyd") == 0 ||
-        strcmp(name, "usermanagerd") == 0)
+    if (idroidNeverLoadsTweaks(name))
         return;
 
     if (!idroidTweaksEnabledByKernel())

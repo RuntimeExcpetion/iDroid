@@ -106,3 +106,10 @@ Preserve-shared-exponent-words-in-tiled-RGB9E5-trans.patch
 Allow-a-waiting-tiled-fill-to-follow-a-materialized-.patch
 Runtime-bound-in-process-render-compilation-per-devi.patch
 Refresh-shader-API-and-runtime-records-for-the-rebas.patch
+Runtime-allow-view-format-list-on-swapchain-drawable.patch
+Runtime-tighten-Private-pool-policy-on-low-RAM-Andro.patch
+Runtime-keep-Mesa-PanVK-on-a-single-Vulkan-queue-on-.patch
+Runtime-probe-coherent-Shared-DMA_BUF-pool-on-non-co.patch
+Runtime-allow-transient-Memoryless-colour-attachment.patch
+Runtime-prefer-samples_beside-over-feedback-loop-in-.patch
+Runtime-disable-bufferDeviceAddressCaptureReplay-on-.patch

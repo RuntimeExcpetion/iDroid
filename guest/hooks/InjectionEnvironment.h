@@ -57,6 +57,19 @@ static inline int idroidInjectionDisabled(char *const env[]) {
            idroidEnvIsOne(env, "_MSSafeMode");
 }
 
+// Programs, by name, that no tweak loader goes into. GSSCred and usermanagerd use
+// os_log_set_client_type(), which aborts in a process that has logged or started a thread
+// before, as a loader may have. No other program of iOS 27.2.1 is known to use it.
+static inline int idroidNeverLoadsTweaks(const char *name) {
+    static const char *const kNames[] = {"idroid-daemon", "idroid-installd", "logd", "notifyd",
+                                         "usermanagerd", "GSSCred"};
+    for (size_t i = 0; i < sizeof(kNames) / sizeof(kNames[0]); i++) {
+        if (strcmp(name, kNames[i]) == 0)
+            return 1;
+    }
+    return 0;
+}
+
 static int idroidListHasPath(const char *paths, const char *library) {
     if (!paths || !library)
         return 0;
@@ -161,8 +174,12 @@ static IDroidInjectionEnvironment idroidInsertHookLibraries(char *const env[], c
     return result;
 }
 
+// SystemHook only serves a package environment: without one (no root) a child is started as iOS
+// starts it, with nothing inserted that an app can see or dyld has to load.
 static inline IDroidInjectionEnvironment idroidInsertHooksFor(char *const env[], const char *root,
                                                               const IDroidInsertedLibraries *libraries) {
+    if (!root || !*root)
+        return (IDroidInjectionEnvironment){0};
     return idroidInsertHookLibraries(env, root, libraries ? libraries->paths : NULL,
                                      libraries ? libraries->count : 0);
 }

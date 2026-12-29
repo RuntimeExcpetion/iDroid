@@ -7,6 +7,7 @@
 #include <pthread.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -293,6 +294,51 @@ int main() {
     scaler::copy(d, turned.data(), {0, 0, 198, 64}, s, back.data(), {0, 0, 64, 66},
                  scaler::kTurn | scaler::kMirrorX | scaler::kMirrorY);
     expect(src == back, "turned NV12 enlargement keeps the centres of both planes across partial tiles");
+  }
+
+  // The camera turns its preview at the source's height, a little wider, and shrinks it for a
+  // thumbnail. Each code is the bilinear one of the four texels around its centre: across the
+  // source's rows, then down.
+  for (uint32_t mode : {0u, 1u, 2u, 3u}) {
+    const uint32_t turn = mode & 1 ? scaler::kTurn : 0;
+    const bool shrinks = mode & 2;
+    const uint64_t dw = shrinks ? 100 : 132, dh = shrinks ? 74 : 98;
+    const auto s = yuv(130, 98, k420v), d = turn ? yuv(dh, dw, k420v) : yuv(dw, dh, k420v);
+    std::vector<uint8_t> sm(s.alloc_size), dm(d.alloc_size, 0xab);
+    uint32_t r = 1;
+    for (auto& b : sm) r = r * 1664525 + 1013904223, b = uint8_t(r >> 24);
+    scaler::copy(s, sm.data(), {0, 0, 130, 98}, d, dm.data(), {0, 0, uint32_t(d.width), uint32_t(d.height)}, turn);
+    bool same = true;
+    for (int i = 0; i < 2; ++i) {
+      const auto &from = s.planes[i], &to = d.planes[i];
+      const int sw = int(from.width), sh = int(from.height), n = i + 1;
+      const int across = int(turn ? to.height : to.width), down = int(turn ? to.width : to.height);
+      auto step = [](int size, int count) { return std::llround(double(size) / count * 65536); };
+      auto first = [](double at) { return std::llround((at - .5) * 65536); };
+      for (int v = 0; v < down; ++v)
+        for (int u = 0; u < across; ++u) {
+          // Turned clockwise, the destination's first column is the source's last row.
+          const int64_t fx = first(.5 * sw / across) + u * step(sw, across);
+          const int64_t fy = turn ? first(sh - .5 * sh / down) - v * step(sh, down)
+                                  : first(.5 * sh / down) + v * step(sh, down);
+          const int x = int(fx >> 16), y = int(fy >> 16);
+          const uint32_t ax = (fx >> 8) & 255, ay = (fy >> 8) & 255;
+          for (int c = 0; c < n; ++c) {
+            auto at = [&](int px, int py) {
+              px = std::clamp(px, 0, sw - 1), py = std::clamp(py, 0, sh - 1);
+              return sm[from.offset + py * from.bytes_per_row + px * n + c] * 257u;
+            };
+            const uint32_t top = (at(x, y) * (256 - ax) + at(x + 1, y) * ax) >> 8;
+            const uint32_t bottom = (at(x, y + 1) * (256 - ax) + at(x + 1, y + 1) * ax) >> 8;
+            const uint32_t want = (((top * (256 - ay) + bottom * ay) >> 8) * 255 + 32768) >> 16;
+            const uint64_t q = to.offset + (turn ? u * to.bytes_per_row + v * n : v * to.bytes_per_row + u * n) + c;
+            same = same && dm[q] == want;
+          }
+        }
+    }
+    expect(same, shrinks ? turn ? "turned NV12 shrinks to the bilinear codes" : "NV12 shrinks to the bilinear codes"
+                 : turn ? "turned NV12 keeps its height with the bilinear codes"
+                        : "NV12 keeps its height with the bilinear codes");
   }
 
   // The levels: black, white and neutral grey in each range and depth, and a colour by

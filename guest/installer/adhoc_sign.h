@@ -1446,8 +1446,9 @@ static inline enum AdhocSignResult adhoc_sign_slice(const uint8_t* slice, size_t
   size_t use_der_len = info ? info->ents_der_len : 0u;
 
   if (replacing) {
-    // Only replace an existing signature cleanly sitting at the tail of __LINKEDIT.
-    if (old_cs_off < le_fileoff || old_cs_off < max_le_end || old_cs_off > slice_len ||
+    // Only replace an existing signature cleanly sitting at the tail of __LINKEDIT, and after
+    // the load commands: only the bytes before it are kept, and the commands are written to.
+    if (old_cs_off < le_fileoff || old_cs_off < max_le_end || old_cs_off < cmds_end || old_cs_off > slice_len ||
         old_cs_size > slice_len - old_cs_off) {
       return ADHOC_SIGN_SKIPPED;
     }
