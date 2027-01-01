@@ -1,10 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="net_lan">區域網路</string>
-    <string name="net_lan_on">已允許 · 前往 Android 設定管理權限</string>
-    <string name="net_lan_off">允許客體應用程式連線到區域網路內的裝置</string>
     <string name="net_check">網路診斷</string>
-    <string name="net_check_detail">檢查安卓聯網狀態、客體 DNS 和 HTTPS</string>
     <string name="net_host">安卓 · %s</string>
     <string name="net_validated">已驗證網際網路連線</string>
     <string name="net_unverified">尚未驗證網際網路連線</string>

@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/attr.h>
+#include <sys/event.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -122,6 +123,35 @@ int main(void) {
       ask_raw(dirfd, common, 0, fork, FSOPT_ATTR_CMN_EXTENDED));
 
   close(dirfd);
+
+  // An O_EVTONLY descriptor of a directory lists as any other (mdsync scans through these).
+  dirfd = open(dir, O_EVTONLY);
+  REC("bulk entries of O_EVTONLY", "%d", ask_raw(dirfd, common, 0, fork, FSOPT_ATTR_CMN_EXTENDED));
+  REC("bulk entries of O_EVTONLY at the end", "%d",
+      ask_raw(dirfd, common, 0, fork, FSOPT_ATTR_CMN_EXTENDED));
+
+  close(dirfd);
+  // A file's reads and maps as any other (mds passes these to mdworker, which reads the text).
+  fd = open(path, O_EVTONLY);
+  char byte;
+  errno = 0;
+  REC("read of O_EVTONLY", "%zd errno %d", pread(fd, &byte, 1, 0), errno);
+  close(fd);
+  unlink(path);
+  // F_CHECK_OPENEVT (58) is for what a vnode backs: a named FIFO is, a pipe and a kqueue are not.
+  mkfifo(path, 0600);
+  int fds[4] = {open(dir, O_RDONLY), open(path, O_RDWR), kqueue(), -1};
+  int ends[2];
+  if (!pipe(ends)) fds[3] = ends[0];
+  static const char *const kinds[] = {"folder", "named FIFO", "kqueue", "pipe"};
+  for (int i = 0; i < 4; ++i) {
+    char name[64];
+    snprintf(name, sizeof name, "F_CHECK_OPENEVT of a %s", kinds[i]);
+    errno = 0;
+    int r = fcntl(fds[i], 58, 0);
+    REC(name, "%d errno %d", r, errno);
+    close(fds[i]);
+  }
   unlink(path);
   rmdir(dir);
   ABI_END();

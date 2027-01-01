@@ -53,6 +53,7 @@ final class PanelLink {
     private static final int GAMEPAD_ENABLE = 0x45474449; // 'IDGE'
 
     static final int DOWN = 0, MOVE = 1, UP = 2, CANCEL = 3, HOVER = 4;
+    private volatile Runnable onPress;
     static final int STYLUS_HOVER_ENTER = 0, STYLUS_HOVER_MOVE = 1, STYLUS_HOVER_EXIT = 2,
             STYLUS_DOWN = 3, STYLUS_MOVE = 4, STYLUS_UP = 5, STYLUS_CANCEL = 6,
             /** The Apple Pencil's double-tap, at no contact. */
@@ -176,6 +177,7 @@ final class PanelLink {
      */
     synchronized void touch(long nanos, int finger, int phase, float x, float y, boolean trackpad) {
         if (!inputReady) return;
+        if (phase == DOWN) pressed();
         // iOS can miss the first orientation during startup. Without a fresh sample,
         // AssistiveTouch can wait for the phone to turn before opening its menu.
         if (!trackpad && firstTouch && phase == DOWN) {
@@ -189,6 +191,7 @@ final class PanelLink {
     synchronized void stylus(long nanos, int phase, int flags, float x, float y,
                 float pressure, float tiltRad, float azimuthRad) {
         if (!inputReady) return;
+        if (phase == STYLUS_DOWN) pressed();
         sample(nanos, STYLUS_ATTR).putFloat(pressure).putFloat(tiltRad).putFloat(azimuthRad).putInt(flags)
                 .putInt(STYLUS).putInt(phase).putInt(flags).putFloat(x).putFloat(y);
     }
@@ -217,6 +220,7 @@ final class PanelLink {
     /** Pointer movement (relative pixels, or normalized 0..1 with POINTER_ABSOLUTE) and button mask. */
     synchronized void pointer(long nanos, int buttons, int flags, float x, float y) {
         if (!inputReady) return;
+        if (buttons != 0) pressed();
         sample(nanos, POINTER).putInt(buttons).putInt(flags).putFloat(x).putFloat(y);
     }
 
@@ -258,6 +262,19 @@ final class PanelLink {
         hidKey(PAGE_CONSUMER, usage, down);
     }
 
+    /**
+     * Run when the person presses on iOS (a touch, a pen, a mouse button), on the thread that
+     * sends it, with the link locked: it must not wait for the link. null: none.
+     */
+    void onPress(Runnable r) {
+        onPress = r;
+    }
+
+    private void pressed() {
+        Runnable r = onPress;
+        if (r != null) r.run();
+    }
+
     /** Sends a HID key press/release on any usage page (0x07 keyboard, 0x0C consumer). */
     synchronized void hidKey(int page, int usage, boolean down) {
         if (!running || socket == null) return;
@@ -266,6 +283,16 @@ final class PanelLink {
 
     void consumerChord(int... changes) {
         send(chord(PAGE_CONSUMER, changes));
+    }
+
+    // A soft key's down, up and any temporary Shift belong to one outbox entry.
+    void keyboardTap(int usage, boolean shift) {
+        if (shift) {
+            int modifier = MacKeyMap.HID_LSHIFT;
+            send(chord(PAGE_KEYBOARD, new int[]{modifier, usage, -usage, -modifier}));
+        } else {
+            keyPair(PAGE_KEYBOARD, usage, true, usage, false);
+        }
     }
 
     private static ByteBuffer chord(int page, int[] changes) {
@@ -426,6 +453,7 @@ final class PanelLink {
 
     synchronized void mouseReport(long nanos, int slot, int buttons, float dx, float dy, float sx, float sy) {
         if (!inputReady) return;
+        if (buttons != 0) pressed();
         if (outgoing.size() == 0) notifyAll();
         outgoing.mouse(nanos, MOUSE_REPORT, slot, buttons, dx, dy, sx, sy);
     }

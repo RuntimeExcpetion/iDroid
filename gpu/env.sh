@@ -4,7 +4,7 @@
 # arm64 as cargo and the C builds want them.
 #   IDROID_GPU_SRC  the directory holding the reims-vgpu and metal2vulkan working copies,
 #                   side by side (default work/src; scripts/gpu-sources.sh makes them)
-#   ANDROID_NDK     NDK 29
+#   ANDROID_NDK     NDK 30
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 GPU_SRC=${IDROID_GPU_SRC:-$REPO/work/src}
 RVG=$GPU_SRC/reims-vgpu
@@ -12,7 +12,7 @@ M2V=$GPU_SRC/metal2vulkan
 GPU_OUT=$REPO/build/gpu
 # On the device: the host, its library and its files; guests' scratch for the tests.
 GPU_DEV=/data/local/tmp/idroid-gpu
-NDK=${ANDROID_NDK:-$HOME/dev/env/android-sdk/ndk/29.0.14206865}
+NDK=${ANDROID_NDK:-$HOME/dev/env/android-sdk/ndk/30.0.16248370}
 NDK_BIN=$(echo "$NDK"/toolchains/llvm/prebuilt/*/bin)
 # The NDK's compilers: on a Windows host the ones under toolchains/llvm/prebuilt are .cmd
 # wrappers (the binaries are clang.exe beside them), and a name without an extension is not

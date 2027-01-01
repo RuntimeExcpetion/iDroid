@@ -56,6 +56,11 @@ static void pass(int fd, int peer) {
   assert(fileport_makefd(port) < 0);
 }
 
+// The kernel's own descriptors, from 2000 up: none can be closed, by the first process or a child.
+static void kept(void) {
+  for (int fd = 2000; fd < 2200; ++fd) assert(close(fd) == -1 && errno == EBADF);
+}
+
 static void record_lock(int fd) {
   struct flock lock = {.l_type = F_WRLCK, .l_whence = SEEK_SET};
   assert(!fcntl(fd, F_SETLK, &lock));
@@ -80,6 +85,15 @@ int main(void) {
   // The first inherited queue occupies fd 2000 on a fresh ikernel.
   assert(dup2(tmp, 2000) == -1 && errno == EBADF);
   assert(close(2000) == -1 && errno == EBADF);
+  kept();
+  pid_t child = fork();
+  assert(child >= 0);
+  if (!child) {
+    kept();
+    _exit(0);
+  }
+  int status;
+  assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status));
   record_lock(tmp);
   close(tmp);
   int file = open(path, O_RDONLY);

@@ -3,7 +3,6 @@ package dev.idroid.panel;
 
 import android.app.Activity;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -13,6 +12,9 @@ import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import dev.idroid.panel.ui.Floating;
+import dev.idroid.panel.ui.ThemeKt;
 
 import java.util.function.IntConsumer;
 
@@ -68,15 +70,13 @@ final class TvControls extends FrameLayout {
     private TextView pill() {
         TextView v = new TextView(activity);
         v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        v.setTextColor(0xFFF5F5F7);
+        v.setTextColor(Floating.INK);
+        v.setTypeface(ThemeKt.typeface(activity, 500));
         v.setSingleLine(true);
         v.setEllipsize(TextUtils.TruncateAt.END);
         v.setGravity(Gravity.CENTER);
         v.setPadding(dp(16), 0, dp(16), 0);
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(0xCC2C2C2E);
-        shape.setCornerRadius(dp(28));
-        v.setBackground(shape);
+        v.setBackground(Floating.button(activity, 28));
         return v;
     }
 

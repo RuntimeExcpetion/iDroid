@@ -1,0 +1,6 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="cellular_status">إشارة الشبكة الخلوية</string>
+    <string name="cellular_status_detail">يعرض إشارة هذا الهاتف والمشغّل ونوع الشبكة في شريط حالة iOS. للعرض فقط.</string>
+    <string name="cellular_status_denied">اسمح بإذن الهاتف لـ iDroid في إعدادات Android، ثم عُد إلى هنا وشغّل «إشارة الشبكة الخلوية».</string>
+</resources>

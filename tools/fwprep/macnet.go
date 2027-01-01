@@ -169,14 +169,18 @@ func syncMacEthernetWithSource(root string, ipv4Source func() net.IP) error {
 		if method != "DHCP" && !managed {
 			continue
 		}
+		router := v.router
+		if router == nil {
+			// Direct links (cellular, TUN VPNs) have no IPv4 gateway; IPMonitor
+			// requires a Router to mark en0 routable and elect it primary.
+			router = v.addr
+		}
 		want := map[string]any{
 			"ConfigMethod": "Manual",
 			"Addresses":    []any{v.addr.String()},
 			"SubnetMasks":  []any{v.mask.String()},
+			"Router":       router.String(),
 			macAutoIPv4Key: true,
-		}
-		if v.router != nil {
-			want["Router"] = v.router.String()
 		}
 		if !reflect.DeepEqual(ipv4, want) {
 			svc["IPv4"] = want

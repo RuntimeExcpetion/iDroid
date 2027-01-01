@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <plurals name="settings_waiting">
+        <item quantity="one">%1$d değişiklik bekliyor</item>
+        <item quantity="other">%1$d değişiklik bekliyor</item>
+    </plurals>
+    <string name="settings_waiting_detail">iOS yeniden başlatılınca geçerli olur</string>
+    <string name="settings_waiting_restart">Yeniden başlat</string>
+    <string name="settings_waiting_restart_detail">%1$s içinde açık olan uygulamalar kapanır ve kaydedilmemiş çalışmalar kaybolur.</string>
+    <string name="phone_points_short">%1$d pt</string>
+</resources>

@@ -77,7 +77,7 @@ jobs:
 
       - name: Discover PRs needing review
         id: discover
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           REVIEW_BOT_LOGINS: ${{ vars.REVIEW_BOT_LOGINS }}
           MAX_REVIEWS_PER_SWEEP: ${{ vars.CODEX_MAX_REVIEWS_PER_SWEEP }}
@@ -125,7 +125,7 @@ jobs:
 
       - name: Prepare review context and check for duplicate inputs
         id: prepare
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           REVIEW_BOT_LOGINS: ${{ vars.REVIEW_BOT_LOGINS }}
           PR_NUMBER: ${{ matrix.pr_number }}
@@ -172,7 +172,7 @@ jobs:
       - name: Validate and publish one review
         id: publish
         if: steps.prepare.outputs.should_review == 'true'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           REVIEW_BOT_LOGINS: ${{ vars.REVIEW_BOT_LOGINS }}
           PR_NUMBER: ${{ matrix.pr_number }}
@@ -188,7 +188,7 @@ jobs:
       # A failed review gets codex-review:error so the sweeps do not retry it in a loop.
       - name: Mark a failed review
         if: failure() && steps.prepare.outputs.should_review == 'true'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           PR_NUMBER: ${{ matrix.pr_number }}
           REVIEW_CONTEXT_PATH: ${{ steps.prepare.outputs.context_path }}

@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="repair_perms">権限を修復</string>
+    <string name="repair_perms_detail">サインインが進まない、またはアプリが認証情報を保存できない場合に、キーチェーンとtrustdデータベースの欠落した所有者情報を復元します。</string>
+    <string name="repair_perms_confirm_message">検証済みのキーチェーンおよびtrustdデータベースファイルで欠落しているゲスト側の所有者メタデータを復元し、標準システムディレクトリの権限を確認します。既存の所有者設定、アプリ、ユーザーデータは保持されます。修復中はiOSが停止しますが、完了後に再起動できます。</string>
+    <string name="repair_perms_action">修復</string>
+    <string name="repair_perms_running">権限を修復中…</string>
+    <string name="repair_perms_done_updated">権限を修復しました（%1$d件を更新）。</string>
+    <string name="repair_perms_done_updated_skipped">権限を修復しました（%1$d件を更新、既存・カスタム設定%2$d件を保持）。</string>
+    <string name="repair_perms_done_skipped">対象の変更はありませんでした（既存・カスタム設定%1$d件を保持）。</string>
+    <string name="repair_perms_done_clean">修復が必要な権限はありませんでした。</string>
+    <string name="repair_perms_failed">権限を修復できませんでした：%1$s</string>
+    <string name="repair_perms_restart">今すぐ再起動</string>
+    <string name="repair_perms_later">あとで</string>
+</resources>

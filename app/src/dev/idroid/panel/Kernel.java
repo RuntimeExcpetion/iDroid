@@ -32,6 +32,7 @@ final class Kernel {
      * (also its idle pill): --dynamic-island's mode.
      */
     static final String DYNAMIC_ISLAND = "dynamic_island_mode";
+    static final String HOME_CORES = "home_cores";
     private static final String DEFAULT_PAD_SERIAL = "F2LXJ0NN0J31";
     private static final String DEFAULT_MAC_SERIAL = "C02MAC00IDRD";
     private static final String DEVICE_IDENTITY_PATH = "private/var/db/idroid/device-identity";
@@ -41,7 +42,7 @@ final class Kernel {
     static volatile BootStats stats;
     private static volatile String activeMacPanelSpec;
     private static volatile File lastMacPanelFile;
-    private static Process process;  // the first ikernel process (launchd), if this app process started it
+    private static volatile Process process;  // the first ikernel process (launchd), if this app process started it
     private static VideoDecoderLink video;  // owned by this boot, not by an Activity
     private static boolean shuttingDown;  // terminal for this app process, guarded by Kernel.class
     private static volatile int generation;  // one more for each boot, to tell a watcher its boot is gone
@@ -145,6 +146,11 @@ final class Kernel {
 
     private static State boot(Context c, boolean safe) {
         if (!hasFirmware(c)) return State.NO_FIRMWARE;
+        // The images of an install the app ended in, after its root was in place.
+        Device booted = Device.current(c);
+        File firmware = new File(booted.home(c), "firmware");
+        if (FirmwareInstall.cleanupPending(firmware))
+            new Thread(() -> FirmwareInstall.finishCleanup(booted, firmware), "firmware cleanup").start();
         if (Device.current(c) == Device.PHONE) GuestAirDrop.start(c);
         if (process != null && process.isAlive()) {
             if (Device.current(c).wifiBridge()) WifiLink.start(c);
@@ -153,7 +159,9 @@ final class Kernel {
         gpuRequired = false;
         visionPrepFailed = false;
         ExitReport.finish();
-        NetworkLink.start(c, home(c));
+        File networkHome = booted.home(c);
+        NetworkLink.start(c, networkHome, booted.ios()
+                && new File(networkHome, "network-dns-bridge-only").isFile());
         AndroidFolder.start(c, Device.current(c));
         if (runsWithoutHandle(c)) {
             Device current = Device.current(c);
@@ -177,6 +185,7 @@ final class Kernel {
         stats = boot;
         File home = home(c);
         Device device = Device.current(c);
+        if (!safe) BootedSettings.remember(c);
         java.util.List<String> extra = safe ? java.util.Collections.emptyList() : lines(new File(home, "ikernel.args"));
         // Before the options below are taken out: any kernel option makes this a custom boot.
         boolean customArgs = !extra.isEmpty();
@@ -356,6 +365,9 @@ final class Kernel {
                     prefs.edit().putInt("boot-scale", scale).commit();
                 else Log.w(TAG, "could not refresh MobileGestalt scale");
             }
+            // Leave safe mode, custom programs and developer CPU placement alone.
+            if (!safe && program.isEmpty() && !customArgs && panelPrefs.getBoolean(HOME_CORES, false))
+                cmd.add("--home-cores");
             if (display != null && !PhoneDisplay.overrides(extra)) {
                 cmd.add("--phone-display");
                 cmd.add(display.spec());
@@ -584,11 +596,8 @@ final class Kernel {
     static String why(Context c) {
         File log = new File(home(c), "ikernel.log");
         final int tail = 64 * 1024;
-        try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(log, "r")) {
-            long from = Math.max(0, f.length() - tail);
-            f.seek(from);
-            byte[] b = new byte[(int) (f.length() - from)];
-            f.readFully(b);
+        try {
+            byte[] b = LogTail.read(log, tail);
             String[] lines = new String(b, java.nio.charset.StandardCharsets.UTF_8).split("\n");
             String recent = null;
             for (int i = lines.length - 1; i >= 0; i--) {
@@ -1351,6 +1360,15 @@ final class Kernel {
         sb.append(SERIAL_FIRST.charAt(rng.nextInt(SERIAL_FIRST.length())));
         for (int i = 1; i < 12; i++) sb.append(SERIAL_CHARS.charAt(rng.nextInt(SERIAL_CHARS.length())));
         return sb.toString();
+    }
+
+    /** Whether a boot with what is set now would do the rebuilding of icons that is asked for. */
+    static boolean rebuildsIcons(Context c) {
+        File home = home(c);
+        java.util.List<String> gpu = Gpu.cpuChosen(c)
+                ? java.util.Collections.emptyList() : java.util.Arrays.asList("--gpu", "socket");
+        return IconCache.eligible(Device.current(c).ios(), lines(new File(home, "ikernel.run")), gpu,
+                lines(new File(home, "ikernel.args")));
     }
 
     private static File serialFile(Context c) {

@@ -1,8 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="mic_input">Microfon</string>
-    <string name="mic_disabled">Oprit · Ascuns față de iOS. Sunetul camerei se actualizează la următoarea repornire.</string>
-    <string name="mic_enabled">Pornit · Disponibil cât timp iDroid este în prim-plan. Sunetul camerei se actualizează la următoarea repornire.</string>
     <string name="mic_denied">Permite accesul la microfon pentru iDroid în setările Android, apoi revino aici și activează microfonul.</string>
-    <string name="mic_revoked">Pornit, dar lipsește permisiunea. Atinge pentru a opri.</string>
 </resources>

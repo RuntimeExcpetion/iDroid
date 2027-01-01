@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
 import android.provider.DocumentsContract;
+import android.util.Log;
 import android.widget.Toast;
 
 import java.io.BufferedReader;
@@ -16,10 +17,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Settings actions for the Mac's Downloads folder. Extraction never starts an app. */
 final class MacApps {
+    private static final String TAG = "iDroid";
+    private static final int REAP_SECONDS = 5;
     private static final AtomicBoolean busy = new AtomicBoolean();
 
     private MacApps() {}
@@ -120,14 +124,28 @@ final class MacApps {
     }
 
     static int unpack(File tool, File home, String name) {
+        return unpack(tool, home, name, REAP_SECONDS);
+    }
+
+    static int unpack(File tool, File home, String name, int reapSeconds) {
+        Process p;
         try {
-            Process p = new ProcessBuilder(Pin.wrap(tool.getPath(), "mac-apps", home.getPath(), name))
+            p = new ProcessBuilder(Pin.wrap(tool.getPath(), "mac-apps", home.getPath(), name))
                     .redirectErrorStream(true).start();
-            String status;
+        } catch (IOException ignored) {
+            return R.string.mac_dmg_failed;
+        }
+        return runUnpack(p, reapSeconds);
+    }
+
+    static int runUnpack(Process p, int reapSeconds) {
+        try {
+            String status = null;
             try (BufferedReader in = new BufferedReader(
                     new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
-                status = in.readLine();
-                while (in.readLine() != null) { }
+                for (String line; (line = in.readLine()) != null; ) {
+                    if (status == null && line.startsWith("dmg ")) status = line;
+                }
             }
             if (p.waitFor() == 0) return R.string.mac_dmg_done;
             if ("dmg exists".equals(status)) return R.string.mac_dmg_exists;
@@ -137,7 +155,62 @@ final class MacApps {
         } catch (IOException ignored) {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        } finally {
+            finishProcess(p, reapSeconds);
         }
         return R.string.mac_dmg_failed;
+    }
+
+    private static void finishProcess(Process p, int reapSeconds) {
+        closeStreams(p);
+        if (p.isAlive() && !stopAndReap(p, reapSeconds))
+            Log.w(TAG, "fwprep mac-apps did not exit after termination");
+    }
+
+    private static boolean stopAndReap(Process p, int reapSeconds) {
+        p.destroyForcibly();
+        boolean interrupted = Thread.interrupted();
+        boolean reaped = false;
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(reapSeconds);
+        long maxStep = TimeUnit.MILLISECONDS.toNanos(100);
+        try {
+            for (;;) {
+                if (!p.isAlive()) {
+                    reaped = true;
+                    break;
+                }
+                long left = deadline - System.nanoTime();
+                if (left <= 0) {
+                    reaped = !p.isAlive();
+                    break;
+                }
+                try {
+                    if (p.waitFor(Math.min(left, maxStep), TimeUnit.NANOSECONDS)) {
+                        reaped = true;
+                        break;
+                    }
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+        return reaped;
+    }
+
+    private static void closeStreams(Process p) {
+        try {
+            p.getOutputStream().close();
+        } catch (IOException ignored) {
+        }
+        try {
+            p.getInputStream().close();
+        } catch (IOException ignored) {
+        }
+        try {
+            p.getErrorStream().close();
+        } catch (IOException ignored) {
+        }
     }
 }

@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="repair_perms">ซ่อมแซมสิทธิ์</string>
+    <string name="repair_perms_detail">คืนค่าความเป็นเจ้าของที่หายไปของฐานข้อมูล Keychain และ trustd หากการลงชื่อเข้าใช้ค้างหรือแอปบันทึกรหัสผ่านไม่ได้</string>
+    <string name="repair_perms_confirm_message">การดำเนินการนี้จะคืนค่าเมทาดาทาความเป็นเจ้าของของระบบเกสต์ที่หายไปบนไฟล์ฐานข้อมูล Keychain และ trustd ที่ตรวจสอบแล้ว และตรวจสอบโหมดของไดเรกทอรีระบบมาตรฐาน ข้อมูลความเป็นเจ้าของที่กำหนดไว้เดิม แอปและข้อมูลผู้ใช้จะยังคงอยู่ iOS จะหยุดทำงานระหว่างการซ่อมแซม และคุณเริ่มใหม่ได้ภายหลัง</string>
+    <string name="repair_perms_action">ซ่อมแซม</string>
+    <string name="repair_perms_running">กำลังซ่อมแซมสิทธิ์…</string>
+    <string name="repair_perms_done_updated">ซ่อมแซมสิทธิ์แล้ว (อัปเดต %1$d รายการ)</string>
+    <string name="repair_perms_done_updated_skipped">ซ่อมแซมสิทธิ์แล้ว (อัปเดต %1$d รายการ และเก็บ %2$d รายการที่มีอยู่หรือกำหนดเองไว้)</string>
+    <string name="repair_perms_done_skipped">ไม่มีการเปลี่ยนแปลงที่เข้าเงื่อนไข (เก็บ %1$d รายการที่มีอยู่หรือกำหนดเองไว้)</string>
+    <string name="repair_perms_done_clean">ไม่จำเป็นต้องเปลี่ยนสิทธิ์รายการใดที่เข้าเงื่อนไข</string>
+    <string name="repair_perms_failed">ไม่สามารถซ่อมแซมสิทธิ์ได้: %1$s</string>
+    <string name="repair_perms_restart">รีสตาร์ทตอนนี้</string>
+    <string name="repair_perms_later">ภายหลัง</string>
+</resources>

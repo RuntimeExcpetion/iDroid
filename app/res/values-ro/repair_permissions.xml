@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="repair_perms">Repară permisiunile</string>
+    <string name="repair_perms_detail">Restaurează proprietatea lipsă a bazelor de date Keychain și trustd dacă autentificarea se blochează sau aplicațiile nu reușesc să salveze datele de autentificare.</string>
+    <string name="repair_perms_confirm_message">Aceasta restaurează metadatele de proprietar lipsă ale oaspeteului pe fișierele de bază de date Keychain și trustd verificate și verifică modurile folderelor standard de sistem. Suprascrierile de proprietar existente, aplicațiile și datele utilizatorului sunt păstrate. iOS se va opri în timpul reparării; îl poți reporni după.</string>
+    <string name="repair_perms_action">Repară</string>
+    <string name="repair_perms_running">Se repară permisiunile…</string>
+    <string name="repair_perms_done_updated">Permisiuni reparate (%1$d elemente actualizate).</string>
+    <string name="repair_perms_done_updated_skipped">Permisiuni reparate (%1$d actualizate, %2$d elemente existente sau proprii păstrate).</string>
+    <string name="repair_perms_done_skipped">Nu s-a aplicat nicio modificare (%1$d elemente existente sau proprii păstrate).</string>
+    <string name="repair_perms_done_clean">Nu a fost nevoie de nicio modificare de permisiuni.</string>
+    <string name="repair_perms_failed">Permisiunile nu au putut fi reparate: %1$s</string>
+    <string name="repair_perms_restart">Repornește acum</string>
+    <string name="repair_perms_later">Mai târziu</string>
+</resources>

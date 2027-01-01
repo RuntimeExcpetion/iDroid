@@ -7,6 +7,7 @@ namespace idroid::trap {
 // the original default-route flag. Bits 1..4 and the high 24 bits (ifindex)
 // follow tiann/iDroid #1685. Only a matching record can describe this path.
 struct NetworkRoute {
+  static constexpr uint32_t kDnsBridgeOnly = 0x80;  // network-v4, set by NetworkLink
   uint32_t addr = 0, mask = 0, gateway = 0;  // network byte order
   uint32_t flags = 0;  // host byte order
   bool published = false;

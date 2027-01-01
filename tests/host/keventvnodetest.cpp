@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// EVFILT_VNODE on a real file: which NOTE_* a change of it is told as. A change of the mode or
+// EVFILT_VNODE on a real file or folder: which NOTE_* a change is told as. A change of the mode or
 // of an extended attribute is no new link (SQLite gives a database up at NOTE_LINK).
 #include <fcntl.h>
 #include <sys/epoll.h>
@@ -75,12 +75,13 @@ struct Watch {
   std::string path;
   int fd, kq;
 
-  explicit Watch(uint32_t fflags) {
+  explicit Watch(uint32_t fflags, bool folder = false) {
     const char* tmp = getenv("TMPDIR");
     path = std::string(tmp && *tmp ? tmp : access("/data/local/tmp", W_OK) ? "/tmp" : "/data/local/tmp") +
            "/keventvnode-XXXXXX";
-    fd = mkostemp(path.data(), O_CLOEXEC);
-    if (fd < 0) { perror("mkostemp"); exit(1); }
+    if (folder) fd = mkdtemp(path.data()) ? open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC) : -1;
+    else fd = mkostemp(path.data(), O_CLOEXEC);
+    if (fd < 0) { perror("a new file"); exit(1); }
     KevHold hold;
     kq = workq_kq();
     if (change(fflags)) { puts("cannot watch"); exit(1); }
@@ -89,7 +90,7 @@ struct Watch {
     KevHold hold;
     while (g_kqs[kq].knote_head) drop(g_kqs[kq].knote_head - 1);
     close(fd);
-    unlink(path.c_str());
+    remove(path.c_str());
     unlink((path + ".2").c_str());
   }
   int change(uint32_t fflags) {
@@ -162,6 +163,51 @@ bool test_vnode() {
       { KevHold hold; w.change(kDatabase); }
       ok &= check("linked just before a change of the watch", w.notes(), NOTE_LINK);
     }
+  }
+  {
+    // Its name is another file's by the time it is watched, and it has a second one.
+    Watch w(0);
+    const std::string kept = w.path + ".2", next = w.path + ".3";
+    if (!link(w.path.c_str(), kept.c_str())) {
+      close(open(next.c_str(), O_CREAT | O_WRONLY | O_CLOEXEC, 0600));
+      rename(next.c_str(), w.path.c_str());
+      { KevHold hold; drop(g_kqs[w.kq].knote_head - 1); w.change(kDatabase); }
+      ok &= check("name replaced before the watch", w.notes(), 0);
+      ok &= check("then its last name removed", (unlink(kept.c_str()), w.notes() & NOTE_DELETE), NOTE_DELETE);
+    }
+  }
+  {
+    // A symbolic link that leads nowhere, as iOS's /var/db/timezone/localtime does on the host.
+    Watch w(0);
+    const std::string name = w.path + ".2";
+    if (symlink("/nowhere/else", name.c_str())) { perror("symlink"); return false; }
+    const int file = w.fd;
+    w.fd = open(name.c_str(), O_PATH | O_NOFOLLOW | O_CLOEXEC);
+    { KevHold hold; w.change(kDatabase); }
+    ok &= check("a symbolic link removed", (unlink(name.c_str()), w.notes()), NOTE_DELETE | NOTE_LINK);
+    close(file);
+  }
+  constexpr uint32_t kChanged = NOTE_WRITE | NOTE_EXTEND;
+  {
+    Watch w(kChanged);
+    auto reopen = [&] { return open(w.path.c_str(), O_RDWR | O_CLOEXEC); };
+    ok &= check("opened for writing, not written", (close(reopen()), w.notes()), 0);
+    const int other = reopen();
+    ok &= check("written", (write(other, "x", 1), w.notes()), kChanged);
+    ok &= check("the writer closes", (close(other), w.notes()), 0);
+  }
+  {
+    // A program that logs into a folder it watches must not wake itself for ever.
+    Watch w(kChanged | NOTE_ATTRIB | NOTE_LINK, true);
+    const std::string a = w.path + "/a", b = w.path + "/b";
+    const int fd = open(a.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0644);
+    ok &= check("folder: a file made in it", w.notes(), kChanged);
+    ok &= check("folder: that file written", (write(fd, "x", 1), w.notes()), 0);
+    ok &= check("folder: and closed", (close(fd), w.notes()), 0);
+    ok &= check("folder: chmod of the file", (chmod(a.c_str(), 0600), w.notes()), 0);
+    ok &= check("folder: the file renamed", (rename(a.c_str(), b.c_str()), w.notes()), kChanged);
+    ok &= check("folder: the file removed", (unlink(b.c_str()), w.notes()), kChanged);
+    ok &= check("folder: its own chmod", (fchmod(w.fd, 0750), w.notes()), NOTE_ATTRIB);
   }
   return ok;
 }

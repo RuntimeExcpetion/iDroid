@@ -74,8 +74,9 @@ static int run_fifo_test() {
   if (srv < 0) return 2;
   sockaddr_un sa = {};
   sa.sun_family = AF_UNIX;
-  const char* name = IDROID_COMPANION_DISPLAY_NAME;
-  const size_t n = strlen(name);
+  char name[64];
+  const size_t n = idroid_display_socket_name(name, sizeof name, true);
+  if (n == 0) return 2;
   memcpy(sa.sun_path + 1, name, n);
   const socklen_t len = offsetof(sockaddr_un, sun_path) + 1 + n;
   if (bind(srv, reinterpret_cast<sockaddr*>(&sa), len) != 0 || listen(srv, 4) != 0) return 2;

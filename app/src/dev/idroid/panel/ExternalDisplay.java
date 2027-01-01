@@ -235,7 +235,9 @@ final class ExternalDisplay implements DisplayManager.DisplayListener {
         if (name != null) name = name.trim();
         if (name != null && !name.isEmpty() && !res.isEmpty()) return name + " (" + res + ")";
         if (!res.isEmpty()) return res;
-        return name != null ? name : "External";
+        // Empty when unnamed: each consumer picks its own localized fallback
+        // (Mac chip, TV unnamed label), so no language sees another surface's label.
+        return name != null && !name.isEmpty() ? name : "";
     }
 
     private final class ExternalPresentation extends Presentation implements SurfaceHolder.Callback {

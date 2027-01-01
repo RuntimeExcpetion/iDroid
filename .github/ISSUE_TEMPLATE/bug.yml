@@ -12,6 +12,7 @@ body:
 
         - Most stuck first boots are answered already: read the [known issues](https://github.com/tiann/iDroid/blob/main/KNOWN-ISSUES.md) first.
         - Search [every issue, closed ones too](https://github.com/tiann/iDroid/issues?q=is%3Aissue). For the same problem, add your logs to the issue that is there.
+        - Do not report a refusal because the device lacks a documented requirement. Report an unexpected failure of the check itself only with its logs.
         - Questions, requests for a device and ideas go to [Discussions](https://github.com/tiann/iDroid/discussions).
         - Every issue is read, and a mention does not move it ahead: @-mention the maintainer only for a disagreement, a decision or coordination.
 
@@ -24,7 +25,7 @@ body:
           required: true
         - label: I read the known issues and searched the issues, closed ones too.
           required: true
-        - label: Every check of the first-run guide passed (none is red).
+        - label: The first-run checks passed, or a check itself failed unexpectedly on supported hardware (I describe which check and include its logs below).
           required: true
 
   - type: input
@@ -49,6 +50,7 @@ body:
     attributes:
       label: Where it goes wrong
       options:
+        - First-run device checks
         - Downloading the firmware
         - Preparing the firmware
         - First boot (the Apple logo, or "Starting iOS for the first time")

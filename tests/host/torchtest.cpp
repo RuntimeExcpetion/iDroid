@@ -137,6 +137,102 @@ static bool read_status(int fd, torch::Status* out, int timeout_ms = 1000) {
   return r == static_cast<ssize_t>(sizeof *out);
 }
 
+static bool read_ownership(int fd, bool owned, torch::Status* out) {
+  for (int i = 0; i < 20; ++i) {
+    if (!read_status(fd, out, 100)) continue;
+    if ((out->flags & torch::kFlagOwnershipKnown) &&
+        ((out->flags & torch::kFlagRequestOwned) != 0) == owned) return true;
+  }
+  return false;
+}
+
+// Ownership is per open file, including two streams in the same process. Command-only
+// changes must wake guest readers even while Android reports the same physical LED state.
+static void test_controller_status_ownership() {
+  torch::request(false, 0.0f);
+  const torch::Status dark{torch::kStatusMagic,
+                          torch::kFlagKnown | torch::kFlagHasFlash | torch::kFlagAvailable,
+                          5, 0.0f};
+  torch::report_status(dark);
+  int a = torch::open_device(O_RDWR, true, true);
+  int b = torch::open_device(O_RDWR, true, true);
+  int observer = torch::open_device(O_RDONLY, true, true);
+  check(a >= 0 && b >= 0 && observer >= 0, "open independent torch controllers and observer");
+  torch::Status st{};
+  check(read_status(a, &st) && (st.flags & torch::kFlagOwnershipKnown) &&
+            !(st.flags & torch::kFlagRequestOwned), "new controller starts explicitly unowned");
+  check(read_status(b, &st) && (st.flags & torch::kFlagOwnershipKnown) &&
+            !(st.flags & torch::kFlagRequestOwned), "second controller starts explicitly unowned");
+  check(read_status(observer, &st) &&
+            !(st.flags & (torch::kFlagOwnershipKnown | torch::kFlagRequestOwned)),
+        "read-only observer retains broadcast hardware flags");
+
+  torch::Request on{torch::kRequestMagic, torch::kRequestOn, 0.4f};
+  check(write(a, &on, sizeof on) == sizeof on, "controller A requests ON");
+  check(wait_desired(torch::kRequestOn, getpid(), 0.4f), "controller A command recorded");
+  check(read_ownership(a, true, &st) && !(st.flags & torch::kFlagOn),
+        "ON ownership arrives before physical confirmation");
+  check(read_ownership(b, false, &st), "other descriptor does not own A's ON");
+
+  torch::Status lit = dark;
+  lit.flags |= torch::kFlagOn;
+  lit.level = 0.4f;
+  torch::report_status(lit);
+  check(read_ownership(a, true, &st) && (st.flags & torch::kFlagOn),
+        "owner receives later physical confirmation");
+  check(read_ownership(b, false, &st) && (st.flags & torch::kFlagOn),
+        "physical ON is visible without giving another controller ownership");
+
+  on.level = 0.8f;
+  check(write(b, &on, sizeof on) == sizeof on, "controller B takes ON ownership");
+  check(wait_desired(torch::kRequestOn, getpid(), 0.8f), "controller B command recorded");
+  check(read_ownership(a, false, &st) && (st.flags & torch::kFlagOn),
+        "A loses ownership while physical ON is unchanged");
+  check(read_ownership(b, true, &st) && (st.flags & torch::kFlagOn),
+        "B owns its command without waiting for a physical status change");
+  torch::Status broadcast = torch::current_status();
+  check(!(broadcast.flags & (torch::kFlagOwnershipKnown | torch::kFlagRequestOwned)),
+        "shared hardware status never contains per-controller flags");
+
+  torch::Request off{torch::kRequestMagic, torch::kRequestOff, 0.0f};
+  check(write(b, &off, sizeof off) == sizeof off, "controller B explicitly turns OFF");
+  check(wait_desired(torch::kRequestOff, 0, 0.0f), "explicit OFF command recorded");
+  check(read_ownership(b, false, &st) && (st.flags & torch::kFlagOn),
+        "OFF cancels ownership before hardware acknowledges OFF");
+
+  on.level = 0.6f;
+  check(write(a, &on, sizeof on) == sizeof on, "controller A requests another ON");
+  check(wait_desired(torch::kRequestOn, getpid(), 0.6f), "second A command recorded");
+  check(read_ownership(a, true, &st), "A regains ownership only through a new ON");
+  check(read_ownership(b, false, &st), "B observes A's new command before A closes");
+  close(a);
+  check(wait_desired(torch::kRequestRelease, 0, 0.0f), "closing ON owner releases command");
+  check(read_ownership(b, false, &st) && (st.flags & torch::kFlagOn),
+        "owner close publishes unowned status without a hardware change");
+
+  on.level = 0.9f;
+  check(write(b, &on, sizeof on) == sizeof on, "B requests ON before process release");
+  check(wait_desired(torch::kRequestOn, getpid(), 0.9f), "last B command recorded");
+  check(read_ownership(b, true, &st), "B owns ON before process release");
+  torch::release_process(getpid());
+  check(read_ownership(b, false, &st) && (st.flags & torch::kFlagOn),
+        "process release immediately publishes lost ownership");
+
+  uint32_t before = 0, after = 0;
+  torch::current_status(&before);
+  torch::Status forged = lit;
+  forged.flags |= torch::kFlagOwnershipKnown;
+  check(!torch::valid_status(forged), "host cannot claim descriptor ownership capability");
+  torch::report_status(forged);
+  forged.flags = lit.flags | torch::kFlagRequestOwned;
+  check(!torch::valid_status(forged), "host cannot forge current descriptor ownership");
+  torch::report_status(forged);
+  torch::current_status(&after);
+  check(before == after, "forged ownership does not change shared status");
+  close(b);
+  close(observer);
+}
+
 // Covers disabled bridge (flags == 0) vs active listener awaiting first Android report
 // (kFlagBridgeEnabled without kFlagKnown) vs confirmed flash/flashless capability preserved
 // when TorchLink disconnects (availability and ON cleared separately).
@@ -787,6 +883,7 @@ int main() {
   shm::init();
   torch::init();
   test_status_capability_across_disconnect();
+  test_controller_status_ownership();
   test_simultaneous_owner_exit_and_new_on();
   test_owner_watch_without_pidfd();
   test_inherited_descriptor_writes();

@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="ipa_history">Istoric instalări IPA</string>
-    <string name="ipa_history_detail">Progresul, înregistrarea și rezultatele restaurării</string>
     <string name="ipa_status_error">Nu s-a putut salva starea instalării.</string>
     <string name="ipa_none">Nu există încă instalări în acest mediu.</string>
     <string name="ipa_note">Înregistrarea nu verifică prima lansare. Poți închide acest panou cât timp instalarea continuă.</string>

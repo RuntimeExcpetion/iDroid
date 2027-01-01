@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string_view>
+#include <utility>
 
 #include "macho.h"
 
@@ -94,6 +95,20 @@ inline uint64_t advise_willneed_chunked(uint64_t addr, uint64_t len, uint64_t ca
     advise_fn(addr + off, chunk);
   }
   return take;
+}
+
+// Issues capped POSIX_FADV_WILLNEED over [offset, min(offset + len, file_size))
+// in <= 1 MiB chunks. Linux's force_page_cache_ra() caps a single
+// POSIX_FADV_WILLNEED call at max(bdi->io_pages, ra->ra_pages) (typically 1 MiB
+// on Android UFS), silently dropping the rest of a multi-MiB hint.
+template <typename Fn>
+inline uint64_t advise_file_willneed_chunked(int64_t offset, int64_t len, int64_t file_size,
+                                             uint64_t cap, Fn&& advise_fn) {
+  if (offset < 0 || len <= 0 || file_size <= 0 || offset >= file_size || cap == 0) return 0;
+  const uint64_t avail = static_cast<uint64_t>(file_size - offset);
+  const uint64_t want = std::min(static_cast<uint64_t>(len), avail);
+  return advise_willneed_chunked(static_cast<uint64_t>(offset), want, cap,
+                                 std::forward<Fn>(advise_fn));
 }
 
 struct ColdRun {

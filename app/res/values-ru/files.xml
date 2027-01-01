@@ -16,4 +16,21 @@
     </plurals>
     <string name="send_to_android_channel">Файлы из iOS</string>
     <string name="send_to_android_received">Получено из iOS (Download/iOS)</string>
+
+    <string name="files_mac_downloads">Загрузки Mac</string>
+    <string name="files_mac_downloads_summary">Папка «Загрузки» в Finder</string>
+    <string name="mac_downloads_detail">Откройте «Загрузки» в приложении «Файлы» Android, чтобы переносить файлы между Android и Finder</string>
+    <string name="mac_downloads_help">После настройки macOS откройте список мест в приложении «Файлы» Android и выберите «Загрузки Mac».</string>
+    <string name="mac_dmg">Извлечь приложения из DMG</string>
+    <string name="mac_dmg_detail">Выберите образ диска в «Загрузках Mac». Приложения попадут в новую папку рядом с образом.</string>
+    <string name="mac_dmg_pick">Выберите образ для распаковки. Приложения останутся в «Загрузках», пока вы не переместите или не откроете их в Finder.</string>
+    <string name="mac_dmg_none">Сохраните файл .dmg в «Загрузках» на Mac или скопируйте его в «Загрузки Mac» в приложении «Файлы» Android.</string>
+    <string name="mac_dmg_busy">Образ диска сейчас распаковывается. Повторите, когда он завершится.</string>
+    <string name="mac_dmg_working">Извлечение приложений из %1$s…</string>
+    <string name="mac_dmg_done">Откройте «Загрузки» › %1$s в Finder и дважды нажмите на приложение, чтобы открыть его.</string>
+    <string name="mac_dmg_exists">В «Загрузках» уже есть «%1$s». Переименуйте образ диска или переместите существующий элемент и повторите.</string>
+    <string name="mac_dmg_no_apps">В корне этого образа диска нет папок .app. Пакетные установщики не поддерживаются.</string>
+    <string name="mac_dmg_unsupported">Этот образ или один из его файлов не поддерживается. Выберите незашифрованный образ диска HFS+ или APFS с пакетами приложений в корне.</string>
+    <string name="mac_dmg_space">Недостаточно места для распаковки приложений. Освободите место на Android и повторите.</string>
+    <string name="mac_dmg_failed">Не удалось извлечь приложения. Проверьте, что загрузка завершена и образ диска не повреждён.</string>
 </resources>

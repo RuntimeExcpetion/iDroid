@@ -24,6 +24,7 @@ Clauses are numbered so that tests and pull requests can cite them.
   | --- | --- |
   | PAuth | `fwprep` rewrites authenticated branches and loads to plain forms (`Options.NoPauth`); `pacga` is computed in software ([../pacga.md](../pacga.md)) |
   | RCpc (`LDAPR`) | rewritten to `LDAR` (`Options.Ldar`) |
+  | LSE | the cache's atomics become branches to LL/SC loops (`Options.NoLse`, `tools/fwprep/lse.go`); those of other code are trapped and done in software. Experimental: the app still refuses such a processor |
   | LSE2 | `Options.NoLse2` |
   | Others (JSCVT, FP16 and so on) | trapped and done in software by `kernel/isa_compat.cpp`, experimental |
 
@@ -39,10 +40,16 @@ Clauses are numbered so that tests and pull requests can cite them.
 ### Address space
 
 - **S6. The guest's range is free.** `ikernel` maps the guest at the addresses the firmware
-  expects (`kernel/vm.h`): from 4 GiB (`kGuestLo`) to 96 GiB, or 192 GiB for a Mac guest
-  (`guest_hi()`), with the shared cache at `0x180000000` and the commpages just below
+  expects (`kernel/vm.h`) from 4 GiB (`kGuestLo`) to 96 GiB, or 320 GiB for a Mac guest
+  with fallbacks to 256 and 192 GiB (`guest_hi()`), with the shared cache at
+  `0x180000000` and the commpages just below
   `0x1000000000`. The substrate must allow `MAP_FIXED` mappings throughout that range,
-  so a 39-bit user address space or larger.
+  so a 39-bit user address space or larger. On Mac guests the kernel also tries
+  to reserve [1 GiB, 4 GiB) with `MAP_FIXED_NOREPLACE`. A collision disables
+  this optional range. The syscall filter covers the whole reservation across
+  fork and exec. Only a macOS executable linked with a smaller `__PAGEZERO`
+  and a high image can use the part above its declared guard. Ordinary allocation
+  searches still start at 4 GiB.
 - **S7. Page size 4 KiB or 16 KiB.** Guest pages are 16 KiB. `ikernel` handles a host with
   4 KiB pages.
 

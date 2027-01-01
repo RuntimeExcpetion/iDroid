@@ -47,7 +47,7 @@ permissions:
   contents: read
 
 env:
-  NDK_VERSION: 29.0.14206865
+  NDK_VERSION: 30.0.16248370
   XCODE_VERSION: "27.2"
 
 jobs:
@@ -228,7 +228,7 @@ jobs:
         id: driver
         with:
           path: build/gpu/driver
-          key: driver-${{ env.NDK_VERSION }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/mesa/**', 'gpu/patches/panvk/**', 'scripts/build-gpu.sh', 'scripts/source-terms.py', 'gpu/host/vulkan_shim.*', 'gpu/host/vulkan_adapt*', 'gpu/env.sh') }}
+          key: driver-${{ env.NDK_VERSION }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/libadrenotools/**', 'gpu/patches/mesa/**', 'gpu/patches/panvk/**', 'scripts/build-gpu.sh', 'scripts/source-terms.py', 'gpu/host/vulkan_shim.*', 'gpu/host/vulkan_adapt*', 'gpu/env.sh') }}
 
       - name: GPU sources
         if: steps.gpu-dist.outputs.cache-hit != 'true'
@@ -368,11 +368,11 @@ jobs:
             java -cp "build/hid-tests:$CP" "dev.idroid.panel.${test}Test"
           done
 
-      - name: GPU driver selection, guest failure diagnostics and Send to iOS
+      - name: GPU driver selection, guest failure diagnostics, locales and Send to iOS
         run: |
           CP="build/apk/classes:$ANDROID_HOME/platforms/android-37.0/android.jar"
           mkdir -p build/panel-tests
-          for test in GpuDriver ExitArchive SendActivity; do
+          for test in GpuDriver ExitArchive Locales SendActivity; do
             javac --release 8 -Xlint:-options -cp "$CP" -d build/panel-tests "tests/android/${test}Test.java"
             java -cp "build/panel-tests:$CP" "dev.idroid.panel.${test}Test"
           done

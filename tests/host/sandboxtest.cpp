@@ -224,6 +224,45 @@ static void test_extension_table_and_policy() {
   check("Keychains via /var denied", sb::should_deny_path(ctx, "/var/Keychains", false));
   check("keybags denied", sb::should_deny_path(ctx, "/private/var/keybags/systembag.kb", false));
 
+  // An app's bundle is the app's own: its executable and the frameworks it loads are not another
+  // app's to write, though a bundle is not a Data container.
+  ctx.self_bundle = "/private/var/containers/Bundle/Application/UUID-A";
+  check("own bundle executable allowed",
+        !sb::should_deny_path(ctx, "/private/var/containers/Bundle/Application/UUID-A/App.app/App", true));
+  check("own bundle framework allowed",
+        !sb::should_deny_path(ctx,
+                              "/private/var/containers/Bundle/Application/UUID-A/App.app/Frameworks/Kit.dylib",
+                              true));
+  check("other app's bundle executable denied",
+        sb::should_deny_path(ctx, "/private/var/containers/Bundle/Application/UUID-B/Other.app/Other", true));
+  check("other app's bundle plist denied",
+        sb::should_deny_path(ctx, "/private/var/containers/Bundle/Application/UUID-B/Other.app/Info.plist", false));
+  check("other app's bundle via /var denied",
+        sb::should_deny_path(ctx, "/var/containers/Bundle/Application/UUID-B/Other.app/Other", true));
+  check("other app's bundle itself denied",
+        sb::should_deny_path(ctx, "/private/var/containers/Bundle/Application/UUID-B", true));
+  check("Bundle/Application dir itself allowed",
+        !sb::should_deny_path(ctx, "/private/var/containers/Bundle/Application", false));
+  check("RootHide's shared bootstrap stays readable",
+        !sb::should_deny_path(
+            ctx, "/private/var/containers/Bundle/Application/.jbroot-000114514191980C/usr/lib/TweakLoader.dylib",
+            false));
+  {
+    char root[sb::kMaxPathLen];
+    check("RootHide's bootstrap is not an app bundle",
+          !sb::extract_app_bundle_root(
+              "/private/var/containers/Bundle/Application/.jbroot-000114514191980C/usr/lib/TweakLoader.dylib",
+              root, sizeof root));
+    check("bundle directory extracted",
+          sb::extract_app_bundle_root("/private/var/containers/Bundle/Application/UUID-B/Other.app/Other",
+                                      root, sizeof root) &&
+              !strcmp(root, "/private/var/containers/Bundle/Application/UUID-B"));
+    check("a bundle is not a Data container",
+          !sb::extract_app_container_root("/private/var/containers/Bundle/Application/UUID-B/Other.app/Other",
+                                          root, sizeof root));
+    check("a Data container is not a bundle", !sb::extract_app_bundle_root(app_a, root, sizeof root));
+  }
+
   // Root, uncontainerized processes, and bypass-entitled processes are never denied.
   sb::PolicyContext root_ctx = ctx;
   root_ctx.euid = 0;
@@ -435,6 +474,19 @@ static void test_container_manager_auth() {
 }
 
 static void test_macos_sip_protected_paths() {
+  {
+    const sb::RootlessInstall none, holder = none.after_exec(true, false, true);
+    check("system_installd may write to SIP's paths", holder.may_write);
+    check("so may a system program it starts", holder.after_exec(true, false, false).may_write);
+    check("not a program from elsewhere that it starts", !holder.after_exec(false, false, false).may_write);
+    check("nor one that such a program starts",
+          !holder.after_exec(false, false, false).after_exec(true, false, false).may_write);
+    check("an entitlement in a program's own signature means nothing off the system volume",
+          !none.after_exec(false, true, true).may_write);
+    const sb::RootlessInstall own = none.after_exec(true, true, false);
+    check("the plain entitlement is its holder's alone",
+          own.may_write && !own.after_exec(true, false, false).may_write);
+  }
   check("XProtect.meta.plist under /Library/Apple is SIP-protected",
         sb::is_macos_sip_protected_path(
             "/Library/Apple/System/Library/CoreServices/XProtect.bundle/Contents/Resources/XProtect.meta.plist"));

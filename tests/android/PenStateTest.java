@@ -90,6 +90,54 @@ public final class PenStateTest {
         check(mac.tip(PenState.Tip.OTHER_DOWN, 1, false) == PenState.RIGHT, "a finger lands: still the right");
         check(mac.tip(PenState.Tip.UP, 1, false) == 0 && !mac.rightStroke(1), "the pen's own lift ends it");
 
+        // Double-tap debounce across broadcast, KeyEvent, and MotionEvent paths (including reverse order).
+        PenState debounced = new PenState(PenState.Target.PENCIL);
+        check(debounced.allowTap(1050), "first tap allowed");
+        check(!debounced.allowTap(1040), "out-of-order stale tap rejected");
+        check(!debounced.allowTap(1050 + PenState.TAP_DEBOUNCE_MS - 1), "duplicate tap suppressed without rewinding");
+        check(debounced.allowTap(1050 + PenState.TAP_DEBOUNCE_MS), "tap after debounce allowed");
+        check(!new PenState(PenState.Target.MOUSE).allowTap(1000), "mouse target never emits Pencil tap");
+        check(!new PenState(PenState.Target.NONE).allowTap(1000), "none target never emits Pencil tap");
+
+        // Broadcast no-contact enforcement and down/up press tracking.
+        PenState bcast = new PenState(PenState.Target.PENCIL);
+        check(!bcast.broadcastClick(1000, true, null, true), "double-click during writing rejected");
+        check(bcast.broadcastClick(1000, true, null, false), "double-click while idle accepted");
+        check(!bcast.broadcastClick(2000, false, "down", false), "single-click down recorded");
+        bcast.noteTipContact();
+        check(!bcast.broadcastClick(2100, false, "up", false), "single-click spanning writing rejected");
+        check(!bcast.broadcastClick(3000, false, "down", false), "single-click down recorded");
+        check(!bcast.broadcastClick(3000 + PenState.CLICK_MS + 1, false, "up", false), "long single-click rejected");
+        check(!bcast.broadcastClick(4000, false, "down", false), "single-click down recorded");
+        check(bcast.broadcastClick(4100, false, "up", false), "quick single-click down+up accepted");
+        check(bcast.broadcastClick(5000, false, "up", false), "stateless up while idle accepted");
+        check(!bcast.broadcastClick(5000, false, "up", true), "stateless up while writing rejected");
+        check(bcast.broadcastClick(5000, false, null, false), "missing action while idle accepted");
+        check(!bcast.broadcastClick(5000, false, null, true), "missing action while writing rejected");
+
+        // KeyEvent presses stay isolated from unflagged MotionEvent hover samples.
+        PenState keys = new PenState(PenState.Target.PENCIL);
+        check(!keys.keyButton(6000, true, false), "key down recorded");
+        check(!keys.button(6020, false, false), "unflagged hover does not release key press");
+        keys.cancelKeyButton();
+        check(!keys.keyButton(6050, false, false), "canceled key up emits nothing");
+
+        check(!keys.keyButton(7000, true, false), "key down recorded");
+        check(!keys.button(7020, false, false), "unflagged hover does not release key press");
+        check(!keys.keyButton(7000 + PenState.CLICK_MS + 1, false, false), "delayed key up rejected");
+
+        check(!keys.keyButton(8000, true, false), "key down recorded");
+        check(!keys.button(8020, false, false), "unflagged hover does not release key press");
+        check(keys.keyButton(8080, false, false), "quick key up after hover accepted");
+
+        check(!keys.keyButton(9000, true, false), "key down recorded");
+        check(!keys.button(9020, false, true), "tip contact noted during key hold");
+        check(!keys.keyButton(9080, false, false), "tip contact invalidates key press");
+
+        check(!keys.keyButton(9500, true, false), "key down recorded");
+        keys.reset();
+        check(!keys.keyButton(9550, false, false), "reset clears in-progress key press");
+
         System.out.println("PenStateTest: ok");
     }
 }

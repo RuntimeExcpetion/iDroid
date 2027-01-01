@@ -25,6 +25,8 @@ void register_file(uint64_t dev, uint64_t ino, const char* guest_path);
 const char* known_path(uint64_t dev, uint64_t ino);
 
 // Return the original host path and file offset for a remapped cache VMA.
+// (dyld's text too, kept in the file kDyldTextName of path::shm_dir.)
+inline constexpr char kDyldTextName[] = "/dyld-text";
 const char* cache_region_path(const char* name, uint64_t lo, uint64_t hi, uint64_t& off);
 
 // Maps every subcache found in the guest directory with the cache (resolved under the
@@ -46,6 +48,14 @@ void patch_pacga(uint64_t site, uint32_t insn);
 // True when `insn` at `site` in the shared cache's code is a `B` into a published PACGA
 // stub (another thread rewrote the PACGA after this thread trapped on it).
 bool is_pacga_branch(uint64_t site, uint32_t insn);
+
+// A trap in corecrypto's code (a host without FEAT_PAuth), which the cache keeps with its PAuth
+// instructions because its FIPS self-test hashes it. In a program that runs that test (its
+// executable imports fipspost_post), once the trap is the return that ends the test's check of
+// the code (fipspost_post_integrity); in any other, at its first trap there: this process's
+// corecrypto code is noted for isa_compat to rewrite page by page like a program's. The
+// next exec keeps those pages, and puts the file's back for a program that runs the test.
+void corecrypto_trap(uint64_t pc);
 
 struct Image {
   uint64_t mh = 0;  // address of the image's mach_header_64

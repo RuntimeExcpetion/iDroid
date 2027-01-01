@@ -1,0 +1,353 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AS-096 <82575215+AS-096@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 18:49:46 +0800
+Subject: [PATCH] Runtime: probe linear RT plane layout and honor verified
+ two-plane spans
+
+Add Device::linear_plane_layout() to probe linear SHADER_READ | RENDER_TARGET
+images (never bound, immediately destroyed) for [alignment, size_alignment,
+rt_tile_bytes, rt_header_bytes], using (height * row_pitch).next_multiple_of(a)
+for size_alignment and verifying any per-128x64-tile metadata tail across all
+seven probe sizes (falling back to 0 on mismatch).
+
+Keep Buffer::new_ycbcr_texture() strictly capped at render_reach(rows, rest)
+and add Buffer::new_ycbcr_texture_with_spans() so callers with verified
+per-plane exclusive backing bounds (full-plane textures on an in-place surface
+buffer with no trailing sync records) can allow page-padded or tile-tail-padded
+linear render targets to bind in place. Plain Buffer::new_texture(), subregion
+textures, and copy-backed buffers remain capped at height * bytes_per_row.
+
+Add regression tests covering partial-height subregions and copy-backed
+trailing synchronization records.
+
+Upstream-Status: Pending
+Signed-off-by: AS-096 <82575215+AS-096@users.noreply.github.com>
+---
+ crates/metal2vulkan-runtime/src/texture.rs | 186 +++++++++++++++++++--
+ 1 file changed, 170 insertions(+), 16 deletions(-)
+
+diff --git a/crates/metal2vulkan-runtime/src/texture.rs b/crates/metal2vulkan-runtime/src/texture.rs
+index cf006bab884b132871fde4460dddb117428e9de9..529bd971a4fb8e41f6e7f986efe994f987f0f680 100644
+--- a/crates/metal2vulkan-runtime/src/texture.rs
++++ b/crates/metal2vulkan-runtime/src/texture.rs
+@@ -3144,6 +3144,75 @@ impl Device {
+         Ok(answer)
+     }
+ 
++    /// Probes linear `SHADER_READ | RENDER_TARGET` images (never bound, immediately destroyed)
++    /// to report `[alignment, size_alignment, rt_tile_bytes, rt_header_bytes]`:
++    /// - `alignment`: maximum `VkMemoryRequirements::alignment` across probe sizes, clamped to a
++    ///   power of two in `64..=4096`.
++    /// - `size_alignment`: smallest power of two in `64..=4096` where every `req.size` equals
++    ///   `(height * row_pitch).next_multiple_of(a)` (else `64`).
++    /// - `(rt_tile_bytes, rt_header_bytes)`: per-`128x64`-tile tail and fixed header bytes when
++    ///   every probe image matches `tile * ceil(w/128) * ceil(h/64) + header == req.size - layout.size`
++    ///   (else `(0, 0)`).
++    pub fn linear_plane_layout(&self) -> [u64; 4] {
++        let core = self.core();
++        let usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
++        let probes: &[(PixelFormat, u32, u32)] = &[
++            (PixelFormat::BGRA8Unorm, 128, 64),
++            (PixelFormat::BGRA8Unorm, 256, 64),
++            (PixelFormat::BGRA8Unorm, 128, 128),
++            (PixelFormat::BGRA8Unorm, 1170, 659),
++            (PixelFormat::BGRA8Unorm, 1488, 2266),
++            (PixelFormat::BGRA8Unorm, 390, 844),
++            (PixelFormat::R8Unorm, 1170, 659),
++        ];
++        let mut samples = Vec::with_capacity(probes.len());
++        let mut max_align = 64_u64;
++        for &(pf, w, h) in probes {
++            let mut d = TextureDescriptor::new(TextureType::Type2D, pf, w, h);
++            d.usage = usage;
++            let Ok((shape, plan, _)) = self.prepare(&d) else {
++                return [max_align, 64, 0, 0];
++            };
++            let Some((layout, req)) = linear_layout(core, &d, &shape, &plan) else {
++                return [max_align, 64, 0, 0];
++            };
++            if req.alignment.is_power_of_two() && req.alignment <= 4096 {
++                max_align = max_align.max(req.alignment);
++            }
++            samples.push((w, h, layout.row_pitch, layout.size, req.size));
++        }
++        let size_align = [64_u64, 128, 256, 512, 1024, 2048, 4096]
++            .into_iter()
++            .find(|&a| {
++                samples.iter().all(|&(_, h, pitch, _, req)| {
++                    let rows = u64::from(h).saturating_mul(pitch);
++                    req == rows.next_multiple_of(a)
++                })
++            })
++            .unwrap_or(64);
++        let extra = |i: usize| samples[i].4.saturating_sub(samples[i].3);
++        let (e0, ex, ey) = (extra(0), extra(1), extra(2));
++        let (tile_bytes, header_bytes) = if e0 > 0 && ex == ey && ex >= e0 {
++            let tile = ex - e0;
++            if tile > 0 && tile <= 4096 && e0 >= tile {
++                let header = e0 - tile;
++                let exact = header <= 4096
++                    && samples.iter().all(|&(w, h, _, lay, req)| {
++                        let tx = u64::from(w.div_ceil(128));
++                        let ty = u64::from(h.div_ceil(64));
++                        let want = tile.saturating_mul(tx).saturating_mul(ty).saturating_add(header);
++                        req >= lay && req - lay == want
++                    });
++                if exact { (tile, header) } else { (0, 0) }
++            } else {
++                (0, 0)
++            }
++        } else {
++            (0, 0)
++        };
++        [max_align, size_align, tile_bytes, header_bytes]
++    }
++
+     /// For the device tests: [`Device::minimum_linear_texture_alignment`]'s answer as it was
+     /// reached before one plan of a usage served every width, a plan of each width, with no
+     /// answer kept: the reference its answer is compared with.
+@@ -3905,7 +3974,7 @@ impl Device {
+             Ok(laid) => laid,
+             Err(cause) => return Ok(Some(cause)),
+         };
+-        let over = over_bind(d, usage, &plan, ground, rows, laid);
++        let over = over_bind(d, usage, &plan, ground, rows, laid, None);
+         let fit = fit_linear(&mut plan, over.bind, |plan, bind| {
+             // SAFETY: the device is live, and `plan` was checked against its image format query;
+             // no image is bound.
+@@ -3953,7 +4022,7 @@ impl Device {
+             _ => self.prepare(&d)?,
+         };
+         if d.pixel_format == PixelFormat::RGB9E5Float
+-            && matches!(source, Source::Fed | Source::Over(_, _, _, Unplaced::Tiled))
++            && matches!(source, Source::Fed | Source::Over(_, _, _, Unplaced::Tiled, _))
+         {
+             plan.preserve_shared_exponents(self.core(), &d, &shape);
+         }
+@@ -4021,7 +4090,7 @@ impl Device {
+         let mut found = None;
+         // Where it would not lie in place, whether it is the counted copy or refused.
+         let unplaced = match &source {
+-            Source::Over(.., unplaced) => *unplaced,
++            Source::Over(_, _, _, unplaced, _) => *unplaced,
+             _ => Unplaced::Copy,
+         };
+         let fed = matches!(source, Source::Fed).then(Arc::<Fed>::default);
+@@ -4041,7 +4110,7 @@ impl Device {
+                 }
+                 (None, vk::ImageLayout::UNDEFINED, plan.home())
+             }
+-            Source::Over(buffer, offset, bytes_per_row, _) => {
++            Source::Over(buffer, offset, bytes_per_row, _, _) => {
+                 let form = match unplaced {
+                     // A tiled texture asks nothing of the linear image: its own image holds a copy.
+                     // Its buffer's rows hold its first level, from which it makes the rest.
+@@ -4129,8 +4198,16 @@ impl Device {
+             (Source::HeapOwn(block, _), _) => (Bind::Pooled, Some(Under::Heap { block, at: None })),
+             // The counted copy, or a tiled texture.
+             (Source::Over(..), None) => (Bind::Pooled, None),
+-            (Source::Over(buffer, offset, bytes_per_row, _), Some((laid, ground))) => {
+-                let over = over_bind(&d, usage, &plan, ground, (offset, bytes_per_row), laid);
++            (Source::Over(buffer, offset, bytes_per_row, _, exclusive_span), Some((laid, ground))) => {
++                let over = over_bind(
++                    &d,
++                    usage,
++                    &plan,
++                    ground,
++                    (offset, bytes_per_row),
++                    laid,
++                    exclusive_span,
++                );
+                 texels = Some(RowBytes {
+                     bytes: u64::from(d.width) * over_texel(&d, &plan)?,
+                     pitch: bytes_per_row,
+@@ -8169,10 +8246,18 @@ fn over_bind(
+     ground: &Ground,
+     (offset, bytes_per_row): (u64, u64),
+     laid: Laid,
++    exclusive_span: Option<u64>,
+ ) -> OverBind {
+     let at = ground.at + offset;
+     let rows = u64::from(d.height) * bytes_per_row;
+-    let reach = render_reach(rows, ground.length - offset);
++    let rest = ground.length - offset;
++    // Only callers with verified per-plane backing bounds (full-plane textures on an in-place
++    // surface buffer with no trailing sync records) pass `exclusive_span = Some(span)`.
++    // Subregions, copy-backed buffers, and plain Buffer::new_texture() stay capped at rows.
++    let reach = match exclusive_span {
++        Some(span) => span.min(rest),
++        None => render_reach(rows, rest),
++    };
+     let dma_buf = (ground.dma_buf).filter(|_| matches!(laid, Laid::DmaBuf { explicit: true }));
+     let restore_limit = matches!(laid, Laid::HostMemory { .. }).then_some(ground.length - offset);
+     let explicit = match laid {
+@@ -8227,9 +8312,10 @@ enum Source<'a> {
+     /// the image cannot share it, and a `Memoryless` or `Stencil8` descriptor's in any heap
+     /// ([`Device::new_heap_texture`]).
+     HeapOwn(Arc<Block>, HeapRange),
+-    /// A buffer, the texture's offset in it, its rows' pitch, and what the making does where the
+-    /// device's linear image does not take it.
+-    Over(&'a Buffer, u64, u64, Unplaced),
++    /// A buffer, the texture's offset in it, its rows' pitch, what the making does where the
++    /// device's linear image does not take it, and an optional exclusive backing span for a plane
++    /// whose trailing padding is known not to overlap any other resource.
++    Over(&'a Buffer, u64, u64, Unplaced, Option<u64>),
+ }
+ 
+ /// What [`Device::texture`] does with a texture over a buffer that it would not make in place.
+@@ -14432,7 +14518,7 @@ impl Buffer {
+         over_format(descriptor)?;
+         let d = self.over_descriptor(descriptor);
+         self.shared_for_tiled()?;
+-        let tiled = Source::Over(self, offset, bytes_per_row, Unplaced::Tiled);
++        let tiled = Source::Over(self, offset, bytes_per_row, Unplaced::Tiled, None);
+         self.device().texture(&d, Reach::Index(index), tiled, None)
+     }
+ 
+@@ -14522,16 +14608,32 @@ impl Buffer {
+     /// [`Device::new_texture`] answers of a texture of the format ([`Gap::TwoPlaneUse`] among
+     /// them) and what [`Buffer::new_texture`] answers of either plane's texture.
+     pub fn new_ycbcr_texture(
++        &self,
++        descriptor: &TextureDescriptor,
++        index: Option<u32>,
++        planes: [(u64, u64); 2],
++        conversion: (YCbCrRange, YCbCrMatrix),
++    ) -> Result<Texture, Error> {
++        self.new_ycbcr_texture_with_spans(descriptor, index, planes, conversion, [None, None])
++    }
++
++    /// Like [`Buffer::new_ycbcr_texture`], additionally accepting verified per-plane exclusive
++    /// backing spans (distance from each plane's start to the next sibling plane or end of an
++    /// in-place surface buffer with no trailing synchronization records). Callers must pass `None`
++    /// for subregion textures, copy-backed buffers, or any unverified layout so `render_reach`
++    /// keeps guarding subsequent bytes.
++    pub fn new_ycbcr_texture_with_spans(
+         &self,
+         descriptor: &TextureDescriptor,
+         index: Option<u32>,
+         planes: [(u64, u64); 2],
+         (range, matrix): (YCbCrRange, YCbCrMatrix),
++        plane_spans: [Option<u64>; 2],
+     ) -> Result<Texture, Error> {
+         let d = self.over_descriptor(descriptor);
+         let pf = d.pixel_format;
+         if formats::second_plane(pf).is_some() {
+-            return self.over_two_planes(&d, index, planes);
++            return self.over_two_planes(&d, index, planes, plane_spans);
+         }
+         let gap = || {
+             Error::Unsupported(Gap::TextureFormat {
+@@ -14640,7 +14742,7 @@ impl Buffer {
+             }),
+         };
+         let (offset, bytes_per_row) = planes[0];
+-        let over = Source::Over(self, offset, bytes_per_row, Unplaced::Copy);
++        let over = Source::Over(self, offset, bytes_per_row, Unplaced::Copy, None);
+         let reach = Reach::Index(index);
+         let texture = device.texture_answered(&luma, reach, over, None, Some(answered))?;
+         if unstored {
+@@ -14668,6 +14770,7 @@ impl Buffer {
+         d: &TextureDescriptor,
+         index: Option<u32>,
+         planes: [(u64, u64); 2],
++        plane_spans: [Option<u64>; 2],
+     ) -> Result<Texture, Error> {
+         if d.texture_type != TextureType::Type2D
+             || d.mipmap_level_count != 1
+@@ -14705,7 +14808,14 @@ impl Buffer {
+         } else {
+             Unplaced::Copy
+         };
+-        let alpha = self.texture_over(&alpha, Reach::Views, planes[1], alpha_unplaced, None)?;
++        let alpha = self.texture_over_with_span(
++            &alpha,
++            Reach::Views,
++            planes[1],
++            alpha_unplaced,
++            None,
++            plane_spans[1],
++        )?;
+         let image = alpha.inner.imaged();
+         // Its element of set 2 where shaders are made to read the texture, or where they are not
+         // but the runtime reads it all the same, its plane at home in a layout an element names.
+@@ -14752,7 +14862,7 @@ impl Buffer {
+             }),
+         };
+         let (offset, bytes_per_row) = planes[0];
+-        let over = Source::Over(self, offset, bytes_per_row, Unplaced::Copy);
++        let over = Source::Over(self, offset, bytes_per_row, Unplaced::Copy, plane_spans[0]);
+         device.texture_answered(d, Reach::Index(index), over, None, Some(answered))
+     }
+ 
+@@ -14848,12 +14958,24 @@ impl Buffer {
+     /// lies in place over host memory's import, with `fence` around its restore. A texture buffer
+     /// restores nothing.
+     fn texture_over(
++        &self,
++        descriptor: &TextureDescriptor,
++        reach: Reach,
++        rows: (u64, u64),
++        unplaced: Unplaced,
++        fence: Option<&mut dyn RestoreFence>,
++    ) -> Result<Texture, Error> {
++        self.texture_over_with_span(descriptor, reach, rows, unplaced, fence, None)
++    }
++
++    fn texture_over_with_span(
+         &self,
+         descriptor: &TextureDescriptor,
+         reach: Reach,
+         (offset, bytes_per_row): (u64, u64),
+         unplaced: Unplaced,
+         fence: Option<&mut dyn RestoreFence>,
++        exclusive_span: Option<u64>,
+     ) -> Result<Texture, Error> {
+         over_format(descriptor)?;
+         let d = self.over_descriptor(descriptor);
+@@ -14862,7 +14984,7 @@ impl Buffer {
+             let at = (offset, bytes_per_row);
+             return (self.device()).texel_texture(&d, usage, reach, self, at, false);
+         }
+-        let over = Source::Over(self, offset, bytes_per_row, unplaced);
++        let over = Source::Over(self, offset, bytes_per_row, unplaced, exclusive_span);
+         self.device().texture(&d, reach, over, fence)
+     }
+ 
+@@ -15977,4 +16099,36 @@ mod explicit_in_block_tests {
+             vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::STORAGE
+         ));
+     }
++
++    #[test]
++    fn render_reach_protects_subregion_rows_and_copy_sync_records_without_verified_span() {
++        // 1170x659 @ 4736 B pitch with Mali-G715's 28,224 B metadata tail.
++        let rows = 659_u64 * 4736;
++        let tail = 28_224_u64;
++        let layout = vk::SubresourceLayout {
++            offset: 0,
++            size: rows,
++            row_pitch: 4736,
++            array_pitch: 0,
++            depth_pitch: 0,
++        };
++        let required = rows + tail;
++
++        // Partial-height texture over a taller surface: caller passes exclusive_span = None.
++        let taller_rest = rows * 2;
++        let subregion_reach = render_reach(rows, taller_rest);
++        assert_eq!(subregion_reach, rows);
++        assert!(!in_reach(&layout, required, Some(subregion_reach)));
++
++        // Last plane of a copy-backed buffer followed by header/writers sync records:
++        // caller passes exclusive_span = None so trailing sync bytes stay outside reach.
++        let copy_rest = rows + 64;
++        let copy_reach = render_reach(rows, copy_rest);
++        assert_eq!(copy_reach, rows);
++        assert!(!in_reach(&layout, required, Some(copy_reach)));
++
++        // Full-plane in-place surface with verified reserved padding fits in reach.
++        let verified_span = rows + tail;
++        assert!(in_reach(&layout, required, Some(verified_span.min(taller_rest))));
++    }
+ }

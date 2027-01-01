@@ -5,8 +5,6 @@ import android.app.Activity;
 import android.content.SharedPreferences;
 import android.view.Window;
 import android.view.WindowManager;
-import android.widget.SeekBar;
-import android.widget.Switch;
 
 /** Overrides only the panel's own window. No WRITE_SETTINGS or global changes. */
 final class WindowBrightness {
@@ -44,6 +42,27 @@ final class WindowBrightness {
         set(a.getWindow(), followsSystem(p) ? -1 : p.getInt(KEY, 50));
     }
 
+    // The same choice for a page that draws its own switch and slider (DisplayPage).
+
+    static boolean follows(Activity a) {
+        return followsSystem(prefs(a));
+    }
+
+    static void follow(Activity a, boolean system) {
+        prefs(a).edit().putBoolean(FOLLOW, system).apply();
+        apply(a);
+    }
+
+    /** The user's own brightness, 0 to 100; it stays known while the system's is followed. */
+    static int level(Activity a) {
+        return prefs(a).getInt(KEY, 50);
+    }
+
+    static void level(Activity a, int value) {
+        prefs(a).edit().putInt(KEY, value).apply();
+        apply(a);
+    }
+
     /** Dims only the phone window to minimum during external-display OLED blackout, or restores it. */
     static void setBlackout(Activity a, boolean blackout) {
         if (!blackout) {
@@ -55,47 +74,5 @@ final class WindowBrightness {
         if (p.screenBrightness == 0.01f) return;
         p.screenBrightness = 0.01f;
         w.setAttributes(p);
-    }
-
-    static Switch controls(Activity a, Window overlay, SeekBar bar) {
-        SharedPreferences p = prefs(a);
-        bar.setContentDescription(a.getString(R.string.panel_brightness));
-        bar.setMax(100);
-        Switch follow = new Switch(bar.getContext()) {
-            @Override
-            public void onWindowFocusChanged(boolean focused) {
-                super.onWindowFocusChanged(focused);
-                if (focused) refresh(a, overlay, this, bar);
-            }
-        };
-        follow.setText(R.string.panel_brightness_follow);
-        follow.setOnCheckedChangeListener((button, checked) -> {
-            if (checked == followsSystem(p)) return; // refresh() restores the saved state
-            p.edit().putBoolean(FOLLOW, checked).apply();
-            refresh(a, overlay, follow, bar);
-        });
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar view, int value, boolean user) {
-                if (!user || followsSystem(p)) return;
-                p.edit().putInt(KEY, value).apply();
-                set(a.getWindow(), value);
-                if (overlay != null) set(overlay, value);
-            }
-            public void onStartTrackingTouch(SeekBar view) {}
-            public void onStopTrackingTouch(SeekBar view) {}
-        });
-        refresh(a, overlay, follow, bar);
-        return follow;
-    }
-
-    private static void refresh(Activity a, Window overlay, Switch follow, SeekBar bar) {
-        SharedPreferences p = prefs(a);
-        boolean system = followsSystem(p);
-        int custom = p.getInt(KEY, 50);
-        follow.setChecked(system);
-        bar.setEnabled(!system);
-        bar.setProgress(custom);
-        set(a.getWindow(), system ? -1 : custom);
-        if (overlay != null) set(overlay, system ? -1 : custom);
     }
 }

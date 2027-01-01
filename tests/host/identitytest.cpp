@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include "../../kernel/identity.h"
+#include "../../kernel/launch_services.h"
 #include "../../kernel/path.h"
 
 namespace idroid {
@@ -272,6 +273,44 @@ int main() {
   if (!identity::configure_device_model("iPad17,3") || !identity::phone() || !identity::ios()) {
     fprintf(stderr, "FAIL root classification after iPad override\n");
     ++failures;
+  }
+
+  // The mark an lsd that was ended while it loaded its database leaves: gone as the next boot
+  // begins, but not at two boots in a row, and nothing else is.
+  {
+    const std::filesystem::path base = std::filesystem::path(dir) / "ls";
+    const std::filesystem::path daemons = base / "private/var/mobile/Containers/Data/InternalDaemon";
+    const auto check = [&](const char* what, bool ok) {
+      if (!ok) ++failures;
+      (ok ? printf("ok %s\n", what) : fprintf(stderr, "FAIL %s\n", what));
+    };
+    const auto touch = [](const std::filesystem::path& p) {
+      if (FILE* f = fopen(p.c_str(), "w")) fclose(f);
+      return std::filesystem::exists(p);
+    };
+    check("no daemons' containers", launch_services::forget_interrupted_load(base.c_str()) == 0);
+    const auto lsd = daemons / "3D32" / "Library/Caches", other = daemons / "77AA" / "Library";
+    std::filesystem::create_directories(lsd);
+    std::filesystem::create_directories(other);
+    check("no mark", launch_services::forget_interrupted_load(base.c_str()) == 0);
+    const auto mark = lsd / "com.apple.LaunchServices.error";
+    const auto store = lsd / "com.apple.LaunchServices-1-v2.csstore";
+    const auto away = base / "away";
+    std::filesystem::create_directories(away);
+    std::filesystem::create_directory_symlink(away, other / "Caches");
+    check("mark made", touch(mark) && touch(store) && touch(away / "com.apple.LaunchServices.error"));
+    check("mark removed", launch_services::forget_interrupted_load(base.c_str()) == 1 &&
+                              !std::filesystem::exists(mark));
+    check("mark of the next boot kept",
+          touch(mark) && launch_services::forget_interrupted_load(base.c_str()) == 0 &&
+              std::filesystem::exists(mark));
+    check("mark after that removed", launch_services::forget_interrupted_load(base.c_str()) == 1 &&
+                                         !std::filesystem::exists(mark));
+    check("a boot without one", launch_services::forget_interrupted_load(base.c_str()) == 0);
+    check("mark after it removed",
+          touch(mark) && launch_services::forget_interrupted_load(base.c_str()) == 1);
+    check("database kept", std::filesystem::exists(store));
+    check("link not followed", std::filesystem::exists(away / "com.apple.LaunchServices.error"));
   }
 
   std::error_code error;

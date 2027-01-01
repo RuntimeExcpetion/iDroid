@@ -2,9 +2,8 @@
 <resources>
     <string name="settings_advanced_graphics">Graphismes avancés</string>
     <string name="settings_developer_diagnostics">Diagnostics de développeur</string>
-    <string name="settings_help_button">Aide pour %1$s</string>
-    <string name="settings_mac_resolution_help">Plafonne la résolution de rendu de macOS sur l’écran intégré de cet appareil tout en conservant ses proportions. Les moniteurs externes et Desktop sur un ordinateur ne sont pas concernés. La réduire diminue la charge GPU et mémoire sur les tablettes haute résolution et les GPU milieu de gamme. Les changements prennent effet au prochain démarrage de macOS.</string>
-    <string name="settings_refresh_help">Auto suit la fréquence de rafraîchissement autorisée par Android. Une limite de 60 Hz ou 30 Hz peut économiser la batterie mais rendre les mouvements moins fluides. Les changements prennent effet au prochain démarrage de l’invité.</string>
+    <string name="settings_mac_resolution_help">Plafonne la résolution de rendu de macOS sur l’écran intégré de cet appareil tout en conservant ses proportions. La réduire diminue la charge GPU et mémoire sur les tablettes haute résolution et les GPU milieu de gamme.</string>
     <string name="settings_turnip_help">Ce réglage s’applique uniquement quand iDroid utilise le pilote graphique Turnip. Si tu vois des points noirs ou des graphismes déformés, choisis Sûr (sans UBWC) et redémarre l’invité.</string>
-    <string name="settings_logs_help">Appuie sur Partager les journaux pour créer un fichier ZIP sur cet appareil et choisir où le partager. Le fichier peut contenir des détails de l’appareil, des noms de fichiers et des rapports de plantage. Vérifie s’il contient des informations personnelles avant de le publier. Le ZIP peut inclure les 64 derniers Kio du journal de démarrage précédent.</string>
+    <string name="rebuild_icons">Reconstruire les icônes des apps</string>
+    <string name="rebuild_icons_detail">Pour les icônes vides ou fausses. Le prochain démarrage prend quelques minutes de plus. Les apps et leurs données sont conservées.</string>
 </resources>

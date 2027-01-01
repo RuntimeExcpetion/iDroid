@@ -1,0 +1,6 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="cellular_status">モバイル電波</string>
+    <string name="cellular_status_detail">この端末の電波強度、キャリア名、通信種別をiOSのステータスバーに表示します（表示のみ）。</string>
+    <string name="cellular_status_denied">Androidの設定でiDroidの「電話」権限を許可してから、ここに戻って「モバイル電波」をオンにしてください。</string>
+</resources>

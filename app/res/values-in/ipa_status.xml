@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="ipa_history">Riwayat instalasi IPA</string>
-    <string name="ipa_history_detail">Progres, pendaftaran, dan hasil pemulihan</string>
     <string name="ipa_status_error">Tidak dapat menyimpan status instalasi.</string>
     <string name="ipa_none">Belum ada instalasi di lingkungan ini.</string>
     <string name="ipa_note">Terdaftar belum tentu berarti aplikasi dapat dibuka. Anda dapat menutup panel ini selagi instalasi berlangsung.</string>

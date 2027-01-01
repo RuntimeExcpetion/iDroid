@@ -70,6 +70,10 @@ GPU="--gpu $SOCKET --gpu-not cameracaptured --system-env CA_DISABLE_PRECOMPILED_
 # Clamp vibrancy before blending. In the 8-bit framebuffer a light button's
 # press highlight can otherwise saturate both the glyph and its background.
 GPU="$GPU --system-env CA_VIBRANT_CLAMP_LIMIT=1"
+# Keep SDR EDR headroom at 1.0 (prevents LCD panels without DeviceTree EDR keys from dimming
+# SDR UI during HDR media) and disable Apple DCP display-pipeline pre-compensation (absent in
+# iDroid's linear scanout, otherwise lifting HDR-to-SDR shadows).
+GPU="$GPU --system-env CA_DISPLAY_EDR_HEADROOM=1.0 --system-env CA_DISABLE_HDR_DISPLAY_COMPENSATION=1"
 if [ "${1:-}" = --sw ]; then GPU=; shift; fi
 # iOS draws as often as this device's screen refreshes at its fastest (REFRESH=60 for the
 # rate a phone of this model has): with the GPU, where a frame is cheap enough for it.

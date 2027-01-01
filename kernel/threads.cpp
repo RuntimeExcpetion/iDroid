@@ -28,6 +28,7 @@
 #include "lock.h"
 #include "kevent.h"
 #include "shm.h"
+#include "start_order.h"
 
 
 namespace idroid::threads {
@@ -62,6 +63,14 @@ void apply_nice_tid(int32_t tid, int32_t* cached, int delta) {
   errno = saved;
 }
 
+// Of a thread that runs the program's code. The kernel's own helpers keep theirs: nothing
+// would find them again at the end of the start.
+int nice_delta(uint32_t state) {
+  const int delta = qos_nice::effective_nice_delta(state);
+  if (start_order::goes_last() && delta < qos_nice::kNiceLast) return qos_nice::kNiceLast;
+  return start_order::goes_first() && delta > qos_nice::kNiceUserInteractive ? qos_nice::kNiceUserInteractive : delta;
+}
+
 template <typename Fn>
 void update_thread_nice(ThreadHost* th, int32_t tid, Fn&& mutate) {
   if (!th) {
@@ -71,7 +80,7 @@ void update_thread_nice(ThreadHost* th, int32_t tid, Fn&& mutate) {
   }
   while (__atomic_exchange_n(&th->nice_lock, 1, __ATOMIC_ACQUIRE) != 0) sched_yield();
   th->qos_policy_state = mutate(th->qos_policy_state);
-  apply_nice_tid(tid, &th->nice_delta, qos_nice::effective_nice_delta(th->qos_policy_state));
+  apply_nice_tid(tid, &th->nice_delta, nice_delta(th->qos_policy_state));
   __atomic_store_n(&th->nice_lock, 0, __ATOMIC_RELEASE);
 }
 
@@ -107,7 +116,12 @@ void qos_nice_reset_self(uint32_t initial_qos) {
   t_qos_state = qos_nice::pack_state(initial_qos, false, false);
   ThreadHost* th = self_thread();
   if (th) { th->qos_policy_state = t_qos_state; th->nice_delta = INT32_MIN; th->nice_lock = 0; }
-  apply_nice_tid(self_tid(), th ? &th->nice_delta : &t_nice, qos_nice::effective_nice_delta(t_qos_state));
+  apply_nice_tid(self_tid(), th ? &th->nice_delta : &t_nice,
+                 th ? nice_delta(t_qos_state) : qos_nice::effective_nice_delta(t_qos_state));
+}
+
+void qos_nice_apply_again() {
+  each_live_thread([](ThreadHost* th) { update_thread_nice(th, th->host_tid, [](uint32_t st) { return st; }); });
 }
 
 void qos_nice_set_self(qos_nice::SetSelfAction act) {
@@ -322,6 +336,7 @@ struct WakeBatch {
 Lock g_wq_lock;
 bool g_exec_draining = false;  // under g_wq_lock, through the new image's bsdthread_register
 Worker* g_idle = nullptr;
+std::atomic<uint32_t> g_parks{0};  // counts them as they park, under g_wq_lock
 constexpr int kMaxWorkers = 4096;
 int g_nworkers = 0;
 
@@ -590,6 +605,7 @@ void sync_worker_port(ThreadHost* th, Worker* w) {
 // Blocks until start_worker hands this worker a request (w->req).
 void park_until_request(Worker* w) {
   t_constrained_worker = false;
+  uint32_t park;
   {
     Hold h(g_wq_lock);
     if (w->constrained) {
@@ -613,12 +629,15 @@ void park_until_request(Worker* w) {
     w->wake.store(0, std::memory_order_release);
     w->next_idle = g_idle;
     g_idle = w;
+    park = g_parks.load(std::memory_order_relaxed) + 1;
+    g_parks.store(park, std::memory_order_relaxed);
   }
   // A request often follows soon after the last (a workloop's next message): watched for, it
-  // costs start_worker no wake of this thread on another CPU.
+  // costs start_worker no wake of this thread on another CPU. It goes to the last worker to
+  // park, so the ones before it sleep: their watches would find nothing.
   while (!w->wake.load(std::memory_order_acquire)) {
     end_if_terminating();
-    if (!shm::spin_for_change(shm::SpinSite::kWorker, 0, &w->wake, 0, nullptr))
+    if (!shm::spin_for_change(shm::SpinSite::kWorker, 0, &w->wake, 0, nullptr, &g_parks, park))
       futex(&w->wake, FUTEX_WAIT_PRIVATE, 0);
   }
   t_constrained_worker = w->constrained;

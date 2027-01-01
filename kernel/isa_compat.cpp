@@ -30,7 +30,7 @@
 namespace idroid::isa_compat {
 namespace {
 
-bool g_jscvt, g_address_pac, g_generic_pac, g_rcpc, g_rcpc2, g_sha3, g_sha512, g_dit, g_sb, g_frintts;
+bool g_lse, g_jscvt, g_address_pac, g_generic_pac, g_rcpc, g_rcpc2, g_sha3, g_sha512, g_dit, g_sb, g_frintts;
 std::atomic<bool> g_cntpct{false};
 bool g_pacga_stubs = true;
 bool g_soft_pacga = false;
@@ -177,7 +177,8 @@ bool rewrite_page(uint64_t pc) {
     for (size_t k = 0; k < count; ++k)
       if (const uint32_t p = plain_forms::plain_form(words[k], l)) words[k] = p, changed = true;
     if (!changed) continue;
-    if (!vm::write_code(lo, words, count * 4)) continue;
+    // A plain form does for the next program too: the cache is kept across its exec.
+    if (!vm::write_code(lo, words, count * 4, /*cache_kept=*/true)) continue;
     if (pc >= lo && pc < hi) done = true;
   }
   return done;
@@ -325,6 +326,74 @@ bool rcpc2(mcontext_t& m, uint32_t insn) {
   return true;
 }
 
+bool is_lse(uint32_t insn) {
+  return ((insn & 0x3f200c00u) == 0x38200000u && ((insn >> 12) & 15) <= 8) ||  // LD<op>, SWP
+         (insn & 0x3fa07c00u) == 0x08a07c00u ||                                // CAS
+         (insn & 0xbfa17c01u) == 0x08207c00u;                                  // CASP
+}
+
+// What LD<op> or SWP leaves in memory. The bits above the size do not count.
+uint64_t lse_result(unsigned op, uint64_t old, uint64_t v, unsigned size) {
+  const unsigned up = 64 - 8 * size;
+  const auto a = static_cast<int64_t>(old << up), b = static_cast<int64_t>(v << up);
+  switch (op) {
+    case 0: return old + v;
+    case 1: return old & ~v;
+    case 2: return old ^ v;
+    case 3: return old | v;
+    case 4: return a > b ? old : v;  // SMAX
+    case 5: return a < b ? old : v;
+    case 6: return old > v ? old : v;  // UMAX
+    case 7: return old < v ? old : v;
+    default: return v;  // SWP
+  }
+}
+
+// LSE (Armv8.1), which the Cortex-A53, A57, A72 and A73 lack. The shared cache's are branches to
+// LL/SC loops where fwprep ran on such a host (tools/fwprep/lse.go); this is for the rest
+// (corecrypto, dyld, the programs). All are done with the strongest order there is.
+bool lse(mcontext_t& m, uint32_t insn, siginfo_t* fault) {
+  const bool pair = (insn & 0x3f000000u) == 0x08000000u && !(insn & (1u << 23));
+  const bool cas = (insn & 0x3f000000u) == 0x08000000u;
+  const unsigned size = pair ? 4u << ((insn >> 30) & 1) : 1u << (insn >> 30);
+  const unsigned rs = (insn >> 16) & 31, rn = (insn >> 5) & 31, rt = insn & 31;
+  const uint64_t mask = ~0ull >> (64 - 8 * size);
+  const auto reg = [&](unsigned r) { return r == 31 ? 0 : m.regs[r] & mask; };
+  const auto set = [&](unsigned r, uint64_t v) { if (r != 31) m.regs[r] = v; };
+  // The processor leaves an address's top byte out of account.
+  const uint64_t addr = (rn == 31 ? m.sp : m.regs[rn]) & ~(0xffull << 56);
+  const unsigned bytes = pair ? 2 * size : size;
+  const auto fails = [&](int sig, int code) {
+    fault->si_signo = sig;
+    fault->si_code = code;
+    fault->si_addr = reinterpret_cast<void*>(addr);
+    return false;
+  };
+  if ((addr & (bytes - 1)) || (rn == 31 && (addr & 15))) return fails(SIGBUS, BUS_ADRALN);
+  if (!vm::range_in_guest(addr, bytes)) return fails(SIGSEGV, SEGV_MAPERR);
+  auto* p = reinterpret_cast<void*>(addr);
+  int r;
+  uint64_t old[2] = {};
+  if (pair) {
+    old[0] = reg(rs), old[1] = reg(rs + 1);
+    const uint64_t desired[2] = {reg(rt), reg(rt + 1)};
+    r = idroid_guest_cas_pair(p, old, desired, size);
+  } else if (cas) {
+    old[0] = reg(rs);
+    r = idroid_guest_cas(p, old, reg(rt), size);
+  } else {
+    const uint64_t v = reg(rs);
+    do r = idroid_guest_cas(p, old, lse_result((insn >> 12) & 15, old[0], v, size), size);
+    while (r == 0);
+  }
+  // (deliver_guest_fault tells an unmapped address from one whose protection refuses)
+  if (r < 0) return fails(SIGSEGV, SEGV_MAPERR);
+  set(cas ? rs : rt, old[0]);
+  if (pair) set(rs + 1, old[1]);
+  m.pc += 4;
+  return true;
+}
+
 // FEAT_SHA3 (EOR3, BCAX, RAX1, XAR): Apple Silicon arm64e binaries (such as macOS
 // Installer Progress and SecurityAgent) emit these without a runtime capability check,
 // trapping with SIGILL on ARMv8.2-A CPUs like Cortex-A76/A55.
@@ -397,6 +466,7 @@ bool pacga_stubs() { return (g_generic_pac || g_soft_pacga) && g_pacga_stubs; }
 
 void init() {
   const unsigned long hwcap = getauxval(AT_HWCAP);
+  g_lse = !(hwcap & HWCAP_ATOMICS);
   g_jscvt = !(hwcap & HWCAP_JSCVT);
   g_address_pac = !(hwcap & HWCAP_PACA);
   g_generic_pac = !(hwcap & HWCAP_PACG);
@@ -410,8 +480,8 @@ void init() {
   // (also where the processor has PACGA: the shared cache may ask for it all the same, see emulate())
   if (getrandom(g_generic_key.data(), sizeof g_generic_key, 0) != sizeof g_generic_key)
     fatal("cannot initialize software PACGA key");
-  if (g_jscvt || g_address_pac || g_generic_pac || g_rcpc || g_rcpc2 || g_sha3 || g_sha512 || g_dit || g_sb || g_frintts)
-    ILOG(kLoad, "software ARM64 instructions:%s%s%s%s%s%s%s%s%s%s", g_jscvt ? " JSCVT" : "",
+  if (g_lse || g_jscvt || g_address_pac || g_generic_pac || g_rcpc || g_rcpc2 || g_sha3 || g_sha512 || g_dit || g_sb || g_frintts)
+    ILOG(kLoad, "software ARM64 instructions:%s%s%s%s%s%s%s%s%s%s%s", g_lse ? " LSE" : "", g_jscvt ? " JSCVT" : "",
          g_address_pac ? " address PAuth" : "", g_generic_pac ? " PACGA" : "",
          g_rcpc ? " RCpc" : "", g_rcpc2 ? " RCpc2" : "", g_sha3 ? " SHA3" : "", g_sha512 ? " SHA512" : "", g_dit ? " DIT" : "", g_sb ? " SB" : "",
          g_frintts ? " FRINTTS" : "");
@@ -439,6 +509,21 @@ void note_image(uint64_t header, uint64_t len) {
   plain_forms::each_code_section(header, len, [](uint64_t lo, uint64_t hi) { g_ranges.add(lo, hi); });
 }
 
+void rewrite_image(uint64_t header, uint64_t len) {
+  const auto l = lacks();
+  if (!l.address_pac && !l.rcpc && !l.cntpct) return;
+  plain_forms::each_code_section(header, len, [&](uint64_t lo, uint64_t hi) {
+    auto* w = reinterpret_cast<uint32_t*>((lo + 3) & ~3ull);
+    for (const auto* end = reinterpret_cast<uint32_t*>(hi & ~3ull); w < end; ++w)
+      if (const uint32_t p = plain_forms::plain_form(*w, l)) *w = p;
+  });
+}
+
+void note_code(uint64_t lo, uint64_t hi) {
+  Hold hold(g_ranges_lock);
+  g_ranges.add(lo, hi);
+}
+
 void note_copy(uint64_t src, uint64_t dst, uint64_t len) {
   Hold hold(g_ranges_lock);
   g_ranges.copy(src, dst, len);
@@ -456,7 +541,7 @@ void forget_all() {
   g_ranges.count = 0;
 }
 
-bool emulate(ucontext_t* uc) {
+bool emulate(ucontext_t* uc, siginfo_t* fault) {
   auto& m = uc->uc_mcontext;
   uint32_t insn;
   if (!trap::copy_in(&insn, m.pc, sizeof insn)) return false;
@@ -502,7 +587,9 @@ bool emulate(ucontext_t* uc) {
   }
   if (g_frintts && (insn & 0xffbe7c00u) == 0x1e284000u)  // FRINT{32,64}{Z,X} Sd/Dd
     return frintts(m, insn);
+  if (g_lse && is_lse(insn)) return lse(m, insn, fault);
   if (!g_jscvt && !g_address_pac && !g_generic_pac && !g_rcpc && !g_rcpc2 && !g_sha3 && !g_sha512) return false;
+  if (g_address_pac) loader::corecrypto_trap(m.pc);
   if (plain_forms::plain_form(insn, lacks()) && rewrite_page(m.pc)) return true;
   if (g_jscvt && (insn & 0xfffffc00u) == 0x1e7e0000u)
     return jscvt(m, insn);

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <plurals name="settings_waiting">
+        <item quantity="other">%1$d thay đổi đang chờ</item>
+    </plurals>
+    <string name="settings_waiting_detail">Có hiệu lực sau khi iOS khởi động lại</string>
+    <string name="settings_waiting_restart">Khởi động lại</string>
+    <string name="settings_waiting_restart_detail">Các ứng dụng đang chạy trong %1$s sẽ đóng, và nội dung chưa lưu trong đó sẽ mất.</string>
+    <string name="phone_points_short">%1$d pt</string>
+</resources>

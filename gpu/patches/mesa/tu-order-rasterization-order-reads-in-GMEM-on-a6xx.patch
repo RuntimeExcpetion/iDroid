@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ethrvander131 <ethrvander@gmail.com>
+Date: Thu, 31 Dec 2026 14:51:07 -0500
+Subject: [PATCH] tu: order rasterization-order reads in GMEM on a6xx
+
+Extend the GMEM render-mode flush in tu_emit_rast_order_flush() from
+CHIP >= A7XX to all chips (including A6xx / Adreno 650), keeping
+FD_CCU_CLEAN_BLIT_CACHE gated to CHIP >= A7XX. On A6xx, where
+has_subpass_fence is false, emit FD_CACHE_INVALIDATE + WFI inside
+CP_COND_EXEC_0_RENDER_MODE_GMEM so ordered reads do not race with or
+hit stale UCHE data from preceding unordered draws in GMEM mode.
+
+Verified on Xiaomi POCO F4 (SM8250 / Adreno 650, Android 14):
+staircase/blocky black tile corruption on Home Screen icons is
+completely eliminated in default GMEM mode (TU_DEBUG=noubwc).
+
+Upstream-Status: Pending
+Signed-off-by: ethrvander131 <ethrvander@gmail.com>
+---
+ src/freedreno/vulkan/tu_cmd_buffer.cc | 38 +++++++++++++--------------
+ 1 file changed, 18 insertions(+), 20 deletions(-)
+
+diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
+index 1aea333d9e5546ca3864439150db9881cd9fae6b..632b3b9ea6b723cb89a3e091ff750058b403f7b3 100644
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -6433,31 +6433,29 @@ tu_emit_rast_order_flush(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
+    tu_cond_exec_end(cs);
+ 
+    /* In GMEM mode the CCU writes back to GMEM on its own, but the ordered draw
+-    * still reads the attachment through UCHE. On a7xx and a8xx it can start
+-    * before the unordered draw's writes have landed, or hit stale GMEM data in
+-    * UCHE, so emit what a by-region barrier for an input attachment read would
+-    * (matching tu_emit_cache_flush).
++    * still reads the attachment through UCHE. On a6xx, a7xx and a8xx it can
++    * start before the unordered draw's writes have landed, or hit stale GMEM
++    * data in UCHE, so emit what a by-region barrier for an input attachment
++    * read would (matching tu_emit_cache_flush).
+     */
+-   if (CHIP >= A7XX) {
+-      const struct fd_dev_info *info = cmd->device->physical_device->info;
++   const struct fd_dev_info *info = cmd->device->physical_device->info;
+ 
+-      tu_cond_exec_start(cs, CP_COND_EXEC_0_RENDER_MODE_GMEM);
+-      if (!info->props.subpass_fence_cleans_resolve)
+-         tu_emit_event_write<CHIP>(cmd, cs, FD_CCU_CLEAN_BLIT_CACHE);
+-      if (info->props.has_subpass_fence) {
+-         if (CHIP >= A8XX) {
+-            tu_emit_event_write<CHIP>(cmd, cs, FD_LABEL);
+-            tu_emit_event_write<CHIP>(cmd, cs, FD_SUBPASS_SLICE_FENCE);
+-            tu_emit_event_write<CHIP>(cmd, cs, FD_LABEL);
+-         } else {
+-            tu_emit_event_write<CHIP>(cmd, cs, FD_SUBPASS_FENCE);
+-         }
++   tu_cond_exec_start(cs, CP_COND_EXEC_0_RENDER_MODE_GMEM);
++   if (CHIP >= A7XX && !info->props.subpass_fence_cleans_resolve)
++      tu_emit_event_write<CHIP>(cmd, cs, FD_CCU_CLEAN_BLIT_CACHE);
++   if (info->props.has_subpass_fence) {
++      if (CHIP >= A8XX) {
++         tu_emit_event_write<CHIP>(cmd, cs, FD_LABEL);
++         tu_emit_event_write<CHIP>(cmd, cs, FD_SUBPASS_SLICE_FENCE);
++         tu_emit_event_write<CHIP>(cmd, cs, FD_LABEL);
+       } else {
+-         tu_emit_event_write<CHIP>(cmd, cs, FD_CACHE_INVALIDATE);
+-         tu_cs_emit_wfi(cs);
++         tu_emit_event_write<CHIP>(cmd, cs, FD_SUBPASS_FENCE);
+       }
+-      tu_cond_exec_end(cs);
++   } else {
++      tu_emit_event_write<CHIP>(cmd, cs, FD_CACHE_INVALIDATE);
++      tu_cs_emit_wfi(cs);
+    }
++   tu_cond_exec_end(cs);
+ }
+ TU_GENX(tu_emit_rast_order_flush);
+ 

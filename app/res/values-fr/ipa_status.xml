@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="ipa_history">Historique des installations d’IPA</string>
-    <string name="ipa_history_detail">Progression, enregistrement et résultats des retours arrière</string>
     <string name="ipa_status_error">Impossible d’enregistrer l’état de l’installation.</string>
     <string name="ipa_none">Aucune installation dans cet environnement pour l’instant.</string>
     <string name="ipa_note">L’enregistrement ne vérifie pas le premier lancement. Tu peux fermer ce panneau pendant que l’installation continue.</string>

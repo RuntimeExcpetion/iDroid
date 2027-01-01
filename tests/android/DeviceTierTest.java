@@ -102,5 +102,28 @@ public final class DeviceTierTest {
             throw new AssertionError("8 GB 1080p flagship keeps 3x + Auto Hz");
         if (DeviceTier.preferLightDisplay(0, 0, false, false))
             throw new AssertionError("unknown RAM/screen with flagship CPU keeps 3x");
+
+        // Minimum supported memory (6 GB required; 4 GB and below unsupported).
+        if (DeviceTier.soldMemoryGb(0) != 0 || !DeviceTier.memorySupported(0))
+            throw new AssertionError("unknown memory stays conservatively allowed");
+        if (DeviceTier.soldMemoryGb(-1) != 0 || !DeviceTier.memorySupported(-1))
+            throw new AssertionError("negative memory stays conservatively allowed");
+        if (DeviceTier.soldMemoryGb(1_900_000_000L) != 2 || DeviceTier.memorySupported(1_900_000_000L))
+            throw new AssertionError("2 GB device must be unsupported");
+        if (DeviceTier.soldMemoryGb(2_900_000_000L) != 3 || DeviceTier.memorySupported(2_900_000_000L))
+            throw new AssertionError("3 GB device must be unsupported");
+        long ram4g = 3_777_085_440L;  // Galaxy A14 5G (3.52 GiB usable)
+        if (DeviceTier.soldMemoryGb(ram4g) != 4 || DeviceTier.memorySupported(ram4g))
+            throw new AssertionError("4 GB device must be unsupported");
+        if (DeviceTier.soldMemoryGb(4L << 30) != 4 || DeviceTier.memorySupported(4L << 30))
+            throw new AssertionError("exact 4 GiB boundary must be unsupported");
+        if (DeviceTier.soldMemoryGb((4L << 30) + 1) != 6 || !DeviceTier.memorySupported((4L << 30) + 1))
+            throw new AssertionError("above 4 GiB rounds to 6 GB and is supported");
+        if (DeviceTier.soldMemoryGb(ram6g) != 6 || !DeviceTier.memorySupported(ram6g))
+            throw new AssertionError("6 GB device must be supported");
+        if (DeviceTier.soldMemoryGb(ram8g) != 8 || !DeviceTier.memorySupported(ram8g))
+            throw new AssertionError("8 GB device must be supported");
+        if (DeviceTier.soldMemoryGb(30L << 30) != 32 || !DeviceTier.memorySupported(30L << 30))
+            throw new AssertionError("32 GB device must be supported");
     }
 }

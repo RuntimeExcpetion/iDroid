@@ -2,7 +2,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="cellular_status">মোবাইল সিগন্যাল</string>
-    <string name="cellular_status_detail">iOS-এর স্ট্যাটাস বারে এই ফোনের সিগন্যাল, ক্যারিয়ার ও নেটওয়ার্কের ধরন দেখায়। কেবল প্রদর্শনের জন্য। চালু করলে পরবর্তী iOS স্টার্টে কার্যকর হবে।</string>
+    <string name="cellular_status_detail">iOS-এর স্ট্যাটাস বারে এই ফোনের সিগন্যাল, ক্যারিয়ার ও নেটওয়ার্কের ধরন দেখায়। কেবল প্রদর্শনের জন্য।</string>
     <string name="cellular_status_denied">Android সেটিংসে iDroid-এর জন্য ফোন অনুমতি দিন, তারপর এখানে ফিরে এসে মোবাইল সিগন্যাল চালু করুন।</string>
-    <string name="cellular_status_revoked">চালু আছে, কিন্তু অনুমতি নেই। বন্ধ করতে ট্যাপ করুন।</string>
 </resources>

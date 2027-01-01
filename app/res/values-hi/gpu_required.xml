@@ -2,7 +2,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="gpu_required">iOS को ऐसे GPU की ज़रूरत है जो इसके लिए रेंडर कर सके, और इस डिवाइस का GPU ऐसा नहीं कर सकता। जो कुछ इंस्टॉल है वह सुरक्षित है।</string>
-    <string name="gpu_unsupported">GPU iOS के लिए ड्रॉ नहीं कर सकता: यह डिवाइस समर्थित नहीं है।</string>
+    <string name="gpu_unsupported">GPU iOS के लिए ड्रॉ नहीं कर सकता।</string>
+    <string name="device_unsupported_title">यह डिवाइस समर्थित नहीं है</string>
     <string name="gpu_start_failed">iOS के लिए GPU रेंडरिंग शुरू करने में विफल रही। आपके इंस्टॉल किए गए ऐप्स और डेटा सुरक्षित हैं।</string>
     <string name="gpu_check_failed">GPU जांच पूरी नहीं हो सकी। फिर से जांच करने का प्रयास करें।</string>
     <string name="gpu_required_before">पिछले संस्करण यहाँ बिना पूछे प्रोसेसर पर iOS रेंडर करते थे। अब यह विकल्प इस पेज के नीचे आपकी पसंद के लिए है। जो इंस्टॉल है वह सुरक्षित है।</string>
@@ -16,5 +17,5 @@
     <string name="gpu_cpu_wait">फिर भी उपयोग करें (%1$d)</string>
     <string name="settings_cpu_rendering">CPU फ़ॉलबैक की अनुमति दें (असमर्थित)</string>
     <string name="settings_cpu_rendering_detail">यदि GPU रेंडरिंग उपलब्ध नहीं है, तो iOS CPU का उपयोग करके शुरू हो सकता है। CPU रेंडरिंग धीमी होती है और इससे डिस्प्ले संबंधी समस्याएं आ सकती हैं।</string>
-    <string name="settings_cpu_rendering_lighter">जब CPU iPhone स्क्रीन रेंडर करता है, तो iOS 2× रेज़ोल्यूशन का उपयोग करता है और पारदर्शिता कम करें (Reduce Transparency) चालू कर देता है। बदलाव अगले iPhone बूट पर लागू होते हैं।</string>
+    <string name="settings_cpu_rendering_lighter">जब CPU iPhone स्क्रीन रेंडर करता है, तो iOS 2× रेज़ोल्यूशन का उपयोग करता है और पारदर्शिता कम करें (Reduce Transparency) चालू कर देता है।</string>
 </resources>

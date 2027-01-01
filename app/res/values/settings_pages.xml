@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">Allowed</string>
+    <string name="permission_denied">Not allowed</string>
+    <string name="settings_rooms_detail">Black strips left to Android, so that it takes fewer of the swipes and taps meant for iOS.</string>
+    <string name="settings_audio_effects_detail">Sends the sound through Android’s mixer, for effects such as Dolby Atmos. Turn this off if vibrations no longer match the ringtone.</string>
+    <string name="settings_privilege_detail">With Shizuku or root, iOS can look for Wi-Fi networks without Android’s limits.</string>
+    <string name="settings_mac_keyboard_ways">With both off, the on-screen keyboard cannot be opened.</string>
+    <string name="settings_logs_privacy">The logs may contain device details, file names and crash reports. Check them for personal information before posting them publicly.</string>
+    <string name="settings_packages_none">Not installed</string>
+    <string name="mac_desktop_computer">Computer</string>
+</resources>

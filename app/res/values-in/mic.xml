@@ -1,8 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="mic_input">Mikrofon</string>
-    <string name="mic_disabled">Nonaktif · Disembunyikan dari iOS. Audio kamera diperbarui pada mulai ulang berikutnya.</string>
-    <string name="mic_enabled">Aktif · Tersedia selama iDroid mendapat fokus. Audio kamera diperbarui pada mulai ulang berikutnya.</string>
     <string name="mic_denied">Izinkan akses mikrofon untuk iDroid di Pengaturan Android, lalu kembali ke sini dan aktifkan mikrofon.</string>
-    <string name="mic_revoked">Aktif, tetapi izin mikrofon belum diberikan. Ketuk untuk menonaktifkan.</string>
 </resources>

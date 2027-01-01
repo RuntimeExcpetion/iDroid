@@ -2,7 +2,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="ipa_history">IPA इंस्टॉलेशन इतिहास</string>
-    <string name="ipa_history_detail">प्रगति, पंजीकरण और रोलबैक परिणाम</string>
     <string name="ipa_status_error">इंस्टॉलेशन स्थिति सहेजने में असमर्थ।</string>
     <string name="ipa_none">इस वातावरण में अभी तक कोई इंस्टॉलेशन नहीं हुआ है।</string>
     <string name="ipa_note">पंजीकरण पहले लॉन्च की पुष्टि नहीं करता है। इंस्टॉलेशन जारी रहने के दौरान आप इस पैनल को बंद कर सकते हैं।</string>

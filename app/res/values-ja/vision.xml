@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="vision_gpu_required">visionOSには画面全体を描画できるVulkanドライバーが必要です。設定で別のGPUドライバーを試してください。CPU描画は利用できません。</string>
+    <string name="vision_intro">1920 × 1080の実験的な単一ディスプレイ表示です。タップまたはクリックで選択、ドラッグでスクロール、2本指で拡大縮小と移動ができます。右側のボタンで、ホームの表示、拡大縮小の切り替え、画面の回転、コンパクトキーボードの表示を行えます。</string>
+    <string name="vision_prepare_failed">visionOS 27.2.1（24N124）を準備できませんでした。ファームウェアと準備ログを確認してください。</string>
+    <string name="vision_home">ホーム</string>
+    <string name="vision_home_hint">ホームのアイコンが表示されたらアプリをタップしてください。最初の画面描画には少し時間がかかることがあります。</string>
+    <string name="vision_zoom">拡大または画面に合わせる</string>
+    <string name="vision_rotate">Android画面を回転</string>
+    <string name="vision_keys">コンパクトキーボードを表示</string>
+    <string name="vision_hide_keys">コンパクトキーボードを非表示</string>
+    <string name="vision_space">スペース</string>
+    <string name="vision_keys_busy">利用できるキーボード枠がありません。ディスプレイ接続後に再試行するか、外部キーボードを外してください。</string>
+    <string name="vision_wait">visionOSのディスプレイを待機中</string>
+    <string name="vision_wait_detail">初回起動には数分かかることがあります。画面が暗いままの場合は、起動ログとGPUログを確認してください。</string>
+</resources>

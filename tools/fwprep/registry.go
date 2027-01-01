@@ -414,27 +414,35 @@ func volumeUUID(bsd string) string {
 	return fmt.Sprintf("D27A%08X-0000-4000-8000-000000000001", h.Sum32()%0xFFFFFFFF)
 }
 
+func scalerService(id *ids, hdr bool) *regNode {
+	caps := vDict{
+		{"IOSurfaceAcceleratorFilterHorizontalTapsCount", vNum(2)},
+		{"IOSurfaceAcceleratorFilterVerticalTapsCount", vNum(2)},
+		{"IOSurfaceAcceleratorFilterHorizontalPhasesCount", vNum(256)},
+		{"IOSurfaceAcceleratorFilterVerticalPhasesCount", vNum(256)},
+		{"IOSurfaceAcceleratorFilterCoefficientsPrePointBits", vNum(2)},
+		{"IOSurfaceAcceleratorFilterCoefficientsPostPointBits", vNum(8)},
+		{"IOSurfaceAcceleratorCapabilitiesSymmetricScaling", vBool(false)},
+		{"IOSurfaceAcceleratorCapabilitiesMaxHUpscale", vNum(4)},
+		{"IOSurfaceAcceleratorCapabilitiesMaxVUpscale", vNum(4)},
+		{"IOSurfaceAcceleratorCapabilitiesMaxHDownscale", vNum(4)},
+		{"IOSurfaceAcceleratorCapabilitiesMaxVDownscale", vNum(4)},
+		{"IOSurfaceAcceleratorCapabilitiesMinSourceWidth", vNum(2)},
+		{"IOSurfaceAcceleratorCapabilitiesMinSourceHeight", vNum(2)},
+		{"IOSurfaceAcceleratorCapabilitiesMinDestWidth", vNum(2)},
+		{"IOSurfaceAcceleratorCapabilitiesMinDestHeight", vNum(2)},
+	}
+	if hdr {
+		caps = append(caps, kv{"IOSurfaceAcceleratorCapabilitiesHDR", vBool(true)})
+	}
+	return service("iDroidPreviewScaler", "AppleM2ScalerCSCDriver", base, vDict{
+		{"IOSurfaceAcceleratorCapabilitiesDict", caps},
+	}, id)
+}
+
 func cameraServices(id *ids) []*regNode {
 	return []*regNode{
-		service("iDroidPreviewScaler", "AppleM2ScalerCSCDriver", base, vDict{
-			{"IOSurfaceAcceleratorCapabilitiesDict", vDict{
-				{"IOSurfaceAcceleratorFilterHorizontalTapsCount", vNum(2)},
-				{"IOSurfaceAcceleratorFilterVerticalTapsCount", vNum(2)},
-				{"IOSurfaceAcceleratorFilterHorizontalPhasesCount", vNum(256)},
-				{"IOSurfaceAcceleratorFilterVerticalPhasesCount", vNum(256)},
-				{"IOSurfaceAcceleratorFilterCoefficientsPrePointBits", vNum(2)},
-				{"IOSurfaceAcceleratorFilterCoefficientsPostPointBits", vNum(8)},
-				{"IOSurfaceAcceleratorCapabilitiesSymmetricScaling", vBool(false)},
-				{"IOSurfaceAcceleratorCapabilitiesMaxHUpscale", vNum(4)},
-				{"IOSurfaceAcceleratorCapabilitiesMaxVUpscale", vNum(4)},
-				{"IOSurfaceAcceleratorCapabilitiesMaxHDownscale", vNum(4)},
-				{"IOSurfaceAcceleratorCapabilitiesMaxVDownscale", vNum(4)},
-				{"IOSurfaceAcceleratorCapabilitiesMinSourceWidth", vNum(2)},
-				{"IOSurfaceAcceleratorCapabilitiesMinSourceHeight", vNum(2)},
-				{"IOSurfaceAcceleratorCapabilitiesMinDestWidth", vNum(2)},
-				{"IOSurfaceAcceleratorCapabilitiesMinDestHeight", vNum(2)},
-			}},
-		}, id),
+		scalerService(id, false),
 		service("iDroidCamera", "AppleCamera", base, vDict{{"FirmwareLoaded", vBool(true)}}, id),
 	}
 }
@@ -451,7 +459,8 @@ func buildRegistryWithIdentity(dt *dtNode, camera bool, devID *deviceIdentity) *
 	if watch {
 		deviceFills, deviceAdded = watchFills, watchAdded
 	}
-	if strings.HasPrefix(cstr(m), "iPad") {
+	pad := strings.HasPrefix(cstr(m), "iPad")
+	if pad {
 		deviceFills, deviceAdded = padFills, doubleScaleAdded()
 	}
 	homeView := cstr(m) == "HomeAccessory17,1"
@@ -493,6 +502,8 @@ func buildRegistryWithIdentity(dt *dtNode, camera bool, devID *deviceIdentity) *
 	}
 	if camera {
 		services = append(services, cameraServices(id)...)
+	} else if tv {
+		services = append(services, scalerService(id, true))
 	}
 	services = append(services,
 		service("IOKitDiagnostics", "IOKitDiagnostics", base, nil, id),
@@ -667,7 +678,10 @@ func buildRegistryWithIdentity(dt *dtNode, camera bool, devID *deviceIdentity) *
 	drop(tree, "baseband")
 	// Display: the framebuffer service sits on the DeviceTree's display pipe (disp0), where
 	// IOMobileFramebuffer.framework looks for device_type and the panel properties.
-	if tv {
+	// Only disp0 has a framebuffer. On iPad a second display pipe with no
+	// matching framebuffer makes backboardd and SpringBoard each wait 30 s
+	// for IOMobileFramebuffer enumeration before showing the Home Screen.
+	if tv || pad {
 		drop(tree, "dispext0")
 	}
 	disp0 := find(tree, "disp0")
@@ -708,6 +722,31 @@ func buildRegistryWithIdentity(dt *dtNode, camera bool, devID *deviceIdentity) *
 				{"IOMFBNumLayers", framebufferLayers()}}}
 		if tv {
 			tvDisplay(fb, panels[cstr(m)])
+			avNode := func(cls, uiKey string, extra ...kv) *regNode {
+				props := vDict{
+					{"IOClass", vStr(cls)},
+					{"Location", vStr("External")},
+					{"Transport", vStr("HDMI")},
+					{uiKey, vBool(true)},
+				}
+				props = append(props, extra...)
+				return &regNode{
+					name: cls, class: cls,
+					chain:  append([]string{cls}, base...),
+					planes: 1, id: id.take(),
+					props: props,
+				}
+			}
+			services = append(services,
+				avNode("IOAVController", "IOAVControllerUserInterfaceSupported"),
+				avNode("IOAVService", "IOAVServiceUserInterfaceSupported",
+					kv{"Physical Address", vData([]byte{0x10, 0x00})}),
+				avNode("IOAVVideoInterface", "IOAVVideoInterfaceUserInterfaceSupported",
+					kv{"AudioLatencyProgressiveMS", vU32(0)},
+					kv{"AudioLatencyInterlacedMS", vU32(0)},
+					kv{"VideoLatencyProgressiveMS", vU32(0)},
+					kv{"VideoLatencyInterlacedMS", vU32(0)}),
+			)
 		}
 		disp0.children = append(disp0.children, fb)
 		if vision {
@@ -773,47 +812,73 @@ func framebufferLayers() value {
 	return vDict{{"MaxNumLayers", vU32(1)}, {"FullFrameRequired", vBool(true)}}
 }
 
-// A single preferred 4K SDR mode for the TV's virtual display.
+// Virtual HDMI TV active display mode (configured panel with SDR and HDR10 color modes).
 func tvDisplay(fb *regNode, panel [3]int) {
-	w, h := panel[0], panel[1]
+	w, h := uint32(panel[0]), uint32(panel[1])
 	fb.props.set("IOFBTransform", vU32(0))
 	fb.props.set("IOMFBUUID", vStr("69447269-6F69-4400-8000-000000000000"))
 	fb.props.set("IOMFBDisplayRefresh", vU32(60))
+	fb.props.set("AppleTV", vBool(true))
+	fb.props.set("IOMFBDisplayExternal", vBool(true))
+	fb.props.set("Transport", vDict{{"Downstream", vStr("HDMI")}, {"Upstream", vStr("HDMI")}})
 	fb.props.set("DisplayAttributes", vDict{
 		{"ProductAttributes", vDict{
 			{"ManufacturerID", vStr("APP")},
 			{"LegacyManufacturerID", vU32(0x0610)},
 			{"ProductID", vU32(0xA050)},
 			{"ProductName", vStr("Virtual Display")},
-			{"SerialNumber", vU32(0)},
+			{"SerialNumber", vU32(1)},
 			{"YearOfManufacture", vU32(2026)},
 			{"WeekOfManufacture", vU32(1)},
-			{"MaxHorizontalImageSize", vU32(23)},
-			{"MaxVerticalImageSize", vU32(13)},
+			{"MaxHorizontalImageSize", vU32(160)},
+			{"MaxVerticalImageSize", vU32(90)},
 		}},
-		{"DefaultColorSpaceIsSRGB", vBool(true)},
+		{"DefaultColorSpaceIsSRGB", vBool(false)},
+		{"NativeFormatHorizontalPixels", vU32(w)},
+		{"NativeFormatVerticalPixels", vU32(h)},
+		{"SupportsPQEOTF", vBool(true)},
+		{"SupportsBT2020YCC", vBool(true)},
+		{"SupportsHDRStaticMetadataType1", vBool(true)},
+		{"SupportsDiscreteMediaRefreshRate", vBool(false)},
+		{"Luminance", vDict{
+			{"Min", vU32(66)},
+			{"Max", vU32(1000 << 16)},
+			{"MaxFrameAverage", vU32(600 << 16)},
+		}},
 	})
-	fb.props.set("ColorElements", vArray{
-		vDict{
-			{"ID", vU32(1)}, {"PixelEncoding", vU32(0)}, {"Depth", vU32(8)},
-			{"Colorimetry", vU32(1)}, {"EOTF", vU32(0)}, {"DynamicRange", vU32(0)},
-			{"Range", vU32(0)}, {"Score", vU32(1)},
-		},
-	})
-	fb.props.set("TimingElements", vArray{
-		vDict{
-			{"ID", vU32(1)}, {"IsPreferred", vBool(true)}, {"IsVirtual", vBool(false)}, {"Score", vU32(1)},
-			{"HorizontalAttributes", vDict{
-				{"Active", vU32(uint32(w))}, {"Total", vU32(uint32(w + 80))},
-				{"PreciseSyncRate", vU32(60 << 16)}, {"SyncRate", vU32(60 << 16)},
-			}},
-			{"VerticalAttributes", vDict{
-				{"Active", vU32(uint32(h))}, {"Total", vU32(uint32(h + 60))},
-				{"PreciseSyncRate", vU32(60 << 16)}, {"SyncRate", vU32(60 << 16)},
-			}},
-			{"ColorModes", vArray{vU32(1)}},
-		},
-	})
+	makeColor := func(id, enc, depth, colorimetry, eotf, dr, score uint32) vDict {
+		return vDict{
+			{"ID", vU32(id)}, {"PixelEncoding", vU32(enc)}, {"Depth", vU32(depth)},
+			{"Colorimetry", vU32(colorimetry)}, {"EOTF", vU32(eotf)},
+			{"DynamicRange", vU32(dr)}, {"Score", vU32(score)},
+		}
+	}
+	colors := vArray{
+		makeColor(1, 0, 8, 1, 0, 0, 100),
+		makeColor(2, 3, 8, 1, 0, 1, 90),
+		makeColor(3, 2, 8, 1, 0, 1, 80),
+		makeColor(4, 0, 10, 7, 2, 0, 100),
+		makeColor(5, 3, 10, 7, 2, 1, 90),
+		makeColor(6, 2, 10, 7, 2, 1, 80),
+		makeColor(7, 1, 10, 7, 2, 1, 70),
+	}
+	fb.props.set("ColorElements", colors)
+	timing := vDict{
+		{"ID", vU32(1)}, {"IsPreferred", vBool(true)}, {"IsVirtual", vBool(false)},
+		{"IsOverscanned", vBool(false)}, {"Score", vU32(100)},
+		{"HorizontalAttributes", vDict{
+			{"Active", vU32(w)}, {"Total", vU32(w + 80)},
+			{"PreciseSyncRate", vU32(60 << 16)}, {"SyncRate", vU32(60 << 16)},
+		}},
+		{"VerticalAttributes", vDict{
+			{"Active", vU32(h)}, {"Total", vU32(h + 60)},
+			{"PreciseSyncRate", vU32(60 << 16)}, {"SyncRate", vU32(60 << 16)},
+		}},
+		{"ColorModes", colors},
+		{"DiscreteMediaRefreshRates", vArray{}},
+	}
+	fb.props.set("TimingElements", vArray{timing})
+	fb.props.set("PreferredTimingElements", vArray{timing})
 }
 
 // powerd matches this IOPMPowerSource. The kernel overlays one host reading per
@@ -1168,10 +1233,10 @@ const registryVersion = "21\n"
 const watchRegistryVersion = "3.9\n"
 
 // The same for macOS roots.
-const macRegistryVersion = "mac-13\n"
+const macRegistryVersion = "mac-15\n"
 
 // And of an iPad's tree.
-const padRegistryVersion = "pad-12\n"
+const padRegistryVersion = "pad-13\n"
 
 // stampFor is the version a registry made from this tree is stamped with.
 func stampFor(dt *dtNode) string {
@@ -1184,7 +1249,7 @@ func stampFor(dt *dtNode) string {
 	} else if cstr(m) == "HomeAccessory17,1" {
 		return "homeview-3\n"
 	} else if cstr(m) == "AppleTV14,1" {
-		return "tv-3\n"
+		return "tv-4\n"
 	} else if cstr(m) == visionDevice {
 		return "vision-4\n"
 	}

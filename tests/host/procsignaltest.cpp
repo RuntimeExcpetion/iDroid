@@ -6,6 +6,8 @@
 
 #include <pthread.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
 #include <sys/uio.h>
 #include <sys/wait.h>
 
@@ -38,16 +40,22 @@ bool copy_out(uint64_t dst, const void* src, size_t n) {
 }
 }  // namespace idroid::trap
 
+namespace idroid::mig {
+uint64_t task_limit_bytes() { return 3ull << 30; }
+}  // namespace idroid::mig
+
 namespace p = idroid::proc;
 static int calls;
 static pid_t target;
 static int signo;
+static bool to_self;  // a signal to this process itself is sent
 
 // Link with --wrap=kill so even a regression cannot signal the host group.
 extern "C" int __wrap_kill(pid_t pid, int sig) {
   ++calls;
   target = pid;
   signo = sig;
+  if (to_self && pid == getpid()) return static_cast<int>(syscall(SYS_kill, pid, sig));
   return 0;
 }
 
@@ -71,6 +79,7 @@ int main() {
   // Fail safely if this test was built without the linker wrapper.
   if (::kill(getpid(), 0) != 0 || calls != 1) return 1;
   calls = 0;
+  idroid::shm::init();
   static p::Table table{};
   p::g = &table;
   p::self().pid = 1;
@@ -264,9 +273,10 @@ int main() {
     calls = 0;
     bool ok = p::shed_tier(child.path, 5, levels, child.dirty.busy(kNow)) == 1;  // picked as idle
     child.dirty.set(true, true, kNow);
-    ok &= !p::shed_picked(2, host, 1, 5, levels, kNow) && !p::shed_picked(2, host, 1, 3, levels, kNow);
+    ok &= !p::shed_picked(2, host, 1, 5, levels, kNow) && !p::shed_picked(2, host, 1, 3, levels, kNow) &&
+          !p::shed_picked(2, host, 2, 3, levels, kNow);
     ok &= calls == 0 && child.killed_by == 0;
-    ok &= p::shed_picked(2, host, 2, 3, levels, kNow) && calls == 1 && target == host && signo == SIGKILL;
+    ok &= p::shed_picked(2, host, 3, 3, levels, kNow) && calls == 1 && target == host && signo == SIGKILL;
     child.dirty.set(true, false, 0);
     child.killed_by = 0;
     ok &= !p::shed_picked(2, host + 1, 1, 5, levels, kNow) && !p::shed_picked(99999, host, 1, 5, levels, kNow);
@@ -377,7 +387,36 @@ int main() {
     chk("non-root without entitlement -> EPERM",
         p::memorystatus_control(M::kCmdSetProcessIsManaged, 2, 0, 0, 0).err ==
             idroid::darwin::EPERM_);
+    // The memory limits: JavaScriptCore asks for its own and takes what is in the buffer if told 0.
+    int32_t limits[7];
+    auto get_limits = [&](int32_t pid, size_t size) {
+      std::fill(std::begin(limits), std::end(limits), -7);
+      return p::memorystatus_control(M::kCmdGetMemlimitProperties, pid, 0,
+                                     reinterpret_cast<uint64_t>(limits), size).err;
+    };
+    auto set_limits = [&](int32_t active, int32_t active_attr, int32_t inactive, int32_t inactive_attr) {
+      int32_t in[4] = {active, active_attr, inactive, inactive_attr};
+      return p::memorystatus_control(M::kCmdSetMemlimitProperties, 2, 0,
+                                     reinterpret_cast<uint64_t>(in), sizeof in).err;
+    };
+    auto limits_are = [&](int32_t active, int32_t active_attr, int32_t inactive, int32_t inactive_attr) {
+      return get_limits(2, 16) == 0 && limits[0] == active && limits[1] == active_attr &&
+             limits[2] == inactive && limits[3] == inactive_attr && limits[4] == -7;
+    };
+    chk("memory limits without entitlement -> EPERM",
+        get_limits(2, 16) == idroid::darwin::EPERM_ && limits[0] == -7);
     g_grant_memstat_entitlement = true;
+    chk("memory limits", limits_are(3072, 1, 3072, 1));
+    chk("memory limits, second form", get_limits(2, 24) == 0 && limits[0] == 3072 && limits[2] == 3072 &&
+                                          limits[4] == 0 && limits[5] == 0 && limits[6] == -7);
+    chk("memory limits, bad requests -> EINVAL",
+        get_limits(2, 12) == idroid::darwin::EINVAL_ && get_limits(0, 16) == idroid::darwin::EINVAL_ &&
+            limits[0] == -7);
+    chk("memory limits of nobody -> ESRCH", get_limits(77, 16) == idroid::darwin::ESRCH_);
+    chk("memory limits, bad buffer -> EFAULT",
+        p::memorystatus_control(M::kCmdGetMemlimitProperties, 2, 0, 8, 16).err == idroid::darwin::EFAULT_);
+    chk("memory limits that were set", set_limits(500, 0, 200, 1) == 0 && limits_are(500, 0, 200, 1));
+    chk("the system-wide limit stays fatal", set_limits(3072, 0, -1, 0) == 0 && limits_are(3072, 1, 3072, 1));
     chk("non-root with entitlement -> ok",
         p::memorystatus_control(M::kCmdGetProcessIsManaged, 2, 0, 0, 0).v0 == 1);
     g_grant_memstat_entitlement = false;
@@ -495,7 +534,47 @@ int main() {
     snprintf(child.path, sizeof child.path, "/usr/libexec/remindd");
     started(start);
     host_memory(18);
-    const int grace = run(0, 60, 5), high_swap = run(60, 1260, 5);
+    const int grace = run(0, 60, 5);
+    // Between the end of boot grace (60s) and normal idle-exit (90s)
+    // only a clean opted-in daemon gets the shorter idle window.
+    auto tight_swap = [&](long available) {
+      snprintf(fake_meminfo, sizeof fake_meminfo,
+               "MemTotal: 7504588 kB\nMemAvailable: %ld kB\nSwapTotal: 3752288 kB\nSwapFree: 800000 kB\n", available);
+    };
+    for (int i = 100; i < 260; ++i) {
+      table.procs[i].used = true;
+      table.procs[i].pid = table.procs[i].host_pid = 100000 + i;
+    }
+    tight_swap(1350900);  // 18% keeps the independent on-demand extension policy inactive.
+    snprintf(child.path, sizeof child.path, "/usr/libexec/healthd");
+    started(start);
+    const int daemon = run(60, 75, 5);
+    using M = p::MemoryStatus;
+    child.killed_by = 0;
+    child.dirty = {};
+    child.memstat.state = M::kManaged | M::kEffectiveInit;
+    child.memstat.effective_priority = M::kPrioIdle;
+    child.memstat.idle_since_ns = child.held_since_ns = start;
+    child.hold.held = 1;
+    snprintf(child.path, sizeof child.path,
+             "/System/Library/ExtensionKit/Extensions/CollectionsPoster.appex/CollectionsPoster");
+    const int extension = run(75, 90, 5);
+    child.hold.held = 0;
+    child.held_since_ns = 0;
+    child.memstat = {};
+    for (int i = 100; i < 260; ++i) {
+      table.procs[i].used = false;
+      table.procs[i].pid = table.procs[i].host_pid = 0;
+    }
+    if (daemon != 1 || extension) {
+      fprintf(stderr, "tight swap at 60-90s: daemon=%d managed extension=%d\n", daemon, extension);
+      return 1;
+    }
+    puts("ok tight swap accelerates only the opted-in daemon at 60-90s");
+    snprintf(child.path, sizeof child.path, "/usr/libexec/remindd");
+    started(start);
+    host_memory(18);
+    const int high_swap = run(90, 1260, 5);
     host_memory(10);  // low, not yet severe (under 9% with this much memory)
     const int low = run(1260, 1261, 5);
     g_mac = true;
@@ -530,7 +609,29 @@ int main() {
     const int swap = run(3301, 3315, 5);
     host_memory(40, 8388608);
     const int then_idle_exit = run(3315, 3900, 5);
-    for (int i = 100; i < 190; ++i) {
+    // A small swap device can be nearly full well before swap use reaches 45% of RAM.
+    // Run the real reaper against synthetic counters, with kill wrapped above.
+    for (int i = 190; i < 260; ++i) {
+      table.procs[i].used = true;
+      table.procs[i].pid = table.procs[i].host_pid = 100000 + i;
+    }
+    tight_swap(1250700);
+    snprintf(child.path, sizeof child.path, "/usr/libexec/tipsd");
+    started(start + 3900 * kSec);
+    const int too_recent = run(3900, 3930, 5);
+    const int small_swap = run(3930, 4010, 5);
+    const int restarted = run(4010, 4140, 5);
+    snprintf(child.path, sizeof child.path, "/usr/libexec/itunesstored");
+    started(start + 4140 * kSec);
+    child.dirty.flags &= ~D::kIdleExit;
+    const int no_idle_exit = run(4140, 4210, 5);
+    if (too_recent || small_swap != 1 || restarted || no_idle_exit) {
+      fprintf(stderr, "small swap: recent=%d idle=%d restarted=%d not opted in=%d\n",
+              too_recent, small_swap, restarted, no_idle_exit);
+      return 1;
+    }
+    puts("ok tight swap permits earlier idle-exit once, only for opted-in daemons");
+    for (int i = 100; i < 260; ++i) {
       table.procs[i].used = false;
       table.procs[i].pid = table.procs[i].host_pid = 0;
     }
@@ -891,6 +992,89 @@ int main() {
   other.used = true;
   other.host_pid = 0;
   expect("group of one reservation", -60, 9, 1, esrch, 0);
+  // Ctrl-Z can stop a child that its parent has not recorded yet: fg's SIGCONT to the group
+  // reaches it when the parent goes on and does so. No other signal is kept, and a child that is
+  // not stopped gets none: that SIGCONT was sent before the child was forked.
+  for (const char how : {'r', 's', 'p'}) {  // running, stopped, a stop pending
+    int ready[2];
+    if (pipe(ready)) return 1;
+    const pid_t host = fork();
+    if (host < 0) {
+      perror("fork");
+      return 1;
+    }
+    if (host == 0) {
+      prctl(PR_SET_PDEATHSIG, SIGKILL);
+      if (how == 'p') {
+        sigset_t set;
+        sigemptyset(&set);
+        sigaddset(&set, SIGTSTP);
+        sigprocmask(SIG_BLOCK, &set, nullptr);
+        raise(SIGTSTP);
+      }
+      (void)!write(ready[1], "", 1);
+      if (how == 's') raise(SIGSTOP);
+      for (;;) sleep(1);  // (bionic's pause() lets SIGTSTP through)
+    }
+    char byte;
+    int status = 0;
+    bool there = read(ready[0], &byte, 1) == 1;
+    if (how == 's') there &= waitpid(host, &status, WUNTRACED) == host && WIFSTOPPED(status);
+    close(ready[0]);
+    close(ready[1]);
+    require("the child is there", there);
+    other.host_pid = 0;
+    expect("SIGTERM to a group of one reservation", -60, 15, 1, esrch, 0);
+    calls = 0;
+    p::record_host_pid(other, host);
+    require("a signal kept for a reservation", calls == 0);
+    other.host_pid = 0;
+    expect("SIGCONT to a group of one reservation", -60, kContinue, 1, esrch, 0);
+    calls = 0;
+    p::record_host_pid(other, host);
+    if (how == 'r') require("no SIGCONT from before the child was forked", calls == 0);
+    else require("the group's SIGCONT to a stopped new child", calls == 1 && target == host && signo == SIGCONT);
+    calls = 0;
+    p::record_host_pid(other, host);
+    require("the group's SIGCONT, once", calls == 0);
+    syscall(SYS_kill, host, SIGKILL);  // (kill() is this test's own)
+    waitpid(host, nullptr, 0);
+  }
+  // The child can record itself first. It runs, but a Ctrl-Z may be pending that it blocks: fg's
+  // SIGCONT ends that one too.
+  for (const bool pending : {false, true}) {
+    other.host_pid = 0;
+    expect("SIGCONT to a group of one reservation", -60, kContinue, 1, esrch, 0);
+    const pid_t host = fork();
+    if (host < 0) {
+      perror("fork");
+      return 1;
+    }
+    if (host == 0) {
+      idroid::shm::reset_after_fork();
+      setpgid(0, 0);  // (SIGTSTP does not stop an orphaned group)
+      sigset_t set;
+      sigemptyset(&set);
+      sigaddset(&set, SIGTSTP);
+      sigprocmask(SIG_BLOCK, &set, nullptr);
+      if (pending) raise(SIGTSTP);
+      calls = 0;
+      to_self = true;
+      p::claim_reservation_or_exit(static_cast<int>(&other - perm.procs), other.pid);
+      const bool ok = calls == pending && other.host_pid == getpid() && !other.cont_owed;
+      sigprocmask(SIG_UNBLOCK, &set, nullptr);  // (stops here if the signal is still pending)
+      _exit(ok ? 0 : 3);
+    }
+    int status = -1;
+    waitpid(host, &status, WUNTRACED);
+    if (WIFSTOPPED(status)) {
+      syscall(SYS_kill, host, SIGKILL);
+      waitpid(host, nullptr, 0);
+    }
+    if (status) fprintf(stderr, "child first, a stop %s: status %#x\n", pending ? "pending" : "not pending", status);
+    require("a child that records itself first", status == 0);
+    other.cont_owed = false;
+  }
   other.host_pid = 1000060;
   expect("missing group", -4000, 0, 1, esrch, 0);
 

@@ -1,0 +1,190 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AS-096 <82575215+AS-096@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 19:27:32 +0800
+Subject: [PATCH] decode: pass verified two-plane exclusive spans only for
+ in-place caches
+
+Add a default Buffer::new_texture_over_surface_plane_with_spans() method so
+decoders can pass verified per-plane exclusive backing bounds without changing
+SurfacePlane constructors or existing test stubs.
+
+Compute non-None spans in TEXTURE_FROM_IOSURFACE only when the buffer entry is
+over an in-place device cache (no RgfxSurfaceHeader/RgfxSurfaceWriters inside
+the buffer), the cache holds an exact two-plane PagesPlane layout matching the
+requested offsets, pitches, and full height (no subregion or extended border
+rows), and neither plane overlaps the sibling plane or cache end. All other
+textures keep [None, None] (render_reach capped at height * bytes_per_row).
+
+Upstream-Status: Pending
+Signed-off-by: AS-096 <82575215+AS-096@users.noreply.github.com>
+---
+ .../src/core/platform/resource.rs             | 11 ++++
+ .../src/rt_platform/buffer.rs                 | 20 +++++++-
+ crates/reims-vgpu/src/graphics/decode/mod.rs  | 22 +++++++-
+ .../src/graphics/decode/surface_cache.rs      | 51 +++++++++++++++++++
+ 4 files changed, 101 insertions(+), 3 deletions(-)
+
+diff --git a/crates/reims-vgpu-vulkan/src/core/platform/resource.rs b/crates/reims-vgpu-vulkan/src/core/platform/resource.rs
+index 1515ab9c34d2cb40df70015570860bd97e2a2eed..348b5d79212fdf8d552c1eb4e419df009b1610f6 100644
+--- a/crates/reims-vgpu-vulkan/src/core/platform/resource.rs
++++ b/crates/reims-vgpu-vulkan/src/core/platform/resource.rs
+@@ -111,6 +111,17 @@ pub trait Buffer<P: Platform>: GpuResource<P> {
+         descriptor: &P::TextureDescriptor,
+         plane: SurfacePlane,
+     ) -> Option<P::Texture>;
++    /// Like [`Self::new_texture_over_surface_plane`], additionally passing verified per-plane
++    /// exclusive backing spans for a full-plane texture over an in-place surface buffer with no
++    /// trailing synchronization records. Defaults to ignoring the spans.
++    fn new_texture_over_surface_plane_with_spans(
++        &self,
++        descriptor: &P::TextureDescriptor,
++        plane: SurfacePlane,
++        _plane_spans: [Option<u64>; 2],
++    ) -> Option<P::Texture> {
++        self.new_texture_over_surface_plane(descriptor, plane)
++    }
+     /// No Metal counterpart: the buffer's memory as a new OS handle another API imports,
+     /// with what the import names ([`ExportedMemory`]), where the buffer was made exportable
+     /// ([`GpuDevice::new_exportable_buffer_of_length`](super::device::GpuDevice::new_exportable_buffer_of_length)).
+diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/buffer.rs b/crates/reims-vgpu-vulkan/src/rt_platform/buffer.rs
+index 9d7f8320293f39f1186ad7b9ae86188f5e7963ed..5c0f907a2af6536211a641b0b8a78e8e3699ec64 100644
+--- a/crates/reims-vgpu-vulkan/src/rt_platform/buffer.rs
++++ b/crates/reims-vgpu-vulkan/src/rt_platform/buffer.rs
+@@ -3816,9 +3816,10 @@ impl RtObj<RtBuffer> {
+         descriptor: &RtObj<TextureFields>,
+         planes: [(u64, u64); 2],
+         conversion: (rt::YCbCrRange, rt::YCbCrMatrix),
++        plane_spans: [Option<u64>; 2],
+     ) -> Option<RtObj<RtTexture>> {
+         let over = |made: &rt::Buffer, d: &rt::TextureDescriptor, index: Option<u32>| {
+-            made.new_ycbcr_texture(d, index, planes, conversion)
++            made.new_ycbcr_texture_with_spans(d, index, planes, conversion, plane_spans)
+         };
+         let texture = self.texture_made(sel, descriptor, planes[0], texture::STORAGE_BITS, over);
+         if let Some(tex) = &texture {
+@@ -4284,6 +4285,15 @@ impl Buffer<RtPlatform> for RtObj<RtBuffer> {
+         &self,
+         descriptor: &RtObj<TextureFields>,
+         plane: SurfacePlane,
++    ) -> Option<RtObj<RtTexture>> {
++        self.new_texture_over_surface_plane_with_spans(descriptor, plane, [None, None])
++    }
++
++    fn new_texture_over_surface_plane_with_spans(
++        &self,
++        descriptor: &RtObj<TextureFields>,
++        plane: SurfacePlane,
++        plane_spans: [Option<u64>; 2],
+     ) -> Option<RtObj<RtTexture>> {
+         recorded!(
+             (
+@@ -4317,7 +4327,13 @@ impl Buffer<RtPlatform> for RtObj<RtBuffer> {
+                             (plane.offset, plane.bytes_per_row),
+                             (facts.chroma_offset, facts.chroma_bytes_per_row),
+                         ];
+-                        return self.ycbcr_texture(sel, descriptor, planes, conversion);
++                        return self.ycbcr_texture(
++                            sel,
++                            descriptor,
++                            planes,
++                            conversion,
++                            plane_spans,
++                        );
+                     }
+                 }
+                 self.texture(sel, descriptor, plane.offset, plane.bytes_per_row)
+diff --git a/crates/reims-vgpu/src/graphics/decode/mod.rs b/crates/reims-vgpu/src/graphics/decode/mod.rs
+index 41cb30c657023d0359c7f771fdeb74787fa6b401..0f84f1e8dc1ad3432e118a15cf8047a38806713c 100644
+--- a/crates/reims-vgpu/src/graphics/decode/mod.rs
++++ b/crates/reims-vgpu/src/graphics/decode/mod.rs
+@@ -6052,7 +6052,27 @@ impl<P: Platform> GraphicsDecoder<P> {
+                         let Some(ObjHandle::Buffer(buffer)) = self.named(m.buffer_obj_id) else {
+                             return Err(DecodeError::BadReference.into());
+                         };
+-                        let made = buffer.new_texture_over_surface_plane(&descriptor, plane);
++                        let over_cache =
++                            self.entry(m.buffer_obj_id).is_some_and(|e| e.over_cache);
++                        let plane_spans = match (over_cache, span, plane.facts) {
++                            (true, Some((at, _)), Some(f)) if plane.plane == 0 => {
++                                self.surface_caches.verified_two_plane_spans(
++                                    at,
++                                    [
++                                        (plane.offset, plane.bytes_per_row),
++                                        (f.chroma_offset, f.chroma_bytes_per_row),
++                                    ],
++                                    (u64::from(m.desc.width), u64::from(m.desc.height)),
++                                    (f.plane_count, f.width, f.height),
++                                )
++                            }
++                            _ => [None, None],
++                        };
++                        let made = buffer.new_texture_over_surface_plane_with_spans(
++                            &descriptor,
++                            plane,
++                            plane_spans,
++                        );
+                         if made.is_none() {
+                             log_refused_texture(&TextureOverBuffer {
+                                 obj_id: m.obj_id,
+diff --git a/crates/reims-vgpu/src/graphics/decode/surface_cache.rs b/crates/reims-vgpu/src/graphics/decode/surface_cache.rs
+index e690510a09117fc3cc3cf3b574dd8e18bb755e6f..6753fbb6a12cbc57a2b6d74dedd49caa1ff46601 100644
+--- a/crates/reims-vgpu/src/graphics/decode/surface_cache.rs
++++ b/crates/reims-vgpu/src/graphics/decode/surface_cache.rs
+@@ -11276,6 +11276,57 @@ impl<P: Platform> Caches<P> {
+         self.lock().has(block)
+     }
+ 
++    /// Returns verified exclusive backing spans for a full-plane two-plane texture over the
++    /// in-place device cache at `block` (no trailing sync records inside the cache buffer).
++    /// Returns `[None, None]` for any unverified layout, subregion, extra planes, or overlap.
++    pub(crate) fn verified_two_plane_spans(
++        &self,
++        block: u64,
++        planes: [(u64, u64); 2],
++        size: (u64, u64),
++        surface: (u64, u64, u64),
++    ) -> [Option<u64>; 2] {
++        let state = self.lock();
++        let Some(cache) = state.by_block.get(&block) else {
++            return [None, None];
++        };
++        let Some(layout) = cache.layout.as_deref() else {
++            return [None, None];
++        };
++        let (width, height) = size;
++        let (plane_count, surf_w, surf_h) = surface;
++        if plane_count != 2 || width != surf_w || height != surf_h || layout.len() != 2 {
++            return [None, None];
++        }
++        let (p0, p1) = (&layout[0], &layout[1]);
++        let (Some(e0), Some(e1)) = (p0.end(), p1.end()) else {
++            return [None, None];
++        };
++        let span_for = |this: &PagesPlane,
++                        this_end: u64,
++                        other: &PagesPlane,
++                        other_end: u64,
++                        asked: (u64, u64)| {
++            if asked.0 != this.offset || asked.1 != this.bytes_per_row || this.rows != height {
++                return None;
++            }
++            if this.offset < other.offset && this_end <= other.offset {
++                Some(other.offset - this.offset)
++            } else if this.offset > other.offset
++                && other_end <= this.offset
++                && this_end <= cache.length
++            {
++                Some(cache.length - this.offset)
++            } else {
++                None
++            }
++        };
++        [
++            span_for(p0, e0, p1, e1, planes[0]),
++            span_for(p1, e1, p0, e0, planes[1]),
++        ]
++    }
++
+     /// Whether the block at `block` has a cache, and where it has one, whether one of its shapes
+     /// lies in place over the surface's pages (`shapes`, "In place"); `None` where it has none.
+     pub(crate) fn in_place(&self, block: u64) -> Option<bool> {

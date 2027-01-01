@@ -25,6 +25,7 @@
 #include <ctime>
 #include <vector>
 
+#include "../../kernel/calendar.h"
 #include "../../kernel/commpage.h"
 #include "../../kernel/ipc.h"
 #include "../../kernel/memobj.h"
@@ -137,8 +138,10 @@ int32_t audit_auid_of(int32_t asid) {
 // bsd_misc.cpp's answer: 0 = whatever was sent (a process that may take on any persona).
 uint32_t g_only_persona = 0;
 uint32_t received_persona(uint32_t sent) { return g_only_persona ? g_only_persona : sent; }
+uint64_t g_killed_copying = 0;  // this process is killed when it copies from here
 bool copy_in(void* dst, uint64_t src, size_t n) {
   if (!n) return true;
+  if (src == g_killed_copying) raise(SIGKILL);
   if (!vm::range_in_guest(src, n)) return false;
   iovec local{dst, n}, remote{reinterpret_cast<void*>(src), n};
   return process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == static_cast<ssize_t>(n);
@@ -1107,6 +1110,60 @@ static void blocked_receiver_wakes() {
   ipc::port_destroy(me, out);
   ipc::task_destroy(child, cpid);
   close(named[0]); close(done[0]);
+}
+
+// A server killed while its reply is copied: the client's send-once right and the rights in the
+// reply have left the server's names and are in no queue. The client still hears that no reply
+// comes, and a receive right the reply carried ends.
+static void killed_while_replying() {
+  const int32_t cpid = 5151;
+  const int child = ipc::task_create_for_spawn(cpid, ipc::current_task());
+  const uint32_t reply = ipc::port_allocate(1), carried = ipc::port_allocate(1);
+  const uint32_t server = ipc::task_port_name(child, cpid);
+  constexpr uint32_t kOnce = 0x5003, kCarried = 0x5103;  // their names in the server
+  check(child >= 0 && !ipc::port_insert_right(carried, carried, 20 /*MAKE_SEND*/) &&
+            !ipc::port_insert_right_task(server, kOnce, reply, 21 /*MAKE_SEND_ONCE*/) &&
+            !ipc::port_insert_right_task(server, kCarried, carried, 16 /*MOVE_RECEIVE*/),
+        "killed reply: a server with its client's reply port");
+  const pid_t pid = fork();
+  if (!pid) {
+    ipc::become_task(child);
+    uint8_t* memory = guest_arena(4096);
+    const uint64_t address = trap::g_killed_copying = reinterpret_cast<uint64_t>(memory);
+    // header, descriptor count, a port descriptor, an out-of-line descriptor
+    uint32_t msg[14] = {0x80000000u | 18 /*MOVE_SEND_ONCE*/, sizeof msg, kOnce, 0, 0, 77, 2,
+                        kCarried, 0, 16u << 16 /*MOVE_RECEIVE*/, 0, 0, 1u << 8 | 1u << 24, 4096};
+    memcpy(msg + 10, &address, 8);
+    trap::Ctx ctx{};
+    ipc::MsgArgs a{};
+    a.options = 1;  // MACH_SEND_MSG
+    a.bits = msg[0];
+    a.send_size = sizeof msg;
+    a.remote = kOnce;
+    a.id = 77;
+    a.buf = reinterpret_cast<uint64_t>(msg);
+    ipc::mach_msg(ctx, a);
+    _exit(1);
+  }
+  int st = 0;
+  check(pid > 0 && waitpid(pid, &st, 0) == pid && WIFSIGNALED(st) && WTERMSIG(st) == SIGKILL,
+        "killed reply: the server is killed while its reply is copied");
+  ipc::task_destroy(child, cpid);
+  uint8_t rcv[128] = {};
+  trap::Ctx ctx{};
+  ipc::MsgArgs a{};
+  a.options = 2 | 0x100;  // MACH_RCV_MSG, MACH_RCV_TIMEOUT 0
+  a.buf = reinterpret_cast<uint64_t>(rcv);
+  a.rcv_size = sizeof rcv;
+  a.rcv_name = reply;
+  uint32_t id = 0, type = 0;
+  const bool heard = ipc::mach_msg(ctx, a) == ipc::MACH_MSG_SUCCESS;
+  memcpy(&id, rcv + 20, 4);
+  check(heard && id == 71 /*MACH_NOTIFY_SEND_ONCE*/, "killed reply: its client gets a send-once notification");
+  check(!ipc::port_type(carried, &type) && type == 0x100000 /*DEAD_NAME*/, "killed reply: the port it carried ends");
+  ipc::port_destroy(ipc::current_task(), carried);
+  ipc::port_destroy(ipc::current_task(), reply);
+  ipc::port_deallocate(server);
 }
 
 // The state letter of process `pid` in /proc (R running, S sleeping, T stopped), 0 if unknown.
@@ -2624,6 +2681,56 @@ static void receive_rights_in_circles() {
   for (uint32_t n : {wp, wq, wr, ws, wh, wi}) ipc::port_deallocate(n);
 }
 
+// host_request_notification (kernel/calendar.h): one message each time asked, of the type asked for.
+static void calendar_notifications() {
+  int kr = 0;
+  const uint32_t a = ipc::port_construct(0, 0, &kr), b = ipc::port_construct(0, 0, &kr);
+  uint32_t size = 0;
+  auto id_of = [](uint32_t port) -> int32_t {
+    uint8_t msg[128] = {};
+    uint32_t got = 0;
+    int32_t id = 0;
+    if (ipc::receive_into(port, 0x100 /*MACH_RCV_TIMEOUT*/, reinterpret_cast<uint64_t>(msg), sizeof msg, &got)) return -1;
+    memcpy(&id, msg + 20, 4);
+    return got == 24 ? id : -2;
+  };
+  check(ipc::host_request_notification(1, a, 21 /*MAKE_SEND_ONCE*/) == 0 &&
+            ipc::host_request_notification(0, b, 21) == 0 && !ipc::peek(a, &size) && !ipc::peek(b, &size),
+        "calendar: nothing is sent before the clock is set");
+  ipc::host_notify(1);
+  check(id_of(a) == 951 && !ipc::peek(b, &size), "calendar: HOST_CALENDAR_SET to who asked for it");
+  ipc::host_notify(0);
+  check(id_of(b) == 950 && !ipc::peek(a, &size), "calendar: HOST_CALENDAR_CHANGED to who asked for it");
+  ipc::host_notify(0);
+  ipc::host_notify(1);
+  check(!ipc::peek(a, &size) && !ipc::peek(b, &size), "calendar: told once for each request");
+  check(ipc::host_request_notification(1, 0, 21) == 20 && ipc::host_request_notification(1, a, 20 /*MAKE_SEND*/) == 20,
+        "calendar: no send-once right is KERN_INVALID_CAPABILITY");
+  // Ports that died leave their places: more of them than there are.
+  bool all = true;
+  for (int i = 0; i < 3 * ipc::kMaxTasks; ++i) {
+    const uint32_t p = ipc::port_construct(0, 0, &kr);
+    all &= p && ipc::host_request_notification(1, p, 21) == 0;
+    ipc::port_destroy(ipc::current_task(), p);
+  }
+  check(all && ipc::host_request_notification(1, a, 21) == 0, "calendar: a dead port's place is used again");
+  ipc::host_notify(1);
+  check(id_of(a) == 951, "calendar: heard among dead ports");
+  ipc::port_destroy(ipc::current_task(), a);
+  ipc::port_destroy(ipc::current_task(), b);
+  // Clocks 1 us a read, and a pause of 300 ms before the read `late`, of a clock nobody set.
+  auto boot_time = [](int late) {
+    int64_t up = 0;
+    int reads = 0;
+    return calendar::boot_time([&](clockid_t clock) {
+      up += reads++ == late ? 300'000'000 : 1000;
+      return clock == CLOCK_BOOTTIME ? up : 1'000'000'000'000 + up;
+    });
+  };
+  check(boot_time(-1) == 1'000'000'000'000 && boot_time(1) == boot_time(-1) && boot_time(2) == boot_time(-1),
+        "calendar: a pause between the reads is no step");
+}
+
 int main(int argc, char** argv) {
   if (argc == 2 && !strcmp(argv[1], "--bootstrap-lifecycle-only")) {
     shm::init();
@@ -2650,6 +2757,7 @@ int main(int argc, char** argv) {
   ipc::eventlink_destroy(ends[0]);
   ipc::port_deallocate(ends[1]);
   exception_raise_task_ends();
+  killed_while_replying();
   blocked_receiver_wakes();
   blocked_receiver_round_trip();
   uint32_t port = ipc::port_allocate(1);  // MACH_PORT_RIGHT_RECEIVE
@@ -5487,9 +5595,28 @@ int main(int argc, char** argv) {
     np = ipc::port_allocate(1);
     prev = 0;
     id1 = id2 = rescued = 0;
+    int32_t pd_st[10] = {};
+    uint32_t pd_cnt = 10;
     check(p != 0 && np != 0 &&
               ipc::port_insert_right(p, p, 20 /*MAKE_SEND*/) == 0 &&
-              ipc::port_request_notification(p, 69 /*PORT_DESTROYED*/, 0, np, 21, &prev) == 0 &&
+              guest_port_get_attributes(p, 2 /*MACH_PORT_RECEIVE_STATUS*/, pd_st, &pd_cnt) == 0 &&
+              pd_cnt == 10 && pd_st[7] == 0,
+          "mps_pdrequest starts 0 before PORT_DESTROYED request");
+    check(ipc::port_request_notification(p, 69 /*PORT_DESTROYED*/, 0, np, 21, &prev) == 0 &&
+              (pd_cnt = 10, guest_port_get_attributes(p, 2, pd_st, &pd_cnt) == 0) &&
+              pd_cnt == 10 && pd_st[7] == 1,
+          "mps_pdrequest is 1 while PORT_DESTROYED request is armed");
+    check(ipc::port_request_notification(p, 69 /*PORT_DESTROYED*/, 0, 0, 18, &prev) == 0 &&
+              prev != 0 && ipc::port_deallocate(prev) == 0 &&
+              (pd_cnt = 10, guest_port_get_attributes(p, 2, pd_st, &pd_cnt) == 0) &&
+              pd_cnt == 10 && pd_st[7] == 0,
+          "mps_pdrequest returns to 0 after PORT_DESTROYED request is cancelled");
+    uint32_t cancel_id = 0;
+    check(recv_id_and_port(np, &cancel_id, nullptr) && cancel_id == 71 /*SEND_ONCE*/,
+          "mps_pdrequest cancel: deallocating previous send-once delivers SEND_ONCE");
+    check(ipc::port_request_notification(p, 69 /*PORT_DESTROYED*/, 0, np, 21, &prev) == 0 &&
+              (pd_cnt = 10, guest_port_get_attributes(p, 2, pd_st, &pd_cnt) == 0) &&
+              pd_cnt == 10 && pd_st[7] == 1 &&
               ipc::port_request_notification(p, 70 /*NO_SENDERS*/, 0, np, 21, &prev) == 0 &&
               ipc::port_destruct(p, -1, 0) == 0,
           "port_destruct rescue: destroy with srdelta=-1");
@@ -5497,6 +5624,10 @@ int main(int argc, char** argv) {
     got2 = recv_id_and_port(np, &id2, nullptr);
     check(got1 && id1 == 69 && rescued != 0 && got2 && id2 == 70,
           "port_destruct rescue: PORT_DESTROYED precedes NO_SENDERS");
+    check(rescued != 0 &&
+              (pd_cnt = 10, guest_port_get_attributes(rescued, 2, pd_st, &pd_cnt) == 0) &&
+              pd_cnt == 10 && pd_st[7] == 0,
+          "mps_pdrequest is 0 on rescued port after PORT_DESTROYED fires");
     if (rescued) ipc::port_destroy(ipc::current_task(), rescued);
     ipc::port_destroy(ipc::current_task(), np);
 
@@ -5658,6 +5789,186 @@ int main(int argc, char** argv) {
     ipc::port_deallocate(kobj);
     ipc::port_destroy(self, wake);
   }
+
+  // Multi-watcher EVFILT_MACHPORT hooks across same-task sources and launchd + idle-exit
+  // daemon check-in / MACH_NOTIFY_PORT_DESTROYED recovery cycles.
+  {
+    static std::atomic<int> sup1_hits{0}, sup2_hits{0};
+    constexpr uint64_t kSup1 = 0xd00d1001ULL, kSup2 = 0xd00d1002ULL;
+    constexpr uint64_t kDaemon1 = 0xd00d2001ULL, kDaemon2 = 0xd00d2002ULL;
+    ipc::set_ready_batch_hook([](const uint64_t* cookies, int count) {
+      for (int i = 0; i < count; ++i) {
+        if (cookies[i] == kSup1) sup1_hits.fetch_add(1, std::memory_order_release);
+        if (cookies[i] == kSup2) sup2_hits.fetch_add(1, std::memory_order_release);
+      }
+    });
+
+    const int me = ipc::current_task();
+    auto send_copy = [](uint32_t port, uint32_t id) {
+      uint8_t msg[24] = {};
+      uint32_t bits = 19 /*COPY_SEND*/, sz = sizeof msg;
+      memcpy(msg, &bits, 4);
+      memcpy(msg + 4, &sz, 4);
+      memcpy(msg + 8, &port, 4);
+      memcpy(msg + 20, &id, 4);
+      trap::Ctx ctx{};
+      ipc::MsgArgs a{};
+      a.options = 1;
+      a.bits = bits;
+      a.send_size = sz;
+      a.remote = port;
+      a.id = id;
+      a.buf = reinterpret_cast<uint64_t>(msg);
+      return ipc::mach_msg(ctx, a) == ipc::MACH_MSG_SUCCESS;
+    };
+    uint32_t svc = ipc::port_allocate(1), pd = ipc::port_allocate(1), type = 0, prev = 0;
+    check(svc && pd && ipc::port_insert_right(svc, svc, 20 /*MAKE_SEND*/) == 0,
+          "machservice hook: supervisor service and notify ports");
+
+    // 1. Two independent watches in the same task both fire, and clearing one leaves the other.
+    check(ipc::set_ready_hook(svc, [](uint64_t) {}, kSup1) != 0 &&
+              ipc::set_ready_hook(svc, [](uint64_t) {}, kSup2) != 0,
+          "machservice hook: install two supervisor watches");
+    sup1_hits.store(0, std::memory_order_release);
+    sup2_hits.store(0, std::memory_order_release);
+    check(send_empty(svc, 0x8100), "machservice hook: send to dual-watched port");
+    for (int w = 0; w < 200 && (sup1_hits.load(std::memory_order_acquire) < 1 ||
+                                sup2_hits.load(std::memory_order_acquire) < 1);
+         ++w)
+      usleep(2000);
+    uint8_t rcv[128] = {};
+    uint32_t osz = 0;
+    check(sup1_hits.load(std::memory_order_acquire) == 1 &&
+              sup2_hits.load(std::memory_order_acquire) == 1 &&
+              ipc::receive_into(svc, 2, reinterpret_cast<uint64_t>(rcv), sizeof rcv, &osz) == 0,
+          "machservice hook: both same-task watches fire");
+    ipc::clear_ready_hook(svc, kSup2);
+    sup1_hits.store(0, std::memory_order_release);
+    sup2_hits.store(0, std::memory_order_release);
+    check(send_empty(svc, 0x8101), "machservice hook: send after clearing second watch");
+    for (int w = 0; w < 200 && sup1_hits.load(std::memory_order_acquire) < 1; ++w) usleep(2000);
+    check(sup1_hits.load(std::memory_order_acquire) == 1 &&
+              sup2_hits.load(std::memory_order_acquire) == 0 &&
+              ipc::receive_into(svc, 2, reinterpret_cast<uint64_t>(rcv), sizeof rcv, &osz) == 0,
+          "machservice hook: surviving watch stays active after sibling clear");
+
+    // 2. Daemon checks in (MOVE_RECEIVE with MACH_NOTIFY_PORT_DESTROYED armed), installs its
+    // own watch in a child process, serves a request, then exits (idle-exit); supervisor's
+    // dormant watch survives both the daemon's watch and kill_port's pd_notify rescue.
+    const int32_t dpid1 = 711;
+    int daemon1 = ipc::task_create_for_spawn(dpid1, me);
+    uint32_t tp1 = ipc::task_port_name(daemon1, dpid1);
+    constexpr uint32_t kDaemonName = 0x2003;
+    check(daemon1 >= 0 && tp1 &&
+              ipc::port_request_notification(svc, 69 /*PORT_DESTROYED*/, 0, pd,
+                                             21 /*MAKE_SEND_ONCE*/, &prev) == 0 &&
+              prev == 0 &&
+              ipc::port_insert_right_task(tp1, kDaemonName, svc, 16 /*MOVE_RECEIVE*/) == 0 &&
+              ipc::port_type(svc, &type) == 0 && type == ipc::TYPE_SEND,
+          "machservice hook: hand receive right to checked-in daemon");
+    sup1_hits.store(0, std::memory_order_release);
+
+    int ready_p[2] = {-1, -1}, done_p[2] = {-1, -1};
+    check(pipe(ready_p) == 0 && pipe(done_p) == 0, "machservice hook: pipes");
+    pid_t c1 = fork();
+    if (c1 == 0) {
+      close(ready_p[0]);
+      close(done_p[0]);
+      ipc::become_task(daemon1);
+      static std::atomic<int> d_hits{0};
+      ipc::set_ready_batch_hook([](const uint64_t* cookies, int count) {
+        for (int i = 0; i < count; ++i)
+          if (cookies[i] == kDaemon1) d_hits.fetch_add(1, std::memory_order_release);
+      });
+      if (!ipc::set_ready_hook(kDaemonName, [](uint64_t) {}, kDaemon1)) _exit(2);
+      uint8_t ok = 1;
+      if (write(ready_p[1], &ok, 1) != 1) _exit(3);
+      for (int w = 0; w < 400 && d_hits.load(std::memory_order_acquire) < 1; ++w) usleep(2000);
+      if (d_hits.load(std::memory_order_acquire) != 1) _exit(4);
+      uint8_t drcv[128] = {};
+      uint32_t dsz = 0, mid = 0;
+      if (ipc::receive_into(kDaemonName, 2, reinterpret_cast<uint64_t>(drcv), sizeof drcv, &dsz) != 0)
+        _exit(5);
+      memcpy(&mid, drcv + 20, 4);
+      if (mid != 0x8102) _exit(6);
+      if (write(done_p[1], &ok, 1) != 1) _exit(7);
+      _exit(0);
+    }
+    close(ready_p[1]);
+    close(done_p[1]);
+    uint8_t sig = 0;
+    check(c1 > 0 && read(ready_p[0], &sig, 1) == 1, "machservice hook: daemon installed its own watch");
+    check(send_copy(svc, 0x8102), "machservice hook: send request to checked-in daemon");
+    int st1 = 0;
+    check(read(done_p[0], &sig, 1) == 1 && waitpid(c1, &st1, 0) == c1 && WIFEXITED(st1) &&
+              WEXITSTATUS(st1) == 0,
+          "machservice hook: daemon watch woke and served request");
+    close(ready_p[0]);
+    close(done_p[0]);
+    check(sup1_hits.load(std::memory_order_acquire) == 0,
+          "machservice hook: supervisor watch stayed dormant while daemon held receive right");
+
+    ipc::task_destroy(daemon1, dpid1);
+    ipc::port_deallocate(tp1);
+    uint32_t pd_id = 0, recovered = 0;
+    check(ipc::receive_into(pd, 2, reinterpret_cast<uint64_t>(rcv), sizeof rcv, &osz) == 0 &&
+              (memcpy(&pd_id, rcv + 20, 4), memcpy(&recovered, rcv + 28, 4),
+               pd_id == 69 && recovered == svc) &&
+              ipc::port_type(svc, &type) == 0 && type == (ipc::TYPE_SEND | ipc::TYPE_RECEIVE),
+          "machservice hook: supervisor recovers receive right via PORT_DESTROYED");
+
+    sup1_hits.store(0, std::memory_order_release);
+    check(send_copy(svc, 0x8103), "machservice hook: post-idle-exit client sends to service");
+    for (int w = 0; w < 200 && sup1_hits.load(std::memory_order_acquire) < 1; ++w) usleep(2000);
+    check(sup1_hits.load(std::memory_order_acquire) == 1 &&
+              ipc::receive_into(svc, 2, reinterpret_cast<uint64_t>(rcv), sizeof rcv, &osz) == 0,
+          "machservice hook: supervisor watch wakes immediately after daemon idle-exit");
+
+    // 3. Message arriving while R_RECEIVE is in transit inside PORT_DESTROYED wakes the
+    // supervisor via hook_on_arrival as soon as the notification is unpacked.
+    const int32_t dpid2 = 712;
+    int daemon2 = ipc::task_create_for_spawn(dpid2, me);
+    uint32_t tp2 = ipc::task_port_name(daemon2, dpid2);
+    check(daemon2 >= 0 && tp2 &&
+              ipc::port_request_notification(svc, 69 /*PORT_DESTROYED*/, 0, pd,
+                                             21 /*MAKE_SEND_ONCE*/, &prev) == 0 &&
+              prev == 0 &&
+              ipc::port_insert_right_task(tp2, kDaemonName, svc, 16 /*MOVE_RECEIVE*/) == 0,
+          "machservice hook: second daemon check-in");
+    pid_t c2 = fork();
+    if (c2 == 0) {
+      ipc::become_task(daemon2);
+      if (!ipc::set_ready_hook(kDaemonName, [](uint64_t) {}, kDaemon2)) _exit(2);
+      if (ipc::port_destroy(daemon2, kDaemonName) != 0) _exit(3);
+      _exit(0);
+    }
+    int st2 = 0;
+    check(c2 > 0 && waitpid(c2, &st2, 0) == c2 && WIFEXITED(st2) && WEXITSTATUS(st2) == 0,
+          "machservice hook: second daemon destroys checked-in port cleanly");
+    ipc::task_destroy(daemon2, dpid2);
+    ipc::port_deallocate(tp2);
+
+    sup1_hits.store(0, std::memory_order_release);
+    check(send_copy(svc, 0x8104), "machservice hook: client message queued while right in transit");
+    usleep(30000);
+    check(sup1_hits.load(std::memory_order_acquire) == 0,
+          "machservice hook: supervisor not woken before unpacking PORT_DESTROYED");
+    check(ipc::receive_into(pd, 2, reinterpret_cast<uint64_t>(rcv), sizeof rcv, &osz) == 0 &&
+              (memcpy(&pd_id, rcv + 20, 4), memcpy(&recovered, rcv + 28, 4),
+               pd_id == 69 && recovered == svc),
+          "machservice hook: unpack second PORT_DESTROYED");
+    for (int w = 0; w < 200 && sup1_hits.load(std::memory_order_acquire) < 1; ++w) usleep(2000);
+    check(sup1_hits.load(std::memory_order_acquire) == 1 &&
+              ipc::receive_into(svc, 2, reinterpret_cast<uint64_t>(rcv), sizeof rcv, &osz) == 0,
+          "machservice hook: hook_on_arrival wakes supervisor for in-flight message");
+
+    ipc::clear_ready_hook(svc, kSup1);
+    ipc::port_destroy(me, svc);
+    ipc::port_destroy(me, pd);
+  }
+
+  calendar_notifications();
+
   if (failures) {
     fprintf(stderr, "msgtest: %d failed\n", failures);
     return 1;

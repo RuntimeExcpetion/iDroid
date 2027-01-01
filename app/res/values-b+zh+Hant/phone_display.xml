@@ -1,26 +1,24 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="phone_display">顯示</string>
-    <string name="display_next_boot">下次在 iPhone 上啟動時生效。</string>
     <string name="phone_zoom">介面大小</string>
     <string name="phone_quality">渲染質量</string>
     <string name="phone_pixel_perfect">像素對點顯示</string>
     <string name="phone_pixel_perfect_detail">視窗夠大時，iPhone 畫面會以 1:1 比例置中顯示，周圍留黑邊。視窗較小時，畫面會縮小以符合視窗大小。</string>
-    <string name="phone_points">寬 %1$d 點 · 點數越少，介面越大</string>
+    <string name="phone_zoom_detail">點數越少，介面越大</string>
     <string name="phone_points_native">寬 %1$d 點 · 以 3× 渲染時符合此螢幕的解析度</string>
     <string name="settings_dynamic_island">動態島</string>
     <string name="settings_dynamic_island_off">關閉</string>
     <string name="settings_dynamic_island_activities">有即時動態時顯示</string>
     <string name="settings_dynamic_island_always">始終顯示</string>
-    <string name="settings_dynamic_island_detail">由 iOS 自己顯示動態島，取代 iPhone 14 的瀏海，大小隨介面大小而定。「有即時動態時顯示」只在有即時動態時出現；「始終顯示」在閒置時也顯示藥丸，與 iPhone 一致。下次在 iPhone 上啟動時生效。</string>
     <string name="phone_points_auto">自動 · %1$d 點（%3$d× 下 %2$s，符合螢幕）</string>
     <string name="phone_points_auto_native">自動 · %1$d 點（%3$d× 下 %2$s，原生 1:1）</string>
     <string name="phone_points_auto_min">自動 · %1$d 點（%3$d× 下 %2$s，最小寬度）</string>
     <string name="phone_points_auto_fallback">自動 · %1$d 點（%3$d× 下 %2$s）</string>
     <string name="phone_points_auto_cpu">自動 · %1$d 點（CPU 2× 下 %2$s）</string>
     <string name="settings_lock_screen">鎖定畫面</string>
-    <string name="settings_lock_screen_detail">離開 iDroid 或安卓螢幕熄滅時鎖定 iOS，返回時喚醒到 iOS 自己的鎖定畫面。上滑解鎖。訪客沒有密碼，這不提供保護；請依靠安卓的鎖定畫面。開關後請重新啟動 iOS。</string>
+    <string name="settings_lock_screen_detail">離開 iDroid 或安卓螢幕熄滅時鎖定 iOS，返回時喚醒到 iOS 自己的鎖定畫面。訪客沒有密碼，這不提供保護；請依靠安卓的鎖定畫面。</string>
     <string name="phone_points_iphone14">iPhone 14 · 390 × 844 pt（適用於鍵盤遮擋的 App）</string>
     <string name="phone_immersive">沉浸模式</string>
-    <string name="phone_immersive_detail">在比 21:9 更修長（最高 22.5:9）的手機上為 iPhone 版面提供更多垂直空間，使畫面保持比例並填滿螢幕，避免黑邊。iPhone 14 介面尺寸預設仍維持 390 × 844 pt，因此該選項仍可能留有黑邊。下次啟動 iPhone 時生效。點對點顯示仍以 1:1 置中，可能保留黑邊。</string>
+    <string name="phone_immersive_detail">在比 21:9 更修長（最高 22.5:9）的手機上為 iPhone 版面提供更多垂直空間，使畫面保持比例並填滿螢幕，避免黑邊。</string>
 </resources>

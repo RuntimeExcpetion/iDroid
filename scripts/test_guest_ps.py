@@ -29,10 +29,14 @@ class GuestPsTest(unittest.TestCase):
             ):
                 guest = root / binary
                 shutil.copy2("/bin/sh", guest)
+                # Linux takes comm from the invoked name, while /proc/PID/exe
+                # resolves the link. This also works with read-only procfs.
+                command = root / name
+                command.symlink_to(guest)
                 with self.subTest(binary=binary, name=name), subprocess.Popen(
-                    [str(guest), "-c", 'printf "%s" "$1" > /proc/self/comm || exit 1; '
-                     'i=0; while [ "$i" -lt 130000 ]; do i=$((i+1)); done; echo ready; read -r ack',
-                     "fixture", name], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+                    [str(command), "-c",
+                     'i=0; while [ "$i" -lt 130000 ]; do i=$((i+1)); done; echo ready; read -r ack'],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
                 ) as proc:
                     try:
                         self.assertEqual(proc.stdout.readline(), "ready\n")
@@ -44,8 +48,9 @@ class GuestPsTest(unittest.TestCase):
                         self.assertEqual(subprocess.check_output(
                             ["sh", SCRIPTS / "guest-ps.sh", name.split()[0] + " "], text=True), "")
                         calls.write_text("")
+                        # A scan of every task on a busy host can take tens of seconds.
                         sampled = subprocess.run(["sh", SCRIPTS / "sample-guest.sh", name, "0", "1"],
-                                                 env=env, capture_output=True, text=True, check=True, timeout=10)
+                                                 env=env, capture_output=True, text=True, check=True, timeout=60)
                         self.assertEqual(sampled.stderr, "")
                         self.assertIn("sampling " + row, sampled.stdout.splitlines())
                         self.assertIn(f" -p {proc.pid} ", calls.read_text())

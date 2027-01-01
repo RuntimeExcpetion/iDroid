@@ -138,6 +138,57 @@ enum LogicTests {
             expect(false, "a failed pwd_mkdb is reported")
         } catch is Failed {}
         expectEqual(try accounts.state(), .outdated, "a failed pwd_mkdb changes nothing")
+
+        // A guest clock behind the databases leaves master.passwd older than
+        // pwd.db/spwd.db after a login-shell rewrite; comparing master.passwd
+        // against passwd catches the drift and self-heals on rebuild.
+        func writeText(_ name: String, _ text: String, at seconds: Double) throws {
+            let file = etc.appendingPathComponent(name)
+            try Data(text.utf8).write(to: file)
+            try files.setAttributes([.modificationDate: Date(timeIntervalSince1970: seconds)], ofItemAtPath: file.path)
+        }
+        let masterZsh = """
+        # comment
+        nobody:*:-2:-2::0:0:Unprivileged User:/var/empty:/usr/bin/false
+        root:/smx7MYTQIi2M:0:0::0:0:System Administrator:/var/root:/usr/bin/zsh
+        mobile:/smx7MYTQIi2M:501:501::0:0:Mobile User:/var/mobile:/usr/bin/zsh
+
+        """
+        let passwdSh = """
+        nobody:*:4294967294:4294967294:Unprivileged User:/var/empty:/usr/bin/false
+        root:*:0:0:System Administrator:/var/root:/bin/sh
+        mobile:*:501:501:Mobile User:/var/mobile:/bin/sh
+
+        """
+        let passwdZsh = """
+        nobody:*:4294967294:4294967294:Unprivileged User:/var/empty:/usr/bin/false
+        root:*:0:0:System Administrator:/var/root:/usr/bin/zsh
+        mobile:*:501:501:Mobile User:/var/mobile:/usr/bin/zsh
+
+        """
+        try writeText("master.passwd", masterZsh, at: 700)
+        try writeText("passwd", passwdSh, at: 800)
+        try write("pwd.db", at: 800)
+        try write("spwd.db", at: 800)
+        expectEqual(try accounts.state(), .outdated, "shell mismatch with older master.passwd is outdated")
+        try accounts.rebuild {
+            try writeText("passwd", passwdZsh, at: 850)
+            try write("pwd.db", at: 850)
+            try write("spwd.db", at: 850)
+        }
+        expectEqual(try accounts.state(), .current, "synced passwd and databases settle to current (signed -2 == 4294967294)")
+
+        // Non-UTF-8 bytes in a comment must not mark synced databases outdated or hold SSH back.
+        var nonUTF8Master = Data([0x23, 0x20, 0xFF, 0xFE, 0x0A])
+        nonUTF8Master.append(Data(masterZsh.utf8))
+        let masterURL = etc.appendingPathComponent("master.passwd")
+        try nonUTF8Master.write(to: masterURL)
+        try files.setAttributes([.modificationDate: Date(timeIntervalSince1970: 900)], ofItemAtPath: masterURL.path)
+        try writeText("passwd", passwdZsh, at: 900)
+        try write("pwd.db", at: 900)
+        try write("spwd.db", at: 900)
+        expectEqual(try accounts.state(), .current, "non-UTF-8 comment stays current")
+        expectEqual(accounts.startable(jobs), jobs, "SSH stays startable with non-UTF-8 comment")
     }
 
     /// The completed-bootstrap record and its conversion from earlier JSON.

@@ -1,0 +1,304 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: weishu <twsxtd@gmail.com>
+Date: Wed, 30 Dec 2026 11:18:11 +0800
+Subject: [PATCH] panvk: allocate tess_heap lazily on first tessellated draw
+
+panvk_per_arch(create_device)() previously allocated device->tess_heap
+(PANVK_TESS_HEAP_SIZE = 64 MiB) up front at vkCreateDevice time. On
+PAN_ARCH >= 9 (Valhall JM v9 and CSF v10+), tess_heap is committed
+without PAN_KMOD_BO_FLAG_ALLOC_ON_FAULT, permanently pinning 64 MiB of
+unmovable /dev/mali0 GPU memory whenever tessellationShader is enabled
+even if the application never issues a tessellated draw.
+
+Follow the same lazy-initialization pattern already used for CSF
+poly_heap: guard device->tess_heap.bo with tess_heap.init_lock and
+acquire/release atomics in panvk_per_arch(device_get_tess_heap)(),
+allocating the BO only on the first tessellated draw across JM (v6/v7,
+v9) and CSF (v10+). Propagate allocation failures via
+vk_command_buffer_set_error().
+
+Upstream-Status: Pending
+Signed-off-by: weishu <twsxtd@gmail.com>
+---
+ src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c | 15 ++++-
+ src/panfrost/vulkan/jm/panvk_v9_cmd_draw.c  | 15 ++++-
+ src/panfrost/vulkan/jm/panvk_vX_cmd_draw.c  | 15 ++++-
+ src/panfrost/vulkan/panvk_device.h          | 12 +++-
+ src/panfrost/vulkan/panvk_vX_device.c       | 73 +++++++++++++++------
+ 5 files changed, 98 insertions(+), 32 deletions(-)
+
+diff --git a/src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c b/src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c
+index 4891b413559bf2f9609c6bdd65a3d530dddfa916..a2402fcf52b5c853524176f867b723157ce531c1 100644
+--- a/src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c
++++ b/src/panfrost/vulkan/csf/panvk_vX_cmd_draw.c
+@@ -4248,7 +4248,7 @@ tess_draw(struct panvk_cmd_buffer *cmdbuf, const struct panvk_draw_info *draw, u
+    const struct panvk_shader *tes_shader = cmdbuf->state.gfx.tess.tes;
+    const struct panvk_shader *gs_shader = cmdbuf->state.gfx.gs.app_shader;
+ 
+-   if (!tcs_shader || !tes_shader || !dev->tess_heap)
++   if (!tcs_shader || !tes_shader)
+       return;
+ 
+    const struct panvk_shader_variant *vs = panvk_shader_hw_variant(cmdbuf->state.gfx.vs.shader);
+@@ -4265,6 +4265,15 @@ tess_draw(struct panvk_cmd_buffer *cmdbuf, const struct panvk_draw_info *draw, u
+        !panvk_priv_mem_check_alloc(rast->code_mem))
+       return;
+ 
++   struct panvk_priv_bo *tess_heap = NULL;
++   VkResult tess_res = panvk_per_arch(device_get_tess_heap)(dev, &tess_heap);
++   if (tess_res != VK_SUCCESS) {
++      vk_command_buffer_set_error(&cmdbuf->vk, tess_res);
++      return;
++   }
++   if (!tess_heap)
++      return;
++
+    const bool indexed = draw->index.index_size != 0;
+    const bool indirect = draw->indirect.buffer_dev_addr != 0;
+    const uint32_t pcp = MAX2(dyn->ts.patch_control_points, 1);
+@@ -4389,14 +4398,14 @@ tess_draw(struct panvk_cmd_buffer *cmdbuf, const struct panvk_draw_info *draw, u
+    const uint64_t params = blob.gpu + params_off;
+    const uint64_t out = blob.gpu + out_off;
+    struct poly_heap *heap = (struct poly_heap *)((uint8_t *)blob.cpu + heap_off);
+-   heap->base = dev->tess_heap->addr.dev;
++   heap->base = tess_heap->addr.dev;
+    heap->bottom = 0;
+    heap->size = PANVK_TESS_HEAP_SIZE;
+ 
+    struct poly_tess_params *p = (struct poly_tess_params *)((uint8_t *)blob.cpu + params_off);
+    *p = (struct poly_tess_params){
+       .heap = blob.gpu + heap_off,
+-      .patch_coord_buffer = dev->tess_heap->addr.dev,
++      .patch_coord_buffer = tess_heap->addr.dev,
+       .coord_allocs = blob.gpu + coord_off,
+       .out_draws = blob.gpu + draws_off,
+       .tcs_buffer = blob.gpu,
+diff --git a/src/panfrost/vulkan/jm/panvk_v9_cmd_draw.c b/src/panfrost/vulkan/jm/panvk_v9_cmd_draw.c
+index fa3edb912b214b603fdf29a67701d97f069ae8f9..499954d20c71fa8dde3fc8bf3adf564b3e42f65b 100644
+--- a/src/panfrost/vulkan/jm/panvk_v9_cmd_draw.c
++++ b/src/panfrost/vulkan/jm/panvk_v9_cmd_draw.c
+@@ -1745,7 +1745,7 @@ tess_draw(struct panvk_cmd_buffer *cmdbuf, const struct panvk_draw_info *draw)
+    const struct panvk_shader *tes_shader = cmdbuf->state.gfx.tess.tes;
+    const struct panvk_shader *gs_shader = cmdbuf->state.gfx.gs.app_shader;
+ 
+-   if (!tcs_shader || !tes_shader || !dev->tess_heap)
++   if (!tcs_shader || !tes_shader)
+       return;
+ 
+    const struct panvk_shader_variant *vs = panvk_shader_hw_variant(cmdbuf->state.gfx.vs.shader);
+@@ -1761,6 +1761,15 @@ tess_draw(struct panvk_cmd_buffer *cmdbuf, const struct panvk_draw_info *draw)
+        !panvk_priv_mem_check_alloc(rast->spd))
+       return;
+ 
++   struct panvk_priv_bo *tess_heap = NULL;
++   VkResult tess_res = panvk_per_arch(device_get_tess_heap)(dev, &tess_heap);
++   if (tess_res != VK_SUCCESS) {
++      vk_command_buffer_set_error(&cmdbuf->vk, tess_res);
++      return;
++   }
++   if (!tess_heap)
++      return;
++
+    const bool indexed = draw->index.index_size != 0;
+    const bool indirect = draw->indirect.buffer_dev_addr != 0;
+    const uint32_t pcp = MAX2(dyn->ts.patch_control_points, 1);
+@@ -1904,7 +1913,7 @@ tess_draw(struct panvk_cmd_buffer *cmdbuf, const struct panvk_draw_info *draw)
+       if (!h.gpu)
+          return;
+       struct poly_heap *heap = h.cpu;
+-      heap->base = dev->tess_heap->addr.dev;
++      heap->base = tess_heap->addr.dev;
+       heap->bottom = 0;
+       heap->size = PANVK_TESS_HEAP_SIZE;
+       batch->tess_heap = h.gpu;
+@@ -1915,7 +1924,7 @@ tess_draw(struct panvk_cmd_buffer *cmdbuf, const struct panvk_draw_info *draw)
+    struct poly_tess_params *p = (struct poly_tess_params *)((uint8_t *)blob.cpu + params_off);
+    *p = (struct poly_tess_params){
+       .heap = batch->tess_heap,
+-      .patch_coord_buffer = dev->tess_heap->addr.dev,
++      .patch_coord_buffer = tess_heap->addr.dev,
+       .coord_allocs = blob.gpu + coord_off,
+       .out_draws = blob.gpu + draws_off,
+       .tcs_buffer = blob.gpu,
+diff --git a/src/panfrost/vulkan/jm/panvk_vX_cmd_draw.c b/src/panfrost/vulkan/jm/panvk_vX_cmd_draw.c
+index a5fb0ab01c50f2e13ffe63b31065e8cc482984e0..1423d3cc5388b2355951e44da23752be6e381ebd 100644
+--- a/src/panfrost/vulkan/jm/panvk_vX_cmd_draw.c
++++ b/src/panfrost/vulkan/jm/panvk_vX_cmd_draw.c
+@@ -2192,7 +2192,16 @@ emit_tess_jobs(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_data *draw,
+       panvk_shader_only_variant(cmdbuf->state.gfx.tess.tcs);
+    const struct vk_dynamic_graphics_state *dyn = &cmdbuf->vk.dynamic_graphics_state;
+ 
+-   if (!panvk_priv_mem_check_alloc(tcs->rsd) || !dev->tess_heap)
++   if (!panvk_priv_mem_check_alloc(tcs->rsd))
++      return 0;
++
++   struct panvk_priv_bo *tess_heap = NULL;
++   VkResult result = panvk_per_arch(device_get_tess_heap)(dev, &tess_heap);
++   if (result != VK_SUCCESS) {
++      vk_command_buffer_set_error(&cmdbuf->vk, result);
++      return 0;
++   }
++   if (!tess_heap)
+       return 0;
+ 
+    /* An indirect draw sizes the patch arrays and the tess control grid on the GPU
+@@ -2215,7 +2224,7 @@ emit_tess_jobs(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_data *draw,
+       if (!h.gpu)
+          return 0;
+       struct poly_heap *heap = h.cpu;
+-      heap->base = dev->tess_heap->addr.dev;
++      heap->base = tess_heap->addr.dev;
+       heap->bottom = 0;
+       heap->size = PANVK_TESS_HEAP_SIZE;
+       batch->tess_heap = h.gpu;
+@@ -2245,7 +2254,7 @@ emit_tess_jobs(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_data *draw,
+    struct poly_tess_params *p = (struct poly_tess_params *)((uint8_t *)blob.cpu + params_off);
+    *p = (struct poly_tess_params){
+       .heap = batch->tess_heap,
+-      .patch_coord_buffer = dev->tess_heap->addr.dev,
++      .patch_coord_buffer = tess_heap->addr.dev,
+       .coord_allocs = blob.gpu + coord_off,
+       .out_draws = blob.gpu + draws_off,
+       .tcs_buffer = blob.gpu,
+diff --git a/src/panfrost/vulkan/panvk_device.h b/src/panfrost/vulkan/panvk_device.h
+index 96f60edd6fa170fd973b866a929063bce9d8371a..a91f6ab18c10c410d6979dc1b46724167885b978 100644
+--- a/src/panfrost/vulkan/panvk_device.h
++++ b/src/panfrost/vulkan/panvk_device.h
+@@ -86,9 +86,13 @@ struct panvk_device {
+       struct list_head retired;
+    } tls_stack;
+    struct panvk_priv_bo *sample_positions;
+-   /* v6/v7 tessellation: the domain points and index buffers the tessellator writes, reused by
+-    * every batch (see panlib_tess_prefix_sum). */
+-   struct panvk_priv_bo *tess_heap;
++   /* Tessellation: the domain points and index buffers the tessellator writes,
++    * allocated lazily on the first tessellated draw and reused by every batch
++    * (see panlib_tess_prefix_sum). */
++   struct {
++      simple_mtx_t init_lock;
++      struct panvk_priv_bo *bo;
++   } tess_heap;
+ 
+    /* v6/v7: the internal geometry shaders that draw triangles as lines ([0]) or points ([1]) for
+     * VK_POLYGON_MODE_LINE/POINT, built on first use (panvk_per_arch(polygon_mode_gs)). */
+@@ -358,6 +362,8 @@ VkResult panvk_per_arch(init_tiler_oom)(struct panvk_device *device);
+ #endif
+ 
+ VkResult panvk_per_arch(device_init_poly_heap)(struct panvk_device *dev);
++VkResult panvk_per_arch(device_get_tess_heap)(struct panvk_device *dev,
++                                              struct panvk_priv_bo **bo_out);
+ #endif
+ 
+ #endif
+diff --git a/src/panfrost/vulkan/panvk_vX_device.c b/src/panfrost/vulkan/panvk_vX_device.c
+index eb5451cf879df9e21adf9c6a6d31097da083ff30..3e7c914b70ea731f216f2fc9b3d559b67dcbee8b 100644
+--- a/src/panfrost/vulkan/panvk_vX_device.c
++++ b/src/panfrost/vulkan/panvk_vX_device.c
+@@ -209,6 +209,51 @@ panvk_per_arch(device_init_poly_heap)(struct panvk_device *dev)
+ #endif
+ }
+ 
++VkResult
++panvk_per_arch(device_get_tess_heap)(struct panvk_device *dev,
++                                     struct panvk_priv_bo **bo_out)
++{
++   struct panvk_priv_bo *bo = p_atomic_read(&dev->tess_heap.bo);
++   if (likely(bo)) {
++      *bo_out = bo;
++      return VK_SUCCESS;
++   }
++
++#if PAN_ARCH >= 9
++   if (!dev->vk.enabled_features.tessellationShader) {
++      *bo_out = NULL;
++      return VK_SUCCESS;
++   }
++#endif
++
++   simple_mtx_lock(&dev->tess_heap.init_lock);
++   bo = p_atomic_read(&dev->tess_heap.bo);
++   if (!bo) {
++#if PAN_ARCH < 9
++      const uint32_t flags =
++         PAN_KMOD_BO_FLAG_NO_MMAP | PAN_KMOD_BO_FLAG_ALLOC_ON_FAULT;
++#else
++      /* Committed up front on the first tessellated draw: panthor has no
++       * grow-on-fault memory, and the tessellator's allocations stay inside it
++       * (panlib_tess_prefix_sum). v9 commits it too, as the tessellation path
++       * it shares with CSF was tested that way. */
++      const uint32_t flags = PAN_KMOD_BO_FLAG_NO_MMAP;
++#endif
++      VkResult result = panvk_priv_bo_create(
++         dev, PANVK_TESS_HEAP_SIZE, flags, VK_SYSTEM_ALLOCATION_SCOPE_DEVICE,
++         &bo);
++      if (result != VK_SUCCESS) {
++         simple_mtx_unlock(&dev->tess_heap.init_lock);
++         *bo_out = NULL;
++         return result;
++      }
++      p_atomic_set(&dev->tess_heap.bo, bo);
++   }
++   simple_mtx_unlock(&dev->tess_heap.init_lock);
++   *bo_out = bo;
++   return VK_SUCCESS;
++}
++
+ static VkResult
+ panvk_meta_cmd_bind_map_buffer(struct vk_command_buffer *cmd,
+                                struct vk_meta_device *meta, VkBuffer buf,
+@@ -724,6 +769,7 @@ panvk_per_arch(create_device)(struct panvk_physical_device *physical_device,
+    util_dynarray_init(&device->xfb_gs, NULL);
+    simple_mtx_init(&device->tls_stack.lock, mtx_plain);
+    list_inithead(&device->tls_stack.retired);
++   simple_mtx_init(&device->tess_heap.init_lock, mtx_plain);
+ 
+    panvk_device_init_mempools(device);
+ 
+@@ -752,24 +798,9 @@ panvk_per_arch(create_device)(struct panvk_physical_device *physical_device,
+    }
+ #endif
+ 
+-#if PAN_ARCH < 9
+-   result = panvk_priv_bo_create(
+-      device, PANVK_TESS_HEAP_SIZE,
+-      PAN_KMOD_BO_FLAG_NO_MMAP | PAN_KMOD_BO_FLAG_ALLOC_ON_FAULT,
+-      VK_SYSTEM_ALLOCATION_SCOPE_DEVICE, &device->tess_heap);
+-   if (result != VK_SUCCESS)
+-      goto err_free_priv_bos;
+-#else
+-   /* Committed up front: panthor has no grow-on-fault memory, and the tessellator's allocations
+-    * stay inside it (panlib_tess_prefix_sum). Only for devices that can tessellate. v9 commits
+-    * it too, as the tessellation path it shares with CSF was tested that way. */
+-   if (device->vk.enabled_features.tessellationShader) {
+-      result = panvk_priv_bo_create(device, PANVK_TESS_HEAP_SIZE, PAN_KMOD_BO_FLAG_NO_MMAP,
+-                                    VK_SYSTEM_ALLOCATION_SCOPE_DEVICE, &device->tess_heap);
+-      if (result != VK_SUCCESS)
+-         goto err_free_priv_bos;
+-   }
+-#endif
++   /* device->tess_heap.bo is allocated lazily on the first tessellated draw in
++    * panvk_per_arch(device_get_tess_heap)() so devices that enable
++    * tessellationShader without issuing tessellated draws do not pin 64 MiB. */
+ 
+    result = panvk_priv_bo_create(
+       device, pan_sample_positions_buffer_size(),
+@@ -897,7 +928,8 @@ err_free_priv_bos:
+ #if PAN_ARCH >= 10
+    simple_mtx_destroy(&device->poly_heap.init_lock);
+ #endif
+-   panvk_priv_bo_unref(device->tess_heap);
++   panvk_priv_bo_unref(device->tess_heap.bo);
++   simple_mtx_destroy(&device->tess_heap.init_lock);
+    panvk_priv_bo_unref(device->tiler_heap[0]);
+    panvk_priv_bo_unref(device->tiler_heap[1]);
+    panvk_device_cleanup_mempools(device);
+@@ -967,7 +999,8 @@ panvk_per_arch(destroy_device)(struct panvk_device *device,
+ #if PAN_ARCH >= 10
+    simple_mtx_destroy(&device->poly_heap.init_lock);
+ #endif
+-   panvk_priv_bo_unref(device->tess_heap);
++   panvk_priv_bo_unref(device->tess_heap.bo);
++   simple_mtx_destroy(&device->tess_heap.init_lock);
+    panvk_priv_bo_unref(device->tiler_heap[0]);
+    panvk_priv_bo_unref(device->tiler_heap[1]);
+    panvk_priv_bo_unref(device->sample_positions);

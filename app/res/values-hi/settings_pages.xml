@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">अनुमति है</string>
+    <string name="permission_denied">अनुमति नहीं है</string>
+    <string name="settings_rooms_detail">Android के लिए छोड़ी गई काली पट्टियाँ, ताकि वह iOS के लिए किए गए स्वाइप और टैप कम पकड़े।</string>
+    <string name="settings_audio_effects_detail">Dolby Atmos जैसे प्रभावों के लिए ध्वनि को Android के मिक्सर से भेजता है। यदि कंपन रिंगटोन से मेल न खाए तो बंद करें।</string>
+    <string name="settings_privilege_detail">Shizuku या रूट के साथ iOS, Android की सीमाओं के बिना Wi-Fi नेटवर्क खोज सकता है।</string>
+    <string name="settings_mac_keyboard_ways">दोनों बंद होने पर ऑन-स्क्रीन कीबोर्ड नहीं खोला जा सकता।</string>
+    <string name="settings_logs_privacy">लॉग में डिवाइस विवरण, फ़ाइलों के नाम और क्रैश रिपोर्ट हो सकती हैं। सार्वजनिक रूप से पोस्ट करने से पहले देख लें कि उनमें निजी जानकारी न हो।</string>
+    <string name="settings_packages_none">इंस्टॉल नहीं है</string>
+    <string name="mac_desktop_computer">कंप्यूटर</string>
+</resources>

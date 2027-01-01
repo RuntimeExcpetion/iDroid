@@ -14,6 +14,7 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <string_view>
 
 #include "codesign_parse.h"
 
@@ -309,6 +310,21 @@ inline bool path_within(const char* path, const char* prefix) {
   return len >= plen && memcmp(path, prefix, plen) == 0 && (len == plen || path[plen] == '/');
 }
 
+// The component of `norm` under the fixed parent prefix `parent`: an app's ID, for a container
+// or a bundle. False for the parent directory itself, or a path outside it.
+inline bool app_id_under(const char* norm, const char* parent, size_t plen, char* out, size_t cap) {
+  if (strncmp(norm, parent, plen) != 0 || norm[plen] == '\0') return false;
+  const char* id = norm + plen;
+  const char* slash = strchr(id, '/');
+  size_t id_len = slash ? static_cast<size_t>(slash - id) : strlen(id);
+  if (id_len == 0) return false;
+  size_t total = plen + id_len;
+  if (total + 1 > cap) return false;
+  memcpy(out, norm, total);
+  out[total] = '\0';
+  return true;
+}
+
 // Extracts the canonical app Data container root if `guest_path` lies within one:
 // - iOS:   /private/var/mobile/Containers/Data/Application/<ID>
 //          /private/var/containers/Data/Application/<ID>
@@ -320,23 +336,10 @@ inline bool extract_app_container_root(const char* guest_path, char* out, size_t
   char norm[kMaxSubjectLen];
   if (!normalize_guest_path(guest_path, norm, sizeof norm)) return false;
 
-  auto match_fixed_parent = [&](const char* parent, size_t plen) -> bool {
-    if (strncmp(norm, parent, plen) != 0 || norm[plen] == '\0') return false;
-    const char* id = norm + plen;
-    const char* slash = strchr(id, '/');
-    size_t id_len = slash ? static_cast<size_t>(slash - id) : strlen(id);
-    if (id_len == 0) return false;
-    size_t total = plen + id_len;
-    if (total + 1 > cap) return false;
-    memcpy(out, norm, total);
-    out[total] = '\0';
-    return true;
-  };
-
   static constexpr char kIosMobile[] = "/private/var/mobile/Containers/Data/Application/";
   static constexpr char kIosVar[] = "/private/var/containers/Data/Application/";
-  if (match_fixed_parent(kIosMobile, sizeof kIosMobile - 1)) return true;
-  if (match_fixed_parent(kIosVar, sizeof kIosVar - 1)) return true;
+  if (app_id_under(norm, kIosMobile, sizeof kIosMobile - 1, out, cap)) return true;
+  if (app_id_under(norm, kIosVar, sizeof kIosVar - 1, out, cap)) return true;
 
   // macOS: /Users/<user>/Library/Containers/<id>(/...)
   static constexpr char kUsers[] = "/Users/";
@@ -360,6 +363,25 @@ inline bool extract_app_container_root(const char* guest_path, char* out, size_t
     }
   }
   return false;
+}
+
+// Extracts the canonical app bundle root if `guest_path` lies within one:
+//   /private/var/containers/Bundle/Application/<ID>
+// An app's bundle holds the executable and the frameworks it loads, so it belongs to that app
+// as its Data container does, though it is not one.
+inline bool extract_app_bundle_root(const char* guest_path, char* out, size_t cap) {
+  if (!guest_path || !guest_path[0] || !out || cap < 2) return false;
+  char norm[kMaxSubjectLen];
+  if (!normalize_guest_path(guest_path, norm, sizeof norm)) return false;
+  static constexpr char kIosBundle[] = "/private/var/containers/Bundle/Application/";
+  if (!app_id_under(norm, kIosBundle, sizeof kIosBundle - 1, out, cap)) return false;
+  // RootHide's bootstrap sits in this tree under one fixed name that every process shares
+  // (guest/hooks/BootRoot.h), so it is not an app's bundle: its name carries the checksum
+  // codesign_parse.h validates.
+  const char* id = out + (sizeof kIosBundle - 1);
+  const char* slash = strchr(id, '/');
+  const std::string_view name(id, slash ? static_cast<size_t>(slash - id) : strlen(id));
+  return !idroid::trap::codesign_parse::is_roothide_dir_name(name);
 }
 
 inline bool is_protected_keychain_path(const char* canonical_guest_path) {
@@ -392,6 +414,7 @@ inline bool is_potentially_protected_path(const char* p, bool test_existence = f
   if (p[1] == '/' || strstr(p, "/..") != nullptr) return true;
   if (strncmp(p, "/private/var/mobile/Containers/Data/Application/", 48) == 0) return true;
   if (strncmp(p, "/private/var/containers/Data/Application/", 41) == 0) return true;
+  if (strncmp(p, "/private/var/containers/Bundle/Application/", 43) == 0) return true;
   if (strncmp(p, "/Users/", 7) == 0) return true;
   if (strncmp(p, "/private/var/Keychains", 22) == 0) return true;
   if (strncmp(p, "/private/var/keybags", 20) == 0) return true;
@@ -524,20 +547,24 @@ struct PolicyContext {
   uint32_t euid = 0;
   bool bypass_entitlement = false;
   const char* self_container = nullptr;
+  // The bundle the caller's executable is in (/private/var/containers/Bundle/Application/<ID>),
+  // when it has one: another app's bundle is not the caller's to write.
+  const char* self_bundle = nullptr;
   const ExtensionTable* extensions = nullptr;
   // The paths its executable's App Sandbox temporary-exception entitlements give it
   // (com.apple.security.temporary-exception.files.absolute-path.read-only/read-write), until exec.
   const ExtensionTable* grants = nullptr;
 };
 
-// Returns true when `guest_path` is a protected target (another app's Data container,
+// Returns true when `guest_path` is a protected target (another app's Data container or bundle,
 // /private/var/{Keychains,keybags}, or /Applications for "file-test-existence" probes)
-// relative to `self_container`, writing the normalized target path into `norm_out`.
-// Returns false when the path is unrestricted (including own container, AppGroups,
-// SystemGroups, and system paths).
+// relative to `self_container` and `self_bundle`, writing the normalized target path into
+// `norm_out`. Returns false when the path is unrestricted (including own container, own
+// bundle, AppGroups, SystemGroups, and system paths).
 inline bool target_requires_extension(const char* self_container, const char* guest_path,
                                       char* norm_out, size_t norm_cap,
-                                      bool test_existence = false) {
+                                      bool test_existence = false,
+                                      const char* self_bundle = nullptr) {
   char self_root[kMaxPathLen];
   if (!extract_app_container_root(self_container, self_root, sizeof self_root)) return false;
   if (!normalize_guest_path(guest_path, norm_out, norm_cap)) return false;
@@ -545,6 +572,12 @@ inline bool target_requires_extension(const char* self_container, const char* gu
   char target_root[kMaxPathLen];
   if (extract_app_container_root(norm_out, target_root, sizeof target_root)) {
     return strcmp(target_root, self_root) != 0;
+  }
+  // An app's bundle holds its executable and the frameworks it loads: another app's is not the
+  // caller's to write, though a bundle is not a Data container.
+  char target_bundle[kMaxPathLen];
+  if (extract_app_bundle_root(norm_out, target_bundle, sizeof target_bundle)) {
+    return !self_bundle || strcmp(target_bundle, self_bundle) != 0;
   }
   return is_protected_keychain_path(norm_out) ||
          (test_existence && is_app_sandbox_probe_path(norm_out));
@@ -561,7 +594,7 @@ inline bool should_deny_path(const PolicyContext& ctx, const char* guest_path, b
   if (ctx.euid == 0 || ctx.bypass_entitlement) return false;
   char norm[kMaxSubjectLen];
   if (!target_requires_extension(ctx.self_container, guest_path, norm, sizeof norm,
-                                 test_existence))
+                                 test_existence, ctx.self_bundle))
     return false;
   if (ctx.extensions && ctx.extensions->allows(norm, need_write)) return false;
   return !exception_grants_allow(ctx.grants, norm, need_write);
@@ -632,8 +665,7 @@ bool fd_denied(int fd, bool need_write);
 // (/Library/Apple where XProtect.bundle lives, and /private/var/protected/xprotect where
 // XProtect updates live). Both sandbox_check() queries and actual write syscalls deny
 // mutations here (even for euid == 0) so rootless_check_trusted() and filesystem enforcement
-// share one policy. Authorized Apple rootless updates are not bypassed until signature-checked
-// rootless entitlements exist.
+// share one policy. Apple's installers are let through by their signature (RootlessInstall).
 inline bool is_macos_sip_protected_path(const char* guest_path) {
   if (!guest_path || guest_path[0] != '/') return false;
   char norm[kMaxSubjectLen];
@@ -646,6 +678,21 @@ inline bool is_macos_sip_protected_path(const char* guest_path) {
   return pfx("/Library/Apple", 14) || pfx("/private/var/protected/xprotect", 31) ||
          pfx("/var/protected/xprotect", 23);
 }
+
+// com.apple.rootless.install and its .heritable form, as XNU's: the right to write to what System
+// Integrity Protection guards. Only a program of the sealed system volume has it by its
+// signature, for anybody can sign a program of their own with any entitlement here. The
+// heritable one goes on to the system's programs that its holder starts (system_installd's shove
+// and the packages' scripts), and ends at the first program from elsewhere.
+struct RootlessInstall {
+  bool may_write = false;
+  bool heritable = false;
+  RootlessInstall after_exec(bool sealed_program, bool install, bool install_heritable) const {
+    if (!sealed_program) return {};
+    const bool passes = heritable || install_heritable;
+    return {passes || install, passes};
+  }
+};
 
 inline bool should_deny_macos_sip_write(bool macos_ssv, const char* guest_path, bool need_write) {
   return macos_ssv && need_write && is_macos_sip_protected_path(guest_path);

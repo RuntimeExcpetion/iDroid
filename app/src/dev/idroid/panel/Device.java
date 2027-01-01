@@ -264,6 +264,13 @@ enum Device {
                 shortSide, longSide, navigation, immersive);
     }
 
+    /** Whether Immersive does something on this screen, or is on and may be turned off. */
+    static boolean offersImmersive(Context c) {
+        return phoneDisplay(c, PhoneDisplay.AUTO, 3).tall()
+                || c.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE)
+                        .getBoolean(PhoneDisplay.IMMERSIVE, false);
+    }
+
     /** {@link PhoneDisplay#cameraHole} of this phone, for a picture that begins at the panel's top. */
     @SuppressWarnings("deprecation")
     static String cameraHole(Context c, PhoneDisplay display) {
@@ -283,14 +290,14 @@ enum Device {
         // Rasterize through Region so standalone leading move-to anchors (e.g. "M 0,0 M ..."
         // in OEM cutoutSpec strings) do not pull hole.top down to 0 in Path.computeBounds().
         android.graphics.Path path = android.os.Build.VERSION.SDK_INT >= 31 ? cutout.getCutoutPath() : null;
-        // A rectangle in the edge is a window the camera sits in the middle of; any other outline,
-        // and the rectangles Android reports, end at the camera (#5583).
-        boolean window = false;
+        // A rectangle in the edge can be a window the camera sits in the middle of; any other
+        // outline, and the rectangles Android reports, end at the camera (#5583).
+        boolean rectangle = false;
         if (path != null) {
             android.graphics.Region region = new android.graphics.Region();
             if (region.setPath(path, new android.graphics.Region(0, 0, real.x, real.y))) {
                 hole.set(region.getBounds());
-                window = region.isRect();
+                rectangle = region.isRect();
             } else {
                 hole.set(rects.get(0));
             }
@@ -304,7 +311,7 @@ enum Device {
                 .getBoolean(PhoneDisplay.PIXEL_PERFECT, false)) return null;
         return PhoneDisplay.cameraHole(width, height, display == null ? 3 : display.scale,
                 navigationRoom(c, d, Math.max(real.x, real.y)), d.getRotation(), real.x, real.y,
-                hole.left, hole.top, hole.right, hole.bottom, window);
+                hole.left, hole.top, hole.right, hole.bottom, rectangle);
     }
 
     /** What a navigation bar that stays shown takes of `longSide` pixels, or 0. */

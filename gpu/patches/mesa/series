@@ -1,3 +1,5 @@
 u_gralloc-query-GraphicBufferMapper-modifier-in-fall.patch
 tu-commit-autotune-batches-only-after-successful-sub.patch
 tu-fix-rasterization-order-attachment-access-on-a7xx.patch
+tu-order-rasterization-order-reads-in-GMEM-on-a7xx.patch
+tu-order-rasterization-order-reads-in-GMEM-on-a6xx.patch

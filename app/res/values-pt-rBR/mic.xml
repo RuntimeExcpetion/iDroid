@@ -1,8 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="mic_input">Microfone</string>
-    <string name="mic_disabled">Desligado · Oculto do iOS. O áudio da câmera é atualizado na próxima reinicialização.</string>
-    <string name="mic_enabled">Ligado · Disponível enquanto o iDroid estiver em foco. O áudio da câmera é atualizado na próxima reinicialização.</string>
     <string name="mic_denied">Permita o acesso ao microfone para o iDroid nas configurações do Android, depois volte aqui e ative o microfone.</string>
-    <string name="mic_revoked">Ligado, permissão ausente. Toque para desligar.</string>
 </resources>

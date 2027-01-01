@@ -6,5 +6,7 @@
     <string name="clip_failed">No hay texto o el portapapeles no está disponible</string>
     <string name="clip_long">El texto supera los 4087 bytes UTF-8</string>
     <string name="clip_title">Portapapeles</string>
-    <string name="clip_detail">Transfiere texto sin formato mediante el Asistente de iDroid</string>
+    <string name="clip_send_mac">Copiar el texto de Android al portapapeles del Mac</string>
+    <string name="clip_get_mac">Copiar el texto del Mac al portapapeles de Android</string>
+    <string name="clip_long_mac">El texto supera los 65.534 bytes UTF-8</string>
 </resources>

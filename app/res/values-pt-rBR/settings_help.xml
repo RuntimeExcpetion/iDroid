@@ -2,11 +2,8 @@
 <resources>
     <string name="settings_advanced_graphics">Gráficos avançados</string>
     <string name="settings_developer_diagnostics">Diagnóstico de desenvolvedor</string>
-    <string name="settings_help_button">Ajuda para %1$s</string>
-    <string name="settings_mac_resolution_help">Limita a resolução de renderização do macOS na tela integrada deste dispositivo mantendo a proporção. Monitores externos e Desktop em um computador não são afetados. Reduzi-la diminui a carga de GPU e memória em tablets de alta resolução e GPUs intermediárias. As alterações entram em vigor na próxima inicialização do macOS.</string>
-    <string name="settings_refresh_help">Automático segue a taxa de atualização permitida pelo Android. Um limite de 60 Hz ou 30 Hz pode economizar bateria, mas pode deixar o movimento menos fluido. As alterações entram em vigor na próxima inicialização do convidado.</string>
+    <string name="settings_mac_resolution_help">Limita a resolução de renderização do macOS na tela integrada deste dispositivo mantendo a proporção. Reduzi-la diminui a carga de GPU e memória em tablets de alta resolução e GPUs intermediárias.</string>
     <string name="settings_turnip_help">Esta configuração só se aplica quando o iDroid usa o driver gráfico Turnip. Se você vir pontos pretos ou gráficos distorcidos, escolha Seguro (sem UBWC) e reinicie o convidado.</string>
-    <string name="settings_logs_help">Toque em Compartilhar logs para criar um arquivo ZIP neste dispositivo e escolher para onde compartilhá-lo. O arquivo pode conter detalhes do dispositivo, nomes de arquivos e relatórios de falhas. Verifique se há informações pessoais antes de publicá-lo. O ZIP pode incluir os últimos 64 KiB do log da inicialização anterior.</string>
     <string name="rebuild_icons">Reconstruir ícones de apps</string>
-    <string name="rebuild_icons_detail">Para ícones em branco ou incorretos. Na próxima inicialização completa com GPU, o sistema limpa o cache de ícones e os redesenha uma vez na CPU. Aguarde alguns minutos. Os apps e seus dados são mantidos.</string>
+    <string name="rebuild_icons_detail">Para ícones vazios ou errados. A próxima inicialização demora alguns minutos a mais. Os apps e seus dados são mantidos.</string>
 </resources>

@@ -6,5 +6,7 @@
     <string name="clip_failed">لا يوجد نص أو الحافظة غير متاحة</string>
     <string name="clip_long">النص يتجاوز 4087 بايت بترميز UTF-8</string>
     <string name="clip_title">الحافظة</string>
-    <string name="clip_detail">نقل نص عادي عبر iDroid Assistant</string>
+    <string name="clip_send_mac">نسخ نص Android إلى حافظة الماك</string>
+    <string name="clip_get_mac">نسخ نص الماك إلى حافظة Android</string>
+    <string name="clip_long_mac">يتجاوز النص 65,534 بايت بترميز UTF-8</string>
 </resources>

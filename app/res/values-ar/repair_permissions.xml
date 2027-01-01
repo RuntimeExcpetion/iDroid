@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="repair_perms">إصلاح الأذونات</string>
+    <string name="repair_perms_detail">استعادة الملكية المفقودة لقواعد بيانات Keychain وtrustd إذا توقّف تسجيل الدخول أو فشلت التطبيقات في حفظ بيانات الاعتماد.</string>
+    <string name="repair_perms_confirm_message">يستعيد هذا بيانات الملكية المفقودة للنظام الضيف على ملفات قواعد بيانات Keychain وtrustd الموثّقة، ويتحقّق من أنماط مجلدات النظام القياسية. تُحفظ تجاوزات الملكية الموجودة والتطبيقات وبيانات المستخدم. سيتوقف iOS أثناء الإصلاح؛ ويمكنك إعادة تشغيله بعده.</string>
+    <string name="repair_perms_action">إصلاح</string>
+    <string name="repair_perms_running">جارٍ إصلاح الأذونات…</string>
+    <string name="repair_perms_done_updated">أُصلحت الأذونات (%1$d عنصرًا محدَّثًا).</string>
+    <string name="repair_perms_done_updated_skipped">أُصلحت الأذونات (%1$d محدَّثًا، و%2$d من العناصر الموجودة أو المخصّصة محفوظة).</string>
+    <string name="repair_perms_done_skipped">لم تُجرَ تغييرات مؤهَّلة (%1$d من العناصر الموجودة أو المخصّصة محفوظة).</string>
+    <string name="repair_perms_done_clean">لم تكن هناك تغييرات أذونات مؤهَّلة.</string>
+    <string name="repair_perms_failed">تعذّر إصلاح الأذونات: %1$s</string>
+    <string name="repair_perms_restart">إعادة التشغيل الآن</string>
+    <string name="repair_perms_later">لاحقًا</string>
+</resources>

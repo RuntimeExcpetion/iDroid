@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="gpu_required">iOS are nevoie de un GPU care să poată randa pentru el, iar GPU-ul acestui dispozitiv nu poate. Ce este instalat se păstrează.</string>
-    <string name="gpu_unsupported">GPU-ul nu poate randa pentru iOS: acest dispozitiv nu este acceptat.</string>
+    <string name="gpu_unsupported">GPU-ul nu poate randa pentru iOS.</string>
+    <string name="device_unsupported_title">Acest dispozitiv nu este acceptat</string>
     <string name="gpu_start_failed">Randarea GPU pentru iOS nu a putut porni. Aplicațiile și datele instalate sunt păstrate.</string>
     <string name="gpu_check_failed">Verificarea GPU nu s-a putut finaliza. Încearcă să verifici din nou.</string>
     <string name="gpu_required_before">Versiunile anterioare randau iOS pe procesor fără să te întrebe. Acum alegerea îți aparține, în partea de jos a acestei pagini. Ce este instalat se păstrează.</string>
@@ -15,5 +16,5 @@
     <string name="gpu_cpu_wait">Folosește totuși (%1$d)</string>
     <string name="settings_cpu_rendering">Permite randarea de rezervă pe CPU (neacceptat)</string>
     <string name="settings_cpu_rendering_detail">Dacă randarea pe GPU nu este disponibilă, iOS poate porni folosind CPU-ul. Randarea pe CPU este lentă și poate cauza probleme de afișare.</string>
-    <string name="settings_cpu_rendering_lighter">Când CPU-ul randează ecranul iPhone-ului, iOS folosește rezoluția 2× și activează Reduce transparența. Modificările se aplică la următoarea pornire a iPhone-ului.</string>
+    <string name="settings_cpu_rendering_lighter">Când CPU-ul randează ecranul iPhone-ului, iOS folosește rezoluția 2× și activează Reduce transparența.</string>
 </resources>

@@ -9,5 +9,4 @@
     <string name="clip_long">Текст перевищує 4087 байтів UTF-8</string>
     <string name="clip_long_mac">Текст перевищує 65 534 байти UTF-8</string>
     <string name="clip_title">Буфер обміну</string>
-    <string name="clip_detail">Передавання звичайного тексту через iDroid Assistant</string>
 </resources>

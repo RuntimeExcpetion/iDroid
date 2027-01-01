@@ -7,5 +7,8 @@
     <string name="clip_failed">Нет текста или буфер обмена недоступен</string>
     <string name="clip_long">Текст превышает 4087 байт UTF-8</string>
     <string name="clip_title">Буфер обмена</string>
-    <string name="clip_detail">Передача текста через Помощник iDroid</string>
+
+    <string name="clip_send_mac">Скопировать текст из Android в буфер обмена Mac</string>
+    <string name="clip_get_mac">Скопировать текст с Mac в буфер обмена Android</string>
+    <string name="clip_long_mac">Текст превышает 65 534 байта UTF-8</string>
 </resources>

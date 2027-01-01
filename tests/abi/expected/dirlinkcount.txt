@@ -1,0 +1,10 @@
+an empty folder: 1
+a folder of two folders: 1
+st_nlink of that folder above 1: 1
+that folder by descriptor: 1
+a file: 1
+listed entries: 3
+listed empty folder: dir 1
+listed folder of two folders: dir 1
+listed file: file 1
+end: reached

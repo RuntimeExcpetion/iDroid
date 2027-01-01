@@ -15,8 +15,6 @@
     <string name="mac_unicode_retry">টেক্সট পাঠানো হয়নি। টাইপিং শেষ হওয়া পর্যন্ত অপেক্ষা করুন, তারপর একবারে সর্বোচ্চ 256টি অক্ষর চেষ্টা করুন।</string>
     <string name="mac_desktop_title">কম্পিউটারে ডেস্কটপ</string>
     <string name="mac_desktop_summary_off">scrcpy বা এক্সটার্নাল ডিসপ্লের মাধ্যমে কম্পিউটারে পূর্ণ স্ক্রিনে macOS ব্যবহার করুন</string>
-    <string name="mac_desktop_summary_on">প্রস্তুত · %1$s</string>
-    <string name="mac_desktop_summary_connected">ডিসপ্লে সংযুক্ত · %1$s</string>
 
     <string name="mac_desktop_status_heading">পরিবেশ পরীক্ষা</string>
     <string name="mac_desktop_check_android">Android ও UHID ইনপুট</string>
@@ -25,23 +23,18 @@
     <string name="mac_desktop_check_android_sdk">Android %1$s (API %2$d): SDK ভার্চুয়াল ডিসপ্লে বা এক্সটার্নাল ডিসপ্লে মোড (UHID ও অডিওর জন্য Android 11+ প্রয়োজন)</string>
     <string name="mac_desktop_check_android_mirror_sdk">Android %1$s (API %2$d): মিরর (SDK) বা এক্সটার্নাল ডিসপ্লে মোড (ভার্চুয়াল ডিসপ্লের জন্য Android 10+, UHID ও অডিওর জন্য Android 11+ প্রয়োজন)</string>
     <string name="mac_desktop_check_dev">ডেভেলপার অপশন</string>
-    <string name="mac_desktop_check_dev_on">চালু</string>
     <string name="mac_desktop_check_dev_off">বন্ধ: ADB ও scrcpy ব্যবহার করতে ফোনের বিবরণে গিয়ে চালু করুন (বিল্ড নম্বরে 7 বার ট্যাপ করুন)</string>
     <string name="mac_desktop_check_adb">USB ডিবাগিং</string>
-    <string name="mac_desktop_check_adb_on">চালু</string>
     <string name="mac_desktop_check_adb_off">বন্ধ: কম্পিউটার থেকে scrcpy সংযোগ করতে ডেভেলপার অপশনে USB ডিবাগিং চালু করুন</string>
     <string name="mac_desktop_check_display">এক্সটার্নাল ডিসপ্লে</string>
     <string name="mac_desktop_check_display_found">সংযুক্ত: %1$s</string>
     <string name="mac_desktop_check_display_none">এখনও কিছু সংযুক্ত নেই — USB-C HDMI/DP প্লাগ ইন করুন অথবা কম্পিউটারে scrcpy চালান</string>
 
-    <string name="mac_desktop_setup_heading">কম্পিউটার সেটআপ (scrcpy)</string>
-    <string name="mac_desktop_setup_body">আপনার কম্পিউটারে scrcpy (v3.3 বা তার নতুন সংস্করণ প্রস্তাবিত) এবং ADB ইনস্টল করুন, তারপর USB বা ওয়্যারলেস ADB-এর মাধ্যমে ফোন সংযোগ করুন। কাস্টম-রেজোলিউশন কমান্ড চালানোর আগে কম্পিউটারে ডেস্কটপ চালু করুন অথবা শুরু করুন ট্যাপ করুন। কমান্ড বক্সের উপরে-ডানে আপনার কম্পিউটারের OS বেছে নিন:</string>
+    <string name="mac_desktop_setup_body">আপনার কম্পিউটারে scrcpy (v3.3 বা তার নতুন সংস্করণ প্রস্তাবিত) এবং ADB ইনস্টল করুন, তারপর USB বা ওয়্যারলেস ADB-এর মাধ্যমে ফোন সংযোগ করুন। কাস্টম-রেজোলিউশন কমান্ড চালানোর আগে কম্পিউটারে ডেস্কটপ চালু করুন অথবা শুরু করুন ট্যাপ করুন।</string>
     <string name="mac_desktop_setup_install_label">scrcpy ইনস্টল করুন</string>
     <string name="mac_desktop_setup_linux_note">আপনার Linux ডিস্ট্রিবিউশনে পুরোনো scrcpy (&lt; 3.3) থাকলে GitHub থেকে সর্বশেষ রিলিজ ডাউনলোড করুন।</string>
     <string name="mac_desktop_setup_releases">scrcpy রিলিজ খুলুন</string>
-    <string name="mac_desktop_setup_done">আমি scrcpy ইনস্টল করেছি</string>
     <string name="mac_desktop_setup_reopen">কম্পিউটার সেটআপ গাইড</string>
-    <string name="mac_desktop_setup_reopen_detail">scrcpy ইনস্টলেশন ও ADB নির্দেশাবলী (আবার দেখতে ট্যাপ করুন)</string>
 
     <string name="mac_desktop_launch_heading">চালু করা ও কমান্ড</string>
     <string name="mac_desktop_launch_cmd_label">চালু করার কমান্ড</string>
@@ -57,8 +50,6 @@
 
     <string name="mac_desktop_options_heading">ডিসপ্লে ও ইনপুট</string>
     <string name="mac_desktop_enable">কম্পিউটারে ডেস্কটপ চালু করুন</string>
-    <string name="mac_desktop_enable_on">macOS বুট হলে নিচের রেজোলিউশন ও ইনপুট পছন্দগুলো ব্যবহার করে</string>
-    <string name="mac_desktop_enable_off">বন্ধ: ডিফল্ট স্ক্রিন বা এক্সটার্নাল ডিসপ্লে জ্যামিতি ব্যবহার করে</string>
     <string name="mac_desktop_resolution">রেজোলিউশন ও অ্যাসপেক্ট রেশিও</string>
     <string name="mac_desktop_resolution_auto_detail">স্বয়ংক্রিয় · লক্ষ্য ডিসপ্লের সাথে মেলে (%1$s)</string>
     <string name="mac_desktop_resolution_custom_detail">কাস্টম · %1$s</string>
@@ -98,29 +89,19 @@
     <string name="mac_desktop_video_bitrate_80_desc">USB-এর মাধ্যমে সর্বোচ্চ নিখুঁততা</string>
 
     <string name="mac_desktop_full_range_color">পূর্ণ-পরিসর BT.709 রঙ</string>
-    <string name="mac_desktop_full_range_color_on">ফ্যাকাশে রঙ কমাতে পূর্ণ 0–255 BT.709 আউটপুট অনুরোধ করে (color-range=1, color-standard=1)</string>
-    <string name="mac_desktop_full_range_color_off">এনকোডারের ডিফল্ট রঙের পরিসর ও ম্যাট্রিক্স ব্যবহার করে</string>
 
     <string name="mac_desktop_swap_alt_cmd">Alt ↔ Cmd অদলবদল করুন</string>
     <string name="mac_desktop_swap_alt_cmd_on">Alt কাজ করে Command (⌘) হিসেবে এবং Meta/Win কাজ করে Option (⌥) হিসেবে — Windows/Linux কীবোর্ডে সুবিধাজনক</string>
-    <string name="mac_desktop_swap_alt_cmd_off">সাধারণ ম্যাপিং: Alt → Option (⌥), Meta/Win/Cmd → Command (⌘)</string>
     <string name="mac_desktop_natural_scroll">স্বাভাবিক স্ক্রলিং</string>
-    <string name="mac_desktop_natural_scroll_on">স্ক্রলের দিক ট্র্যাকপ্যাডে আঙুলের গতির সাথে মিলে যায়</string>
-    <string name="mac_desktop_natural_scroll_off">সাধারণ কম্পিউটার মাউস-হুইল স্ক্রল দিক</string>
     <string name="mac_desktop_hide_overlay">অন-স্ক্রিন কীবোর্ড বাটন লুকান</string>
-    <string name="mac_desktop_hide_overlay_on">ফিজিক্যাল কীবোর্ড সংযুক্ত থাকা অবস্থায় ভাসমান ⌨ বাটনটি লুকায়</string>
-    <string name="mac_desktop_hide_overlay_off">সেটিংসে চালু থাকলে স্ক্রিনে ভাসমান ⌨ বাটনটি রাখে</string>
     <string name="mac_desktop_forward_audio">কম্পিউটারে অডিও পাঠান</string>
-    <string name="mac_desktop_forward_audio_on">scrcpy-এর মাধ্যমে macOS-এর শব্দ আপনার কম্পিউটারের স্পিকারে স্ট্রিম করে</string>
-    <string name="mac_desktop_forward_audio_off">শব্দ ফোনেই রাখে (--no-audio)</string>
     <string name="mac_desktop_turn_screen_off">ফোনের স্ক্রিন বন্ধ করুন</string>
-    <string name="mac_desktop_turn_screen_off_on">মিররিংয়ের সময় ফোনের স্ক্রিন বন্ধ রাখে (--turn-screen-off)</string>
-    <string name="mac_desktop_turn_screen_off_off">মিররিংয়ের সময় ফোনের স্ক্রিন চালু রাখে</string>
-    <string name="mac_desktop_footer">macOS শুরু বা রিস্টার্ট হলে রেজোলিউশন ও অ্যাসপেক্ট রেশিও প্রযোজ্য হয়।</string>
 
     <string name="mac_desktop_restart_title">%1$s-এ macOS রিস্টার্ট করবেন?</string>
     <string name="mac_desktop_restart_body">macOS বর্তমানে %1$s-এ চলছে। নতুন রেজোলিউশন ও অ্যাসপেক্ট রেশিও কার্যকর করতে এখনই রিস্টার্ট করবেন?</string>
     <string name="mac_desktop_restart_body_unknown">আগের একটি সেশন থেকে macOS ইতিমধ্যে চলছে। %1$s কার্যকর করতে এখনই রিস্টার্ট করবেন?</string>
     <string name="mac_desktop_restart_now">রিস্টার্ট ও শুরু করুন</string>
     <string name="mac_desktop_open_without_restart">বর্তমান সেশন খুলুন</string>
+    <string name="mac_external_display">এক্সটার্নাল</string>
+    <string name="mac_use_external_display">এক্সটার্নাল ব্যবহার করুন</string>
 </resources>

@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">Разрешено</string>
+    <string name="permission_denied">Не разрешено</string>
+    <string name="settings_rooms_detail">Чёрные полосы, оставленные Android, чтобы он реже перехватывал жесты и касания, предназначенные iOS.</string>
+    <string name="settings_audio_effects_detail">Направляет звук через микшер Android, чтобы работали эффекты вроде Dolby Atmos. Выключите, если вибрация перестала совпадать с мелодией звонка.</string>
+    <string name="settings_privilege_detail">С Shizuku или root iOS может искать сети Wi-Fi без ограничений Android.</string>
+    <string name="settings_mac_keyboard_ways">Если выключить оба, экранную клавиатуру нельзя будет открыть.</string>
+    <string name="settings_logs_privacy">Журналы могут содержать сведения об устройстве, имена файлов и отчёты о сбоях. Перед публикацией проверьте, нет ли в них личных данных.</string>
+    <string name="settings_packages_none">Не установлено</string>
+    <string name="mac_desktop_computer">Компьютер</string>
+</resources>

@@ -36,6 +36,8 @@ enum : uint64_t {
 // Deltas relative to base nice (0 on Android); host display/touch/audio stay at -8.
 inline constexpr int kNiceRealtime = -6, kNiceHighPriority = -5, kNiceUserInteractive = -4;
 inline constexpr int kNiceUserInitiated = -2, kNiceDefault = 0, kNiceUtility = 2, kNiceBackground = 6;
+// Of every thread of a daemon that is still busy with the start's work (start_order.h).
+inline constexpr int kNiceLast = 12;
 inline constexpr int kGuestNiceFloor = -7;
 inline constexpr int kMinRelpri = -15, kDarwinEinval = 22;
 // XNU osfmk/kern/sched.h user-thread priority bands (BASEPRI_DEFAULT = 31, MAXPRI_USER = 63).
@@ -57,7 +59,7 @@ struct PolicyAction {
 };
 struct DecodedPriority { uint32_t qos = 0, override_qos = 0; int relpri = 0; bool relpri_valid = false, has_override_bits = false; };
 struct WorkqRequestQos { uint32_t upcall_qos = kQosDefault, sched_qos = kQosDefault; };
-struct SetSelfAction { int err = 0; uint32_t qos = 0; bool update_qos = false, clear_rt = false, opt_out_qos = false; };
+struct SetSelfAction { int err = 0; uint32_t qos = 0; bool update_qos = false, clear_rt = false; };
 
 constexpr int clamp_nice(int v) { return v < -20 ? -20 : (v > 19 ? 19 : v); }
 // Keep guest boosts strictly behind host display/touch/audio (-8) even when base_nice < 0;
@@ -130,7 +132,7 @@ constexpr uint32_t apply_policy_state(uint32_t st, PolicyAction act) {
 }
 constexpr uint32_t apply_set_self_state(uint32_t st, SetSelfAction act) {
   if (act.update_qos) st = (st & ~kStateQosMask) | (act.qos < kQosLast ? act.qos : 0u);
-  if (act.clear_rt) st &= ~(kStateRealtimeBit | (act.opt_out_qos ? kStateQosMask : 0u));
+  if (act.clear_rt) st &= ~kStateRealtimeBit;
   return st;
 }
 
@@ -173,7 +175,9 @@ inline SetSelfAction decode_bsdthread_set_self(uint64_t priority, uint64_t flags
     act.update_qos = true;
     act.qos = eff;
   }
-  if (flags & kSetSelfFixedPriorityFlag) act.clear_rt = act.opt_out_qos = true;
+  // XNU's bsdthread_set_self sets the fixed mode with thread_policy_set_internal, which leaves the QoS
+  // class, and the priority that comes of it, as they are.
+  if (flags & kSetSelfFixedPriorityFlag) act.clear_rt = true;
   else if (flags & kSetSelfTimeshareFlag) act.clear_rt = true;
   return act;
 }

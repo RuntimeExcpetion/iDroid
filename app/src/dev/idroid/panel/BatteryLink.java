@@ -197,34 +197,39 @@ final class BatteryLink {
                     }
                 }
                 seenPoke = pokeGen;
-                // The battery's first where it is among them (the map's order). The others,
-                // Location fixes go to iOS, iPadOS, and macOS (never watchOS). Cellular SIM cards
-                // go to iOS/iPadOS only.
+                // Always send the battery record first (even if another record type was inserted
+                // into `last` earlier). Location fixes go to iOS, iPadOS, and macOS (never
+                // watchOS). Cellular SIM cards go to iOS/iPadOS only.
                 s = socket;
                 if (s == null) device = Device.current(app);
                 Device current = Device.current(app);
                 boolean ios = device.ios() && current.ios();
                 boolean locationOk = ios || (device == Device.MAC && current == Device.MAC);
-                for (java.util.Map.Entry<Integer, byte[]> e : last.entrySet()) {
-                    if (!fresh.contains(e.getKey())) continue;
-                    int key = e.getKey();
-                    if (key == LocationLink.MAGIC) {
-                        if (!locationOk) continue;
-                    } else if (key != MAGIC && !ios) {
-                        continue;
-                    }
-                    byte[] record = e.getValue();
-                    if (e.getKey() == MAGIC && device == Device.WATCH && !watchOnCharger(app)) {
+                byte[] battery = fresh.contains(MAGIC) ? last.get(MAGIC) : null;
+                if (battery != null) {
+                    if (device == Device.WATCH && !watchOnCharger(app)) {
                         // Keep the cached Android reading intact for the next device.
-                        record = record.clone();
-                        ByteBuffer b = ByteBuffer.wrap(record).order(ByteOrder.LITTLE_ENDIAN);
+                        battery = battery.clone();
+                        ByteBuffer b = ByteBuffer.wrap(battery).order(ByteOrder.LITTLE_ENDIAN);
                         b.putInt(8, BatteryManager.BATTERY_STATUS_DISCHARGING);
                         b.putInt(12, 0); // unplugged
                         b.putInt(28, -Math.abs(b.getInt(28))); // current flows out
                     }
+                    reports.write(battery, 0, battery.length);
+                }
+                for (java.util.Map.Entry<Integer, byte[]> e : last.entrySet()) {
+                    int key = e.getKey();
+                    if (key == MAGIC || !fresh.contains(key)) continue;
+                    if (key == LocationLink.MAGIC) {
+                        if (!locationOk) continue;
+                    } else if (!ios) {
+                        continue;
+                    }
+                    byte[] record = e.getValue();
                     reports.write(record, 0, record.length);
                 }
                 fresh.clear();
+                if (reports.size() == 0) continue;
             }
             try {
                 if (s == null) s = connect(device);

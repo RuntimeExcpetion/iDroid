@@ -50,13 +50,15 @@ extension GuestIrisinInstaller {
             }
         }
         // Before the databases, so their freshness check rebuilds from the
-        // rewritten master.passwd rather than a stale one.
+        // rewritten master.passwd rather than a stale one. Pass `force` so a
+        // guest clock lagging behind existing databases still triggers
+        // pwd_mkdb.
         let shells = try ensureInteractiveShells(root: root)
         if !shells.isEmpty {
             created.append("/etc/master.passwd login shell: " + shells.joined(separator: ", "))
         }
 
-        switch try ensureAccountDatabases(root: root, layout: "roothide") {
+        switch try ensureAccountDatabases(root: root, layout: "roothide", force: !shells.isEmpty) {
         case true?:
             created += ["/etc/pwd.db", "/etc/spwd.db"]
         case false?:
@@ -189,12 +191,14 @@ extension GuestIrisinInstaller {
     /// Procursus tools look users up through libiosexec, which reads the
     /// Berkeley databases rather than the text files. Without them every
     /// getpwnam and getpwuid under vroot fails with EINVAL while group lookups
-    /// work. They are rebuilt only when missing or older than master.passwd,
-    /// so a password changed with passwd survives a refresh, and one iDroid's
-    /// app wrote to master.passwd is taken up. Returns nil while the bootstrap
-    /// has no pwd_mkdb. Rootless gets master.passwd from a package, which may
-    /// not be there yet either; its programs take physical paths.
-    static func ensureAccountDatabases(root: String, layout: String) throws -> Bool? {
+    /// work. They are rebuilt when missing, older than master.passwd, forced
+    /// after a login-shell rewrite, or when master.passwd and passwd disagree
+    /// on account fields, so a password changed with passwd survives a refresh
+    /// while clock-skew drift still self-heals and one iDroid's app wrote to
+    /// master.passwd is taken up. Returns nil while the bootstrap has no
+    /// pwd_mkdb. Rootless gets master.passwd from a package, which may not be
+    /// there yet either; its programs take physical paths.
+    static func ensureAccountDatabases(root: String, layout: String, force: Bool = false) throws -> Bool? {
         let etc = root + "/etc/"
         let accounts = GuestBootstrapAccounts(root: root)
         switch try accounts.state() {
@@ -202,7 +206,7 @@ extension GuestIrisinInstaller {
             guard layout == "roothide" else { return nil }
             throw GuestAPIError.operationFailed("RootHide account file is missing: \(etc)master.passwd")
         case .current:
-            return false
+            guard force else { return false }
         case .incomplete, .outdated:
             break
         }

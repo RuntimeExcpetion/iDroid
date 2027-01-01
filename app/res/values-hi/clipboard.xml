@@ -10,5 +10,4 @@
     <string name="clip_long">टेक्स्ट 4087 UTF-8 बाइट्स से अधिक है</string>
     <string name="clip_long_mac">टेक्स्ट 65,534 UTF-8 बाइट्स से अधिक है</string>
     <string name="clip_title">क्लिपबोर्ड</string>
-    <string name="clip_detail">iDroid Assistant के माध्यम से सादा टेक्स्ट ट्रांसफर करें</string>
 </resources>

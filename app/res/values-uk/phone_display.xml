@@ -1,12 +1,11 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="phone_display">Дисплей</string>
-    <string name="display_next_boot">Застосовується під час наступного завантаження iPhone.</string>
     <string name="phone_zoom">Розмір інтерфейсу</string>
     <string name="phone_quality">Якість рендерингу</string>
     <string name="phone_pixel_perfect">Відображення піксель у піксель</string>
     <string name="phone_pixel_perfect_detail">Центрує дисплей iPhone у масштабі 1:1 із чорними смугами, якщо він поміщається. Зменшує його для менших вікон.</string>
-    <string name="phone_points">%1$d pt завширшки · менше точок — більший інтерфейс</string>
+    <string name="phone_zoom_detail">Менше точок — більший інтерфейс</string>
     <string name="phone_points_native">%1$d pt завширшки · відповідає роздільній здатності цього екрана при 3×</string>
     <string name="phone_points_auto">Авто · %1$d pt (%2$s при %3$d×, за розміром екрана)</string>
     <string name="phone_points_auto_native">Авто · %1$d pt (%2$s при %3$d×, рідний масштаб 1:1)</string>
@@ -17,10 +16,9 @@
     <string name="settings_dynamic_island_off">Вимкнено</string>
     <string name="settings_dynamic_island_activities">Із Live Activities</string>
     <string name="settings_dynamic_island_always">Завжди</string>
-    <string name="settings_dynamic_island_detail">iOS показує власний Dynamic Island там, де в iPhone 14 розташовано виріз, підігнаний під розмір інтерфейсу. У режимі «Із Live Activities» острівець з’являється лише під час активної події; у режимі «Завжди» також показується в стані спокою, як на iPhone. Застосовується під час наступного завантаження iPhone.</string>
     <string name="phone_points_iphone14">iPhone 14 · 390 × 844 pt для застосунків, де клавіатура перекриває вміст</string>
     <string name="phone_immersive">Повноекранний</string>
-    <string name="phone_immersive_detail">Надає макету iPhone більше вертикального простору на телефонах, довших за 21:9 (до 22.5:9), щоб зображення зберігало пропорції та заповнювало екран без чорних смуг. Пресет iPhone 14 залишається 390 × 844 pt, тож смуги можуть лишатися. Застосовується під час наступного запуску iPhone. Режим 1:1 і надалі центрує зображення.</string>
+    <string name="phone_immersive_detail">Надає макету iPhone більше вертикального простору на телефонах, довших за 21:9 (до 22.5:9), щоб зображення зберігало пропорції та заповнювало екран без чорних смуг.</string>
     <string name="settings_lock_screen">Екран блокування</string>
-    <string name="settings_lock_screen_detail">Блокує iOS під час виходу з iDroid або вимкнення екрана Android і відкриває власний екран блокування iOS після повернення. Проведіть угору, щоб розблокувати. Гостьового код-пароля немає, тому це не захист; захищає блокування Android. Перезапустіть iOS після ввімкнення або вимкнення.</string>
+    <string name="settings_lock_screen_detail">Блокує iOS під час виходу з iDroid або вимкнення екрана Android і відкриває власний екран блокування iOS після повернення. Гостьового код-пароля немає, тому це не захист; захищає блокування Android.</string>
 </resources>

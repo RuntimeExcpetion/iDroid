@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="phone_points_short">%1$d 点</string>
+    <plurals name="settings_waiting">
+        <item quantity="other">%1$d 项更改等待生效</item>
+    </plurals>
+    <string name="settings_waiting_detail">重启 iOS 后生效</string>
+    <string name="settings_waiting_restart">重启</string>
+    <string name="settings_waiting_restart_detail">%1$s 中正在运行的 App 会关闭，未保存的内容会丢失。</string>
+</resources>

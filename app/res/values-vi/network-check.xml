@@ -1,10 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="net_lan">Mạng cục bộ</string>
-    <string name="net_lan_on">Đã cho phép · Quản lý quyền trong cài đặt Android</string>
-    <string name="net_lan_off">Cho phép ứng dụng khách kết nối thiết bị trong mạng cục bộ của bạn</string>
     <string name="net_check">Chẩn đoán mạng</string>
-    <string name="net_check_detail">Kiểm tra kết nối Android, DNS và HTTPS của hệ thống khách</string>
     <string name="net_host">Android · %s</string>
     <string name="net_validated">Internet đã xác minh</string>
     <string name="net_unverified">Internet chưa xác minh</string>

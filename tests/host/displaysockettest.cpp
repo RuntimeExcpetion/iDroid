@@ -60,6 +60,14 @@ static int receive(int fd, DisplayPacket expected) {
 
 int main() {
   alarm(10);
+  char sock_name[64], watch_name[64], expected_name[64];
+  assert(idroid_display_socket_name(sock_name, sizeof sock_name, 0) > 0);
+  snprintf(expected_name, sizeof expected_name, "%s-%u", IDROID_DISPLAY_LINK_NAME, (unsigned)getuid());
+  assert(strcmp(sock_name, expected_name) == 0);
+  assert(idroid_display_socket_name(watch_name, sizeof watch_name, 1) > 0);
+  snprintf(expected_name, sizeof expected_name, "%s-%u", IDROID_COMPANION_DISPLAY_NAME, (unsigned)getuid());
+  assert(strcmp(watch_name, expected_name) == 0);
+  assert(idroid_display_socket_name(sock_name, 4, 0) == 0);
   const char* relay = "/app/libidroidrelay.so";
   assert(!direct_parent(nullptr, relay) && !direct_parent("0", relay));
   assert(!direct_parent("01", relay) && !direct_parent("1", "libidroidrelay.so"));

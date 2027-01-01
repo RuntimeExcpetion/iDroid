@@ -12,8 +12,6 @@ import android.content.Intent;
 import android.os.Process;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.Icon;
 import android.util.Rational;
 import android.view.Gravity;
@@ -21,6 +19,9 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+
+import dev.idroid.panel.ui.Floating;
+import dev.idroid.panel.ui.ThemeKt;
 
 import java.io.File;
 import java.io.IOException;
@@ -82,7 +83,9 @@ public final class WatchActivity extends MainActivity {
     private static Button control(MainActivity a, int text, int icon) {
         Button button = new Button(a);
         button.setText(text);
-        button.setTextColor(Color.WHITE);
+        button.setTextColor(Floating.INK);
+        button.setTypeface(ThemeKt.typeface(a, 500));
+        button.setStateListAnimator(null);
         button.setAllCaps(false);
         button.setTextSize(14);
         float dp = a.getResources().getDisplayMetrics().density;
@@ -90,13 +93,9 @@ public final class WatchActivity extends MainActivity {
         button.setPadding(padding, 0, padding, 0);
         button.setMinHeight(Math.round(48 * dp));
         button.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
-        button.setCompoundDrawableTintList(ColorStateList.valueOf(Color.WHITE));
+        button.setCompoundDrawableTintList(ColorStateList.valueOf(Floating.INK));
         button.setCompoundDrawablePadding(Math.round(6 * dp));
-        GradientDrawable tile = new GradientDrawable();
-        tile.setCornerRadius(24 * dp);
-        tile.setColor(0xe6292a2e);
-        tile.setStroke(Math.max(1, Math.round(dp)), 0x33ffffff);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x36ffffff), tile, null));
+        button.setBackground(Floating.button(a, 24));
         return button;
     }
 

@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="ipa_history">IPA ইনস্টলেশনের ইতিহাস</string>
-    <string name="ipa_history_detail">অগ্রগতি, নিবন্ধন ও রোলব্যাক ফলাফল</string>
     <string name="ipa_status_error">ইনস্টলেশনের অবস্থা সেভ করা যায়নি।</string>
     <string name="ipa_none">এই পরিবেশে এখনও কোনো ইনস্টলেশন নেই।</string>
     <string name="ipa_note">নিবন্ধন প্রথমবার চালু হওয়া যাচাই করে না। ইনস্টলেশন চলাকালীন আপনি এই প্যানেলটি বন্ধ করতে পারেন।</string>

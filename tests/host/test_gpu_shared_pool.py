@@ -113,6 +113,7 @@ namespace gpu {
 struct Record { uint64_t region_size = 64 * 1024; };
 Record g_record{};
 std::string g_host = "@pool-test";
+std::atomic<uint32_t> g_releases_begun{0}, g_releases_ended{0};
 std::mutex g_lock, g_connect_lock, g_ordered_lock, g_plain_lock, g_ram_lock, g_calls_lock, g_color_lock;
 bool g_color_unsupported = false, g_color_sent = false, g_color_in_flight = false, g_color_pending = false;
 uint64_t g_color_gen = 0;
@@ -395,6 +396,7 @@ int main() {
                 "void pool_watch_note_message_locked(",
                 "bool handle_pool_write_fault(",
                 "bool prepare_write(",
+                "uint64_t first_protected(",
                 "bool is_watched_writable(",
                 "void pool_watch_invalidate_guest_range(",
                 "void on_protect(",
@@ -403,19 +405,31 @@ int main() {
         )
         # Synchronize the two test writers after their loads, before either can restore RW.
         # A barrier outside prepare_write lets the second writer see only Restored.
-        observed = "saw_protected = true;"
+        observed = (
+            "          changed = true;\n"
+            "          break;\n"
+            "        }\n"
+            "        if (st == kPoolPagePublishing || st == kPoolPageRestoring || st == kPoolPageCancel) {"
+        )
         self.assertEqual(funcs.count(observed), 1)
-        funcs = funcs.replace(observed, observed + """
-        if (auto* writers = std::exchange(g_observed, nullptr))
-          writers->arrive_and_wait();""")
+        funcs = funcs.replace(observed, (
+            "          changed = true;\n"
+            "          break;\n"
+            "        }\n"
+            "        if (auto* writers = std::exchange(g_observed, nullptr))\n"
+            "          writers->arrive_and_wait();\n"
+            "        if (st == kPoolPagePublishing || st == kPoolPageRestoring || st == kPoolPageCancel) {"
+        ))
         source = r'''
 #include <algorithm>
 #include <atomic>
 #include <cassert>
+#include <cerrno>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fcntl.h>
 #include <latch>
 #include <map>
 #include <sys/mman.h>
@@ -626,7 +640,14 @@ int main() {
     pool_watch_flush_pending_locked();
     assert(((rpc->pool_prot[p_shared >> 6].load() >> (p_shared & 63)) & 1) == 1);
     if (i == 1) {
+      // Asking for the first protected byte changes nothing and counts no fault.
+      const uint8_t faults = g_watch_page_faults[p_shared].load();
+      assert(first_protected(va + hp + 8, va + hp + 16) == va + hp + 8);
+      assert(first_protected(va + hp - 8, va + hp + 16) <= va + hp);
+      assert(g_watch_page_state[p_shared].load() == kPoolPageProtected);
+      assert(g_watch_page_faults[p_shared].load() == faults);
       assert(prepare_write(va + hp, 64));
+      assert(first_protected(va + hp, va + hp + 64) == va + hp + 64);
     } else {
       *shared_ptr = 0x1000u + static_cast<uint32_t>(i);
     }
@@ -758,8 +779,8 @@ int main() {
     assert(((rpc->pool_prot[p_only10 >> 6].load() >> (p_only10 & 63)) & 1) == 0);
     assert(((rpc->pool_dirty[p_only10 >> 6].load() >> (p_only10 & 63)) & 1) == 1);
     assert(g_watch_page_state[p_only10].load() == kPoolPageRestored);
-    // A subsequent prepare_write on an already-Restored page must return false (no retry loop).
-    assert(!prepare_write(va, 64));
+    // Already Restored: still true, as the caller's host call may have failed before that.
+    assert(prepare_write(va, 64));
     // Real store must succeed immediately without faulting!
     const uint8_t fc_pre = g_watch_page_faults[p_only10].load();
     *reinterpret_cast<volatile uint32_t*>(va) = 0x77CC77CCu;
@@ -785,7 +806,23 @@ int main() {
       ta.join();
       tb.join();
       assert(g_watch_page_state[p_only10].load() == kPoolPageRestored);
-      assert(!prepare_write(va, 64));
+    }
+    // One writer restores the page after the other's host call failed on it and before that
+    // one's prepare_write: the failed call must still be tried again, and then succeed.
+    {
+      g_watch_page_faults[p_only10].store(0);
+      g_pool_watch_need_reprotect.store(true);
+      pool_watch_flush_pending_locked();
+      assert(g_watch_page_state[p_only10].load() == kPoolPageProtected);
+      const int zero = open("/dev/zero", O_RDONLY);
+      assert(zero >= 0);
+      void* at = reinterpret_cast<void*>(va);
+      assert(read(zero, at, 64) == -1 && errno == EFAULT);
+      std::thread([&] { *reinterpret_cast<volatile uint32_t*>(va + 128) = 1; }).join();
+      assert(g_watch_page_state[p_only10].load() == kPoolPageRestored);
+      assert(prepare_write(va, 64));
+      assert(read(zero, at, 64) == 64);
+      close(zero);
     }
     // Also deterministically verify waiting on Restoring via g_before_mprotect_rw_hook.
     g_watch_page_faults[p_only10].store(0);

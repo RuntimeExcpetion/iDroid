@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="ipa_history">History ng pag-install ng IPA</string>
-    <string name="ipa_history_detail">Progreso, pagpaparehistro at mga resulta ng rollback</string>
     <string name="ipa_status_error">Hindi ma-save ang status ng pag-install.</string>
     <string name="ipa_none">Wala pang pag-install sa environment na ito.</string>
     <string name="ipa_note">Hindi bine-verify ng pagpaparehistro ang unang paglulunsad. Maaari mong isara ang panel na ito habang nagpapatuloy ang pag-install.</string>

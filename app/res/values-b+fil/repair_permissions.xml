@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="repair_perms">Ayusin ang mga pahintulot</string>
+    <string name="repair_perms_detail">Ibinabalik ang nawawalang ownership para sa Keychain at trustd database kung nag-hang ang pag-sign in o hindi makapag-save ng credentials ang mga app.</string>
+    <string name="repair_perms_confirm_message">Ibinabalik nito ang nawawalang guest ownership metadata sa mga na-verify na Keychain at trustd database file at sinusuri ang mga mode ng karaniwang system directory. Pinapanatili ang mga existing ownership override, app at data ng user. Hihinto ang iOS habang inaayos; maaari mo itong i-restart pagkatapos.</string>
+    <string name="repair_perms_action">Ayusin</string>
+    <string name="repair_perms_running">Inaayos ang mga pahintulot…</string>
+    <string name="repair_perms_done_updated">Naayos ang mga pahintulot (%1$d item ang na-update).</string>
+    <string name="repair_perms_done_updated_skipped">Naayos ang mga pahintulot (%1$d ang na-update, %2$d existing o custom na item ang pinanatili).</string>
+    <string name="repair_perms_done_skipped">Walang eligible na pagbabagong nagawa (%1$d existing o custom na item ang pinanatili).</string>
+    <string name="repair_perms_done_clean">Walang eligible na pagbabago sa pahintulot na kailangan.</string>
+    <string name="repair_perms_failed">Hindi maayos ang mga pahintulot: %1$s</string>
+    <string name="repair_perms_restart">I-restart ngayon</string>
+    <string name="repair_perms_later">Mamaya</string>
+</resources>

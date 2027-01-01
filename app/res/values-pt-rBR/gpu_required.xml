@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="gpu_required">O iOS precisa de uma GPU capaz de desenhar para ele, e a deste dispositivo não consegue. O que está instalado é mantido.</string>
-    <string name="gpu_unsupported">A GPU não consegue desenhar para o iOS: este dispositivo não é suportado.</string>
+    <string name="gpu_unsupported">A GPU não consegue desenhar para o iOS.</string>
+    <string name="device_unsupported_title">Este dispositivo não é suportado</string>
     <string name="gpu_required_before">Versões anteriores desenhavam o iOS no processador aqui sem perguntar. Agora a escolha é sua, no final desta página. O que está instalado é mantido.</string>
     <string name="gpu_required_android">A renderização por hardware requer Android 11 ou mais recente: este dispositivo não é suportado.</string>
     <string name="gpu_required_build">Esta versão do app não tem suporte a GPU.</string>
@@ -13,7 +14,7 @@
     <string name="gpu_cpu_wait">Usar mesmo assim (%1$d)</string>
     <string name="settings_cpu_rendering">Renderização por CPU (não suportada)</string>
     <string name="settings_cpu_rendering_detail">O iOS inicia mesmo que a GPU deste dispositivo não consiga desenhar para ele. Lento; problemas de velocidade ou desenho são esperados.</string>
-    <string name="settings_cpu_rendering_lighter">Para poupar o processador, o iPhone é desenhado em 2× e o Reduzir Transparência do iOS é ativado. Aplica-se na próxima inicialização do iPhone.</string>
+    <string name="settings_cpu_rendering_lighter">Para poupar o processador, o iPhone é desenhado em 2× e o Reduzir Transparência do iOS é ativado.</string>
     <string name="gpu_start_failed">A renderização por GPU falhou ao iniciar para o iOS. Seus apps e dados instalados são mantidos.</string>
     <string name="gpu_check_failed">A verificação da GPU não pôde ser concluída. Tente verificar novamente.</string>
 </resources>

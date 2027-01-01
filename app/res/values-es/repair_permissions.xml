@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="repair_perms">Reparar permisos</string>
+    <string name="repair_perms_detail">Restaura la propiedad que falta de las bases de datos Keychain y trustd si el inicio de sesión se queda colgado o las apps no consiguen guardar credenciales.</string>
+    <string name="repair_perms_confirm_message">Esto restaura los metadatos de propietario que faltan del invitado en los archivos de base de datos Keychain y trustd verificados, y comprueba los modos de las carpetas estándar del sistema. Se conservan las modificaciones de propietario existentes, las apps y los datos del usuario. iOS se detendrá durante la reparación; después puedes reiniciarlo.</string>
+    <string name="repair_perms_action">Reparar</string>
+    <string name="repair_perms_running">Reparando permisos…</string>
+    <string name="repair_perms_done_updated">Permisos reparados (%1$d elementos actualizados).</string>
+    <string name="repair_perms_done_updated_skipped">Permisos reparados (%1$d actualizados, %2$d elementos existentes o propios conservados).</string>
+    <string name="repair_perms_done_skipped">No se aplicó ningún cambio (%1$d elementos existentes o propios conservados).</string>
+    <string name="repair_perms_done_clean">No hacía falta ningún cambio de permisos.</string>
+    <string name="repair_perms_failed">No se pudieron reparar los permisos: %1$s</string>
+    <string name="repair_perms_restart">Reiniciar ahora</string>
+    <string name="repair_perms_later">Más tarde</string>
+</resources>

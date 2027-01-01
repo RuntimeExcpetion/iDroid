@@ -1,0 +1,9 @@
+stat of a file by id: r=0 errno=0 same=1
+open of a file by id: ok=1 read=1
+getattrlist parent by id: r=0 errno=0 parent=1
+stat of a name under a directory by id: r=0 errno=0 same=1
+stat of an absent name under a directory by id: r=-1 errno=2 same=0
+stat of an id no file has: r=-1 errno=2 same=0
+stat of a volume no mount has: r=-1 errno=2 same=0
+stat of no id: r=-1 errno=2 same=0
+end: reached

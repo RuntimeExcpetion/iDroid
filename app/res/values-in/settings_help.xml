@@ -2,12 +2,8 @@
 <resources>
     <string name="settings_advanced_graphics">Grafis lanjutan</string>
     <string name="settings_developer_diagnostics">Diagnostik pengembang</string>
-    <string name="settings_help_button">Bantuan untuk %1$s</string>
-    <string name="settings_mac_resolution_help">Membatasi resolusi rendering macOS di layar bawaan perangkat ini sambil tetap menjaga rasio aspeknya. Monitor eksternal dan Desktop di komputer tidak terpengaruh. Resolusi lebih rendah mengurangi beban GPU dan memori pada tablet beresolusi tinggi dan GPU kelas menengah. Berlaku saat macOS dimulai lagi.</string>
-    <string name="settings_refresh_help">Otomatis mengikuti kecepatan refresh yang diizinkan Android. Batas 60 Hz atau 30 Hz dapat menghemat daya, tetapi gerakan mungkin terasa kurang mulus. Perubahan berlaku saat sistem tamu dimulai lagi.</string>
-    <string name="settings_turnip_help">Pengaturan ini hanya berlaku saat iDroid menggunakan driver grafis Turnip. Jika Anda melihat bintik hitam atau grafis terdistorsi, pilih Aman (Tanpa UBWC) lalu mulai ulang sistem tamu.</string>
-    <string name="settings_logs_help">Ketuk Bagikan log untuk membuat file ZIP di perangkat ini dan memilih tujuan berbagi. File ini dapat berisi detail perangkat, nama file, dan laporan crash. Periksa informasi pribadi sebelum membagikannya secara publik. ZIP dapat menyertakan 64 KiB terakhir log boot sebelumnya.</string>
+    <string name="settings_mac_resolution_help">Menurunkan resolusi mengurangi beban GPU dan memori. Hanya berlaku untuk layar bawaan perangkat ini.</string>
+    <string name="settings_turnip_help">Hanya untuk driver Turnip. Pilih Aman (Tanpa UBWC) jika muncul bintik hitam atau grafis terdistorsi.</string>
     <string name="rebuild_icons">Buat ulang ikon aplikasi</string>
-    <string name="rebuild_icons_detail">Untuk ikon yang kosong atau salah. Pada boot GPU penuh berikutnya, sistem menghapus cache ikon dan menggambar ulang ikon sekali lewat CPU. Proses ini bisa memakan waktu beberapa menit. Aplikasi dan datanya tetap tersimpan.</string>
-    <string name="battery_help">Menonaktifkan pengoptimalan baterai mencegah Android membatasi performa, membersihkan memori secara agresif, atau menutup sistem tamu saat Anda berpindah aplikasi atau mengunci layar, sehingga mengurangi patah-patah dan mulai ulang mendadak. Di ponsel Xiaomi, Huawei, OPPO, vivo, dan sejenisnya, izinkan juga mulai otomatis dan aktivitas latar belakang tanpa batas di pengaturan aplikasi sistem.</string>
+    <string name="rebuild_icons_detail">Untuk ikon yang kosong atau salah. Proses mulai berikutnya memakan waktu beberapa menit lebih lama. Aplikasi dan datanya tetap tersimpan.</string>
 </resources>

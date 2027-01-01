@@ -42,6 +42,8 @@ static uint32_t g_euid = 0;
 static int32_t g_pid = 42;
 static int32_t g_asid = 100000;
 static uint32_t g_sigpending = 0x105;
+static bool g_fail_copy_in = false;
+static bool g_fail_copy_out = false;
 static uint32_t g_next_kobj_port = 100;
 static uint32_t g_last_kobj_port = 0;
 static uint64_t g_last_kobj_handle = 0;
@@ -171,12 +173,12 @@ trap::Sys memorystatus_control(uint32_t, int32_t, uint32_t, uint64_t, uint64_t) 
 }  // namespace proc
 namespace trap {
 bool copy_in(void* dst, uint64_t src, size_t n) {
-  if (!src) return false;
+  if (!src || g_fail_copy_in) return false;
   memcpy(dst, reinterpret_cast<const void*>(static_cast<uintptr_t>(src)), n);
   return true;
 }
 bool copy_out(uint64_t dst, const void* src, size_t n) {
-  if (!dst) return false;
+  if (!dst || g_fail_copy_out) return false;
   memcpy(reinterpret_cast<void*>(static_cast<uintptr_t>(dst)), src, n);
   return true;
 }
@@ -263,11 +265,51 @@ int main() {
   memcpy(ai + 40, &new_flags, 8);
   check(call(B_setaudit_addr, addr_of(ai), 47, 0, 0, 0, &r) && r.err == d::EINVAL_,
         "B_setaudit_addr rejects short buffer");
+  const int32_t before_fault_asid = g_asid;
+  g_fail_copy_in = true;
+  check(call(B_setaudit_addr, addr_of(ai), sizeof ai, 0, 0, 0, &r) && r.err == d::EFAULT_,
+        "B_setaudit_addr returns EFAULT when copy_in fails");
+  g_fail_copy_in = false;
+  check(g_asid == before_fault_asid,
+        "B_setaudit_addr leaves proc ASID unchanged on copy_in EFAULT");
+  uint8_t probe_info[48]{};
+  int32_t expected_next_asid = before_fault_asid + 1;
+  memcpy(probe_info + 36, &expected_next_asid, 4);
+  check(call(B_auditon, 32 /*A_GETSINFO_ADDR*/, addr_of(probe_info), sizeof probe_info, 0, 0, &r) &&
+            r.err == d::EINVAL_,
+        "B_setaudit_addr does not publish session on copy_in EFAULT");
+
+  int32_t explicit_asid = 200001;
+  memcpy(ai + 36, &explicit_asid, 4);
+  g_fail_copy_out = true;
+  check(call(B_setaudit_addr, addr_of(ai), sizeof ai, 0, 0, 0, &r) && r.err == 0 &&
+            g_asid == explicit_asid,
+        "B_setaudit_addr explicit ASID skips copy_out and updates proc");
+
+  memcpy(ai + 36, &req_asid, 4);
+  check(call(B_setaudit_addr, addr_of(ai), sizeof ai, 0, 0, 0, &r) && r.err == d::EFAULT_,
+        "B_setaudit_addr returns EFAULT when assign copy_out fails");
+  g_fail_copy_out = false;
+  int32_t adopted_asid = g_asid;
+  int32_t buf_asid = 0;
+  memcpy(&buf_asid, ai + 36, 4);
+  check(adopted_asid != explicit_asid && adopted_asid != -1 && adopted_asid != 0 &&
+            buf_asid == req_asid,
+        "B_setaudit_addr adopts assigned ASID even when copy_out fails");
+  uint8_t adopted_info[48]{};
+  memcpy(adopted_info + 36, &adopted_asid, 4);
+  int32_t adopted_auid = -1;
+  check(call(B_auditon, 32 /*A_GETSINFO_ADDR*/, addr_of(adopted_info), sizeof adopted_info, 0, 0,
+             &r) &&
+            r.err == 0 && (memcpy(&adopted_auid, adopted_info + 0, 4), adopted_auid == new_auid),
+        "B_setaudit_addr publishes session before copy_out EFAULT");
+
   check(call(B_setaudit_addr, addr_of(ai), sizeof ai, 0, 0, 0, &r) && r.err == 0,
         "B_setaudit_addr assigns ASID");
   int32_t assigned_asid = 0;
   memcpy(&assigned_asid, ai + 36, 4);
-  check(assigned_asid != -1 && assigned_asid != 0 && g_asid == assigned_asid,
+  check(assigned_asid != -1 && assigned_asid != 0 && assigned_asid != adopted_asid &&
+            g_asid == assigned_asid,
         "B_setaudit_addr writes assigned ASID back and updates proc");
 
   uint64_t sflags = 0;

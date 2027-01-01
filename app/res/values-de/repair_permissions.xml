@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="repair_perms">Berechtigungen reparieren</string>
+    <string name="repair_perms_detail">Stellt fehlende Eigentümerschaft der Keychain- und trustd-Datenbanken wieder her, wenn die Anmeldung hängt oder Apps keine Zugangsdaten speichern können.</string>
+    <string name="repair_perms_confirm_message">Dies stellt fehlende Eigentümer-Metadaten des Gasts an geprüften Keychain- und trustd-Datenbankdateien wieder her und prüft die Modi der Standardsystemordner. Vorhandene Eigentümer-Überschreibungen, Apps und Benutzerdaten bleiben erhalten. iOS stoppt während der Reparatur; danach kannst du es neu starten.</string>
+    <string name="repair_perms_action">Reparieren</string>
+    <string name="repair_perms_running">Berechtigungen werden repariert…</string>
+    <string name="repair_perms_done_updated">Berechtigungen repariert (%1$d Einträge aktualisiert).</string>
+    <string name="repair_perms_done_updated_skipped">Berechtigungen repariert (%1$d aktualisiert, %2$d vorhandene oder eigene Einträge behalten).</string>
+    <string name="repair_perms_done_skipped">Keine Änderungen vorgenommen (%1$d vorhandene oder eigene Einträge behalten).</string>
+    <string name="repair_perms_done_clean">Es waren keine Berechtigungsänderungen nötig.</string>
+    <string name="repair_perms_failed">Berechtigungen konnten nicht repariert werden: %1$s</string>
+    <string name="repair_perms_restart">Jetzt neu starten</string>
+    <string name="repair_perms_later">Später</string>
+</resources>

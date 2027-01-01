@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="repair_perms">অনুমতি মেরামত করুন</string>
+    <string name="repair_perms_detail">সাইন-ইন আটকে গেলে বা অ্যাপ ক্রেডেনশিয়াল সংরক্ষণ করতে না পারলে Keychain ও trustd ডেটাবেসের অনুপস্থিত মালিকানা পুনরুদ্ধার করুন।</string>
+    <string name="repair_perms_confirm_message">এটি যাচাই করা Keychain ও trustd ডেটাবেস ফাইলে গেস্টের অনুপস্থিত মালিকানা মেটাডেটা পুনরুদ্ধার করে এবং সিস্টেমের মানক ডিরেক্টরি মোড পরীক্ষা করে। বিদ্যমান মালিকানা ওভাররাইড, অ্যাপ ও ব্যবহারকারীর ডেটা অটুট থাকে। মেরামতের সময় iOS বন্ধ হবে; পরে আপনি এটি রিস্টার্ট করতে পারেন।</string>
+    <string name="repair_perms_action">মেরামত করুন</string>
+    <string name="repair_perms_running">অনুমতি মেরামত করা হচ্ছে…</string>
+    <string name="repair_perms_done_updated">অনুমতি মেরামত হয়েছে (%1$dটি আইটেম আপডেট হয়েছে)।</string>
+    <string name="repair_perms_done_updated_skipped">অনুমতি মেরামত হয়েছে (%1$dটি আপডেট হয়েছে, %2$dটি বিদ্যমান বা কাস্টম আইটেম রাখা হয়েছে)।</string>
+    <string name="repair_perms_done_skipped">যোগ্য কোনো পরিবর্তন করা হয়নি (%1$dটি বিদ্যমান বা কাস্টম আইটেম রাখা হয়েছে)।</string>
+    <string name="repair_perms_done_clean">যোগ্য কোনো অনুমতি পরিবর্তন প্রয়োজন হয়নি।</string>
+    <string name="repair_perms_failed">অনুমতি মেরামত করা যায়নি: %1$s</string>
+    <string name="repair_perms_restart">এখনই রিস্টার্ট করুন</string>
+    <string name="repair_perms_later">পরে</string>
+</resources>

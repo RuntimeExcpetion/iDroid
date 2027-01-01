@@ -1,0 +1,309 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jackie099 <jackie099@me.com>
+Date: Thu, 31 Dec 2026 01:39:28 +0800
+Subject: [PATCH] Runtime: keep a pass that reads in place off transient memory
+ on Adreno
+
+On Qualcomm's driver a render pass that reads a transient attachment as
+its own input commits the whole of its lazily allocated memory, whether
+it stores it or not. A pass that only renders the attachment commits
+none. 20 images of 2241x2487 RGBA16F, each cleared in a pass that
+discards it, took 0 MB without the input reference and 869 MB with it
+(Adreno 830, driver 0x80320040, Android 16). Their usage and layout, a
+self-dependency and raster order made no difference.
+
+In iDroid part of that memory also stayed allocated after vkFreeMemory:
+the kernel held 93 allocations of the image's size where 38 such images
+lived. A small program frees all it commits, so what keeps the rest is
+not known.
+
+Add DriverBug::TransientInputMemory for that driver. A pass that says a
+draw reads a colour in place (prefer_own_inputs) then renders the pooled
+fallback of its transient colours from its start, as a pass past
+in_place_colors or without own_inputs does already. A pass that learns
+of the read at a draw still upgrades on the transient image, whose
+contents it has to keep.
+
+The driver bug and memoryless device tests cover the row, a pass told of
+the read with and without it, and the texels of both.
+
+Upstream-Status: Pending
+Signed-off-by: jackie099 <jackie099@me.com>
+---
+ crates/metal2vulkan-runtime/README.md         |  4 ++-
+ .../metal2vulkan-runtime/src/driver_bugs.rs   | 17 +++++++++
+ crates/metal2vulkan-runtime/src/floor.rs      |  8 +++++
+ crates/metal2vulkan-runtime/src/pass.rs       | 21 ++++++++---
+ .../src/render_encoder.rs                     |  2 +-
+ .../src/tests/driver_bugs.rs                  |  5 ++-
+ .../src/tests/memoryless.rs                   | 35 +++++++++++++++++--
+ crates/metal2vulkan-runtime/src/tests/pass.rs |  2 +-
+ crates/metal2vulkan/src/cache/mod.rs          |  2 +-
+ 9 files changed, 83 insertions(+), 13 deletions(-)
+
+diff --git a/crates/metal2vulkan-runtime/README.md b/crates/metal2vulkan-runtime/README.md
+index 1cbef8e714f3d537fe0fd9c5883108d9a409b79e..ff9e6eb78dc8aed56ab0fc494f293741173545d2 100644
+--- a/crates/metal2vulkan-runtime/README.md
++++ b/crates/metal2vulkan-runtime/README.md
+@@ -3216,7 +3216,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
+   format is read in place (both `BGR10_XR` and both `BGRA10_XR` formats among them) where the device reads colours in place (through input attachments
+   without the feedback loop, or through coherent tile-image colour reads for single-sample 2D
+   targets), with no `TRANSFER_DST` home clear. Where a pass attaches a transient colour target at
+-  colour 4 or past, or in a pass without the own inputs form, the texture lazily creates a
++  colour 4 or past, in a pass without the own inputs form, or in one that says a draw reads a
++  colour in place on a driver that commits the target's memory for the read
++  (`floor::DriverBug::TransientInputMemory`), the texture lazily creates a
+   non-transient Private fallback image that borrows its index's second element for attachment
+   reads. Otherwise, or where the transient creation fails for want of memory or unfit memory
+   types, a texture of `Memoryless` storage is made as a Private one is, an image in device memory
+diff --git a/crates/metal2vulkan-runtime/src/driver_bugs.rs b/crates/metal2vulkan-runtime/src/driver_bugs.rs
+index 53f166ee29dfa8e06f38ce88a37f667dd3ae7d6f..36bac763541e6499730540a3a6dd26fa91979600 100644
+--- a/crates/metal2vulkan-runtime/src/driver_bugs.rs
++++ b/crates/metal2vulkan-runtime/src/driver_bugs.rs
+@@ -576,6 +576,23 @@ const ROWS: &[Row] = rows! {
+         versions: 0..,
+         repro: "https://github.com/tiann/iDroid/pull/1357",
+     },
++    // Repro on an Adreno 830, driver 0x80320040, Android 16, with a small Vulkan program and with
++    // the app. 20 images of 2241x2487 R16G16B16A16_SFLOAT, COLOR_ATTACHMENT | INPUT_ATTACHMENT |
++    // TRANSIENT_ATTACHMENT, each in dedicated LAZILY_ALLOCATED memory, cleared in a pass that
++    // stores with DONT_CARE. Where the subpass names the image as its colour alone, in the optimal
++    // or the general layout, vkGetDeviceMemoryCommitment says 0 and the kernel's page_alloc does
++    // not rise. Where it names it as its input attachment too, with a self-dependency or raster
++    // order or without, both rise by 869 MB, the images' whole size.
++    // In the app the kernel (IOCTL_KGSL_GPUOBJ_INFO) then held 93 allocations of the image's size
++    // where 38 such images lived: opening Control Center took 5 GB, and Android ended the app. The
++    // small program frees all it commits, so what keeps the rest is not known. No fixed version is
++    // known, so the range stays open.
++    DriverBug {
++        bug: DriverBug::TransientInputMemory,
++        driver: vk::DriverId::QUALCOMM_PROPRIETARY,
++        versions: 0..,
++        repro: "crates/metal2vulkan-runtime/src/driver_bugs.rs",
++    },
+     // A minute scrolling Settings on a Pixel 8 (r54p3) grew the mapping count
+     // from 6,600 to 60,800, approaching the process limit.
+     DriverBug {
+diff --git a/crates/metal2vulkan-runtime/src/floor.rs b/crates/metal2vulkan-runtime/src/floor.rs
+index 0975cd020bbf6ccd8e5a59c9be2058e156162bc9..4a50bcb7a5496ce0610b15a69210a256836e4260 100644
+--- a/crates/metal2vulkan-runtime/src/floor.rs
++++ b/crates/metal2vulkan-runtime/src/floor.rs
+@@ -1752,6 +1752,14 @@ pub enum DriverBug {
+     /// On Qualcomm's driver vertex reads by address can miss compute writes across a barrier
+     /// and a submission boundary. Drain the writing batch before such a rendering.
+     ComputeBufferVisibility,
++    /// Qualcomm's driver (`VK_DRIVER_ID_QUALCOMM_PROPRIETARY`), every version: a render pass that
++    /// reads a transient attachment as its own input commits the whole of its lazily allocated
++    /// memory, stored or not, where one that only renders it commits none, and part of what an
++    /// app's passes commit so stays allocated after its `vkFreeMemory`. Measured on an Adreno 830
++    /// at 0x80320040. A pass that says a draw reads a colour in place
++    /// ([`RenderPassDescriptor::prefer_own_inputs`](crate::RenderPassDescriptor::prefer_own_inputs))
++    /// renders the pooled fallback of its transient colours there from its start.
++    TransientInputMemory,
+     /// On Arm's driver the command pool retains mappings for distinct renderings until the
+     /// process runs out of mappings. Release pool memory after a bounded number of renderings.
+     RenderingPoolGrowth,
+diff --git a/crates/metal2vulkan-runtime/src/pass.rs b/crates/metal2vulkan-runtime/src/pass.rs
+index a3e33b83a6dd58f7c8a326dfa0bbcf2de3eee1ce..26b3d3dc497157d350bf291d6bda40f96e247da9 100644
+--- a/crates/metal2vulkan-runtime/src/pass.rs
++++ b/crates/metal2vulkan-runtime/src/pass.rs
+@@ -495,7 +495,8 @@ pub struct RenderPassDescriptor {
+     /// colour attachment in place (`[[color(n)]]`). On `separate_input_stores`, lets an inline pass
+     /// open directly in its two-subpass `own_inputs` form instead of starting in single-subpass
+     /// `no_inputs` and upgrading mid-pass. Leaving this `false` is always safe; any in-place read
+-    /// upgrades on demand.
++    /// upgrades on demand. Under `floor::DriverBug::TransientInputMemory` such a pass also renders
++    /// pooled images in place of its transient `Memoryless` colours.
+     pub prefer_own_inputs: bool,
+     /// No Metal counterpart: optional bitmask of Metal colour attachment indices (`0..8`) that any
+     /// draw in this pass may write or read. When `Some(mask)`, trailing `Memoryless` colour
+@@ -1921,9 +1922,12 @@ impl Pass {
+     /// attachments. Called as the pass begins, before any command of it is recorded, so a failed
+     /// make leaves the command buffer as it was.
+     ///
++    /// `reads` is whether the pass says a draw reads a colour in place
++    /// ([`RenderPassDescriptor::prefer_own_inputs`]).
++    ///
+     /// Err: what [`Texture::ycbcr_floats`] answers; [`Error::Vulkan`] where the image's view
+     /// cannot be made.
+-    pub(crate) fn floats(&mut self, device: &crate::Device) -> Result<(), Error> {
++    pub(crate) fn floats(&mut self, device: &crate::Device, reads: bool) -> Result<(), Error> {
+         let swaps = |t: &Target| t.ycbcr.is_some() || t.texture.needs_transient_fetch();
+         if !self.colors.iter().flatten().any(swaps) {
+             return Ok(());
+@@ -1949,9 +1953,13 @@ impl Pass {
+             t.layout = rendered_in(t.attachment.home);
+             y.floats = Some(floats);
+         }
+-        // A transient `Memoryless` colour target past the colours the device takes as inputs, or in a
+-        // pass without `own_inputs`, swaps in its lazy non-transient fallback before `pass.objects`
++        // A transient `Memoryless` colour target past the colours the device takes as inputs, in a
++        // pass without `own_inputs`, or in one that reads in place on a driver that would commit
++        // its memory for the read, swaps in its lazy non-transient fallback before `pass.objects`
+         // is built.
++        let commits = reads
++            && device.core().use_inputs(self.samples.as_raw())
++            && (device.core()).has_bug(crate::floor::DriverBug::TransientInputMemory);
+         let bound = device.core().capabilities.in_place_colors as usize;
+         let past: [_; MAX_COLOR_ATTACHMENTS] = std::array::from_fn(|j| {
+             let t = self.colors.get(bound + j)?.as_ref();
+@@ -1964,7 +1972,10 @@ impl Pass {
+             for (i, slot) in self.colors.iter_mut().enumerate() {
+                 let Some(t) = slot else { continue };
+                 if t.texture.needs_transient_fetch()
+-                    && (no_inputs || i >= bound || past.contains(&Some(t.texture.hazard_id())))
++                    && (no_inputs
++                        || commits
++                        || i >= bound
++                        || past.contains(&Some(t.texture.hazard_id())))
+                 {
+                     let fallback = t.texture.transient_fetch_fallback(device)?;
+                     let (lv, ly, lys) =
+diff --git a/crates/metal2vulkan-runtime/src/render_encoder.rs b/crates/metal2vulkan-runtime/src/render_encoder.rs
+index bf09c95c230a1d3b99117e64d8789661de164dfb..11dee8b81fab9015036cfc8fd14201a7c563975e 100644
+--- a/crates/metal2vulkan-runtime/src/render_encoder.rs
++++ b/crates/metal2vulkan-runtime/src/render_encoder.rs
+@@ -2145,7 +2145,7 @@ fn begin(
+         Source::New(descriptor) => {
+             pass.check(core, descriptor)?;
+             // Make the image of floats before recording commands.
+-            pass.floats(&building.device)?;
++            pass.floats(&building.device, descriptor.prefer_own_inputs)?;
+             for (c, slot) in descriptor.color_attachments.iter().zip(&pass.colors) {
+                 if let (Some(original), Some(t)) = (&c.texture, slot) {
+                     if original.hazard_id() != t.texture.hazard_id() {
+diff --git a/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs b/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs
+index 19b60b92f5cf88265928bae162b71b98e6672eb2..93149297335ba2e2b7e2fc09bd8f8f42a89dd0d0 100644
+--- a/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs
++++ b/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs
+@@ -124,7 +124,8 @@ const NVIDIA_580: u32 = nvidia(580, 0, 0);
+ /// alias compression row from [`NVIDIA_580`] on, and the quantize row below [`NVIDIA_581_29`]; the
+ /// multisample stencil and format copy rows and the plane resolve row on Intel's for Windows from
+ /// [`INTEL_101_2140`] on, and the wrong pages row in [`INTEL_LEGACY`] alone; the raster-order
+-/// writes and capture-replay rows on Qualcomm's and the indirect patch instances row on KosmicKrisp, each at every
++/// writes, capture-replay and transient input memory rows on Qualcomm's and the indirect patch instances row on
++/// KosmicKrisp, each at every
+ /// version, and the input attachment reads and drawless resolve rows on Qualcomm's
+ /// at every version; the layered input reads row on lavapipe at
+ /// every version; and the shader tile-image colour read row on ARM's proprietary driver at every
+@@ -185,6 +186,7 @@ fn rows_of(driver: vk::DriverId, version: u32, info: &[u8]) -> &'static [DriverB
+             DriverBug::CaptureReplay,
+             DriverBug::StaleArrayBindings,
+             DriverBug::ComputeBufferVisibility,
++            DriverBug::TransientInputMemory,
+         ],
+         MESA_KOSMICKRISP => &[DriverBug::IndirectPatchInstances],
+         vk::DriverId::MESA_LLVMPIPE => &[DriverBug::LayeredInputReads],
+@@ -471,6 +473,7 @@ fn mali_optimal_color_afbc_bug_range() {
+             DriverBug::CaptureReplay,
+             DriverBug::StaleArrayBindings,
+             DriverBug::ComputeBufferVisibility,
++            DriverBug::TransientInputMemory,
+         ]
+     );
+ }
+diff --git a/crates/metal2vulkan-runtime/src/tests/memoryless.rs b/crates/metal2vulkan-runtime/src/tests/memoryless.rs
+index 780e9acf4e02ec314a7ec46ce8890b6501aa9803..a674e45c855a557a1628b13943ed309cf16e718c 100644
+--- a/crates/metal2vulkan-runtime/src/tests/memoryless.rs
++++ b/crates/metal2vulkan-runtime/src/tests/memoryless.rs
+@@ -43,7 +43,8 @@
+ //!   retry on the ordinary pooled path on allocation OOM, fetch in place below
+ //!   `Capabilities::in_place_colors`, and lazily materialise a non-transient fallback when attached
+ //!   at or past it (including when the parent handle drops before the command buffer retires, and
+-//!   on a device capped at 4) or in a pass without `own_inputs`.
++//!   on a device capped at 4), in a pass without `own_inputs`, or, under
++//!   `DriverBug::TransientInputMemory`, in a pass that says a draw reads a colour in place.
+ 
+ #[cfg(any(m2v_gpu, m2v_cpu_icd))]
+ mod on_device {
+@@ -1132,6 +1133,7 @@ mod on_device {
+ 
+     #[test]
+     fn transient_memoryless_fetches_in_place_and_falls_back_past_bound_or_without_own_inputs() {
++        use crate::floor::DriverBug;
+         use crate::tests::command::on_device::each_device_with;
+         use crate::tests::draw::on_device::{
+             descriptor, examples, floats, read, readable, state, SIDE,
+@@ -1232,7 +1234,7 @@ define <{ <4 x i32> }> @fold_x1(<4 x float> noundef %0) local_unnamed_addr {
+             core.stands
+                 .simulate_lazily_allocated
+                 .store(true, Ordering::Relaxed);
+-            device.grant_indices(IndexClass::Texture, 4096, 7).unwrap();
++            device.grant_indices(IndexClass::Texture, 4096, 9).unwrap();
+             let output = readable(&device, format, 1, 4096);
+             let mut td = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
+             td.usage = TextureUsage::RENDER_TARGET;
+@@ -1242,12 +1244,17 @@ define <{ <4 x i32> }> @fold_x1(<4 x float> noundef %0) local_unnamed_addr {
+             let colors = buffers.of(&device, &floats(&[0.0; 12]));
+             let [sc1, fc1, sc4, fc4] = std::array::from_fn(|i| state(name, &device, &descs[i]));
+             let queue = device.new_command_queue(4).unwrap();
++            // Whether the pass says beforehand that a draw reads a colour in place.
++            let told = std::cell::Cell::new(false);
+             let run_pair = |out: &Texture,
+                             slot: usize,
+                             target: Texture,
+                             step: &RenderPipelineState,
+                             fold: &RenderPipelineState| {
+-                let mut p = RenderPassDescriptor::default();
++                let mut p = RenderPassDescriptor {
++                    prefer_own_inputs: told.get(),
++                    ..Default::default()
++                };
+                 p.color_attachments[0].texture = Some(out.clone());
+                 p.color_attachments[slot].texture = Some(target);
+                 p.color_attachments[slot].load_action = LoadAction::Clear;
+@@ -1365,6 +1372,28 @@ define <{ <4 x i32> }> @fold_x1(<4 x float> noundef %0) local_unnamed_addr {
+             assert_eq!(read(&output, 16), expected, "{name}: slot 1 in-place");
+             assert!(!scratch.has_transient_fallback());
+ 
++            // A pass that says a draw reads in place renders the fallback from its start on a
++            // driver that commits a transient image's memory for such a read
++            // (`DriverBug::TransientInputMemory`), and the transient image on any other.
++            if scratch_is_tr && core.use_inputs(1) {
++                told.set(true);
++                let bug = DriverBug::TransientInputMemory;
++                for row in [false, true] {
++                    if row && !core.has_bug(bug) {
++                        lock(&core.stands.driver_bugs).push(bug);
++                    }
++                    let read_in_place = device.new_texture(&td, Some(4104)).unwrap();
++                    run_fetch(&output, 1, read_in_place.clone());
++                    assert_eq!(read(&output, 16), expected, "{name}: told, row {row}");
++                    assert_eq!(
++                        read_in_place.has_transient_fallback(),
++                        core.has_bug(bug),
++                        "{name}: told, row {row}"
++                    );
++                }
++                told.set(false);
++            }
++
+             // Two draws add 0.2, 0.4 and -0.2 to an extended-range target through their reads of
+             // it, in place in transient memory, and a third reads the sum: a value below 0 and
+             // one past a step of the codes among them.
+diff --git a/crates/metal2vulkan-runtime/src/tests/pass.rs b/crates/metal2vulkan-runtime/src/tests/pass.rs
+index 5b76efc0b792823782dca29dcf04b48de9a3643c..5c064ba6511f13018ee909beaa30806b58612fa5 100644
+--- a/crates/metal2vulkan-runtime/src/tests/pass.rs
++++ b/crates/metal2vulkan-runtime/src/tests/pass.rs
+@@ -321,7 +321,7 @@ mod on_device {
+                 let mut pass = Pass::default();
+                 (pass.check(device.core(), &d))
+                     .unwrap_or_else(|error| panic!("{name}: {count} attachments: {error}"));
+-                (pass.floats(&device))
++                (pass.floats(&device, false))
+                     .unwrap_or_else(|error| panic!("{name}: {count} attachments: {error}"));
+                 // ash's vk::Format has no Debug here, so the formats are compared as raw values.
+                 let held: Vec<i32> = pass.formats.as_slice().iter().map(|f| f.as_raw()).collect();
+diff --git a/crates/metal2vulkan/src/cache/mod.rs b/crates/metal2vulkan/src/cache/mod.rs
+index d466c2389956ecc2382558ebcdcd2eabc04b1495..82cddbdeeaf96b94cf66a0a0faa0ca1638bcef80 100644
+--- a/crates/metal2vulkan/src/cache/mod.rs
++++ b/crates/metal2vulkan/src/cache/mod.rs
+@@ -90,7 +90,7 @@ pub const ARTIFACT_FORMAT_VERSION: u32 = 669;
+ /// changes no behaviour, and then updates that hash alone with the commit saying why, or changes
+ /// behaviour and also bumps this version. The commit that bumps it says what changed; this comment
+ /// keeps no history.
+-pub const RUNTIME_VERSION: u32 = 2750;
++pub const RUNTIME_VERSION: u32 = 2751;
+ 
+ /// Writes a digest as lowercase hex.
+ pub(crate) fn write_hex(f: &mut fmt::Formatter<'_>, name: &str, hash: &Hash256) -> fmt::Result {

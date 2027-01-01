@@ -1,10 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="net_lan">Локальна мережа</string>
-    <string name="net_lan_on">Дозволено · Керуйте доступом у налаштуваннях Android</string>
-    <string name="net_lan_off">Дозволити гостьовим застосункам підключатися до пристроїв у вашій локальній мережі</string>
     <string name="net_check">Діагностика мережі</string>
-    <string name="net_check_detail">Перевірка підключення Android, DNS і HTTPS у гостьовій системі</string>
     <string name="net_host">Android · %s</string>
     <string name="net_validated">Інтернет підтверджено</string>
     <string name="net_unverified">Інтернет не підтверджено</string>

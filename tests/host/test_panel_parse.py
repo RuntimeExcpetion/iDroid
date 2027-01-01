@@ -26,9 +26,9 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(panel.parse(["wake"]), [("wake",)])
         self.assertEqual(panel.parse(["key", "power"]), [("key", "power")])
         self.assertEqual(panel.parse(["crown", "200"]), [("crown", 200.0)])
-        self.assertEqual(panel.parse(["watch", "/tmp"]), [("watch", "/tmp", 10.0)])
-        self.assertEqual(panel.parse(["watch", "/tmp", "3"]), [("watch", "/tmp", 3.0)])
-        self.assertEqual(panel.parse(["rec", "save", "/tmp", "5"]), [("rec",), ("save", "/tmp", 5)])
+        self.assertEqual(panel.parse(["watch", "."]), [("watch", ".", 10.0)])
+        self.assertEqual(panel.parse(["watch", ".", "3"]), [("watch", ".", 3.0)])
+        self.assertEqual(panel.parse(["rec", "save", ".", "5"]), [("rec",), ("save", ".", 5)])
         self.assertEqual(panel.parse(["sleep", "1.5"]), [("sleep", 1.5)])
         self.assertEqual(panel.parse(["tap", "0.1", "0.1", "shot", "a.png"]),
                          [("tap", 0.1, 0.1), ("shot", "a.png")])
@@ -49,7 +49,7 @@ class ParseTest(unittest.TestCase):
                      ["swipe", "0", "0", "1", "1", "0"],
                      ["swipe", "0", "0", "1", "1", "-1"],
                      ["sleep", "-1"], ["sleep", "nan"],
-                     ["watch", "/tmp", "1.2.3"], ["watch", "/nonexistent-idroid-dir", "1.2.3"]):
+                     ["watch", ".", "1.2.3"], ["watch", "/nonexistent-idroid-dir", "1.2.3"]):
             with self.subTest(argv=argv):
                 with self.assertRaises(SystemExit) as caught:
                     panel.parse(list(argv))
@@ -71,8 +71,8 @@ class ParseTest(unittest.TestCase):
                      ["swipe", "0", "0", "1"], ["swipe", "0", "0", "1", "1", "abc"],
                      ["swipe", "0", "0", "1", "1", "0"], ["key", "nope"], ["key"],
                      ["crown"], ["watch"], ["watch", "/nonexistent-idroid-dir"],
-                     ["save"], ["save", "/tmp", "0"], ["sleep"], ["sleep", "x"],
-                     ["watch", "/tmp", "1.2.3"],
+                     ["save"], ["save", ".", "0"], ["sleep"], ["sleep", "x"],
+                     ["watch", ".", "1.2.3"],
                      ["sleep", "-1"], ["nonsense"]):
             with self.subTest(argv=argv), patch.object(panel.socket, "create_connection") as connect:
                 with self.assertRaises(SystemExit) as caught:

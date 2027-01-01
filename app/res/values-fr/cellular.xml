@@ -1,0 +1,6 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="cellular_status">Signal cellulaire</string>
+    <string name="cellular_status_detail">Affiche le signal, l’opérateur et le type de réseau de ce téléphone dans la barre d’état d’iOS. Affichage seulement.</string>
+    <string name="cellular_status_denied">Autorise la permission Téléphone pour iDroid dans les réglages Android, reviens ici et active Signal cellulaire.</string>
+</resources>

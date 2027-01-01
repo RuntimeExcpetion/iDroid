@@ -12,6 +12,8 @@
 // - PACGA (generic_pac): XZR, SP, determinism, modifier sensitivity, gating toggles
 // - CNTFRQ_EL0 / CNTVCT_EL0 / CNTPCT_EL0 (including XZR and monotonicity)
 // - LDAPR{B,H,W,X}: all widths, SP base, XZR, unaligned and out-of-guest refusal
+// - LSE atomics (LD<op>, SWP, CAS, CASP): results, faults, and all forms against the
+//   processor's own where it has them
 //   scripts/test-host.sh
 #include <asm/hwcap.h>
 #include <asm/sigcontext.h>
@@ -38,6 +40,9 @@
 
 #ifndef HWCAP2_FRINT
 #define HWCAP2_FRINT (1UL << 8)
+#endif
+#ifndef HWCAP_ATOMICS
+#define HWCAP_ATOMICS (1UL << 8)
 #endif
 #ifndef HWCAP_JSCVT
 #define HWCAP_JSCVT (1UL << 13)
@@ -107,6 +112,7 @@ void patch_pacga(uint64_t site, uint32_t insn) {
   last_pacga_insn = insn;
 }
 bool is_pacga_branch(uint64_t, uint32_t) { return false; }
+void corecrypto_trap(uint64_t) {}
 }  // namespace loader
 
 namespace trap {
@@ -160,10 +166,13 @@ static fpsimd_context* attach_fp(ucontext_t& uc) {
   return fp;
 }
 
+static siginfo_t g_fault;  // what the last run_insn's memory operand did
+
 static bool run_insn(uint32_t* slot, ucontext_t& uc, uint32_t insn) {
   *slot = insn;
   uc.uc_mcontext.pc = reinterpret_cast<uint64_t>(slot);
-  return isa_compat::emulate(&uc);
+  g_fault = {};
+  return isa_compat::emulate(&uc, &g_fault);
 }
 
 static void set_hwcaps(unsigned long hwcap, unsigned long hwcap2) {
@@ -568,6 +577,127 @@ static void test_ldapr(uint32_t* slot, uint8_t* guest) {
   check(!run_insn(slot, uc, enc_ldapr(3, 10, 11)), "ldapr: out-of-guest rejected");
 }
 
+// The atomic at slot with x1 the address, x2 and x3 the operand and x4 and x5 the other register,
+// by the processor.
+static void run_natively(uint32_t* slot, uint32_t insn, uint64_t regs[6]) {
+  slot[0] = insn;
+  slot[1] = 0xd65f03c0u;  // ret
+  __builtin___clear_cache(reinterpret_cast<char*>(slot), reinterpret_cast<char*>(slot + 2));
+  register uint64_t x1 asm("x1") = regs[1];
+  register uint64_t x2 asm("x2") = regs[2];
+  register uint64_t x3 asm("x3") = regs[3];
+  register uint64_t x4 asm("x4") = regs[4];
+  register uint64_t x5 asm("x5") = regs[5];
+  asm volatile("blr %5" : "+r"(x1), "+r"(x2), "+r"(x3), "+r"(x4), "+r"(x5) : "r"(slot) : "x30", "memory", "cc");
+  regs[1] = x1, regs[2] = x2, regs[3] = x3, regs[4] = x4, regs[5] = x5;
+}
+
+static void test_lse(uint32_t* slot, uint8_t* guest) {
+  auto* mem = reinterpret_cast<uint64_t*>(guest);
+  const uint64_t at = reinterpret_cast<uint64_t>(guest);
+  ucontext_t uc{};
+  auto& r = uc.uc_mcontext.regs;
+  const auto rmw = [](unsigned size, unsigned op, unsigned rs, unsigned rn, unsigned rt) {
+    return size << 30 | 0x38200000u | rs << 16 | op << 12 | rn << 5 | rt;
+  };
+  const auto cas = [](unsigned size, unsigned rs, unsigned rn, unsigned rt) {
+    return size << 30 | 0x08a07c00u | rs << 16 | rn << 5 | rt;
+  };
+  const auto casp = [](unsigned size, unsigned rs, unsigned rn, unsigned rt) {
+    return size << 30 | 0x08207c00u | rs << 16 | rn << 5 | rt;
+  };
+
+  set_hwcaps(HWCAP_ATOMICS, 0);
+  r[1] = at;
+  check(!run_insn(slot, uc, rmw(3, 0, 2, 1, 4)) && !g_fault.si_signo, "lse: a processor that has it refuses emulation");
+  set_hwcaps(0, 0);
+
+  // The results, and what is left alone.
+  mem[0] = 0xffffffffffffff01ull, mem[1] = 7;
+  r[2] = 0x1ff, r[4] = ~0ull;
+  check(run_insn(slot, uc, rmw(0, 0, 2, 1, 4)) && r[4] == 1 && mem[0] == 0xffffffffffffff00ull && r[2] == 0x1ff,
+        "lse: LDADDB wraps in its byte");
+  check(run_insn(slot, uc, rmw(3, 8, 31, 1, 31)) && mem[0] == 0 && uc.uc_mcontext.pc == reinterpret_cast<uint64_t>(slot) + 4,
+        "lse: SWP with XZR both ways");
+  mem[0] = 0x80;
+  r[2] = 1;
+  check(run_insn(slot, uc, rmw(0, 4, 2, 1, 4)) && mem[0] == 1 && r[4] == 0x80, "lse: LDSMAXB is signed");
+  mem[0] = 0x80;
+  check(run_insn(slot, uc, rmw(0, 6, 2, 1, 4)) && mem[0] == 0x80, "lse: LDUMAXB is not");
+  mem[0] = 5;
+  r[2] = 6, r[4] = 9;
+  check(run_insn(slot, uc, cas(2, 2, 1, 4)) && mem[0] == 5 && r[2] == 5 && r[4] == 9, "lse: CAS that differs");
+  check(run_insn(slot, uc, cas(2, 2, 1, 4)) && mem[0] == 9 && r[2] == 5, "lse: CAS that agrees");
+  r[2] = 9, r[3] = 8, r[4] = 1, r[5] = 2;
+  check(run_insn(slot, uc, casp(1, 2, 1, 4)) && mem[0] == 9 && mem[1] == 7 && r[2] == 9 && r[3] == 7, "lse: CASP that differs");
+  check(run_insn(slot, uc, casp(1, 2, 1, 4)) && mem[0] == 1 && mem[1] == 2 && r[3] == 7, "lse: CASP that agrees");
+  uc.uc_mcontext.sp = at;
+  r[1] = at | 0x5a00000000000000ull, r[2] = 1;
+  check(run_insn(slot, uc, rmw(3, 0, 2, 31, 4)) && r[4] == 1 && mem[0] == 2, "lse: SP as the address");
+  check(run_insn(slot, uc, rmw(3, 0, 2, 1, 4)) && r[4] == 2 && mem[0] == 3, "lse: an address with a tag");
+
+  // Memory that is not there, or not aligned.
+  const uint64_t pc = reinterpret_cast<uint64_t>(slot);
+  const auto refused = [&](uint32_t insn, int sig, uint64_t addr) {
+    r[2] = 0x1234;
+    return !run_insn(slot, uc, insn) && g_fault.si_signo == sig && reinterpret_cast<uint64_t>(g_fault.si_addr) == addr &&
+           uc.uc_mcontext.pc == pc && r[2] == 0x1234;
+  };
+  r[1] = at + 4;
+  check(refused(rmw(3, 0, 2, 1, 4), SIGBUS, at + 4), "lse: not aligned");
+  r[1] = at + 8;
+  check(refused(casp(1, 2, 1, 4), SIGBUS, at + 8), "lse: a pair not aligned");
+  r[1] = 0x10;
+  check(refused(cas(3, 2, 1, 4), SIGSEGV, 0x10), "lse: outside the guest");
+  const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+  uint8_t* none = map_guest_region(2 * page);
+  check(mprotect(none, page, PROT_READ) == 0 && munmap(none + page, page) == 0, "lse: a page to read and none behind it");
+  for (uint64_t a : {reinterpret_cast<uint64_t>(none), reinterpret_cast<uint64_t>(none) + page}) {
+    r[1] = a;
+    check(refused(rmw(2, 8, 2, 1, 4), SIGSEGV, a), "lse: SWP of memory it cannot write");
+    check(refused(casp(0, 2, 1, 4), SIGSEGV, a), "lse: CASP of memory it cannot write");
+  }
+  munmap(none, page);
+
+  if (!(__real_getauxval(AT_HWCAP) & HWCAP_ATOMICS)) {
+    printf("this processor has no LSE to hold the software against\n");
+    return;
+  }
+  auto* code = static_cast<uint32_t*>(
+      mmap(nullptr, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+  if (code == MAP_FAILED) {
+    printf("no memory for code to hold the software against the processor's\n");
+    return;
+  }
+  static const uint64_t kValues[] = {0, 1, 0x7f, 0x80, 0xff, 0x7fff, 0x8000, 0x7fffffff, 0x80000000, 0xffffffff,
+                                     0x7fffffffffffffff, 0x8000000000000000, ~0ull, 0x0123456789abcdef};
+  int wrong = 0, runs = 0;
+  const auto both = [&](uint32_t insn, uint64_t m0, uint64_t m1, uint64_t s0, uint64_t s1) {
+    uint64_t hw[6] = {0, at, s0, s1, 0x1111111122222222, 0x3333333344444444};
+    memcpy(&r[0], hw, sizeof hw);
+    mem[0] = m0, mem[1] = m1;
+    run_natively(code, insn, hw);
+    const uint64_t left[2] = {mem[0], mem[1]};
+    mem[0] = m0, mem[1] = m1;
+    const bool ok = run_insn(slot, uc, insn) && !memcmp(&r[1], &hw[1], 5 * sizeof hw[0]) && mem[0] == left[0] && mem[1] == left[1];
+    ++runs;
+    if (!ok && ++wrong < 10) fprintf(stderr, "%08x of %#llx with %#llx differs\n", insn, (unsigned long long)m0, (unsigned long long)s0);
+  };
+  for (unsigned order = 0; order < 4; ++order)
+    for (uint64_t m0 : kValues)
+      for (uint64_t s0 : kValues) {
+        for (unsigned size = 0; size < 4; ++size) {
+          for (unsigned op = 0; op <= 8; ++op) both(rmw(size, op, 2, 1, 4) | order << 22, m0, 7, s0, 9);
+          both(cas(size, 2, 1, 4) | (order & 1) << 22 | (order >> 1) << 15, m0, 7, s0, 9);
+        }
+        for (unsigned size = 0; size < 2; ++size)
+          for (uint64_t s1 : {7ull, 9ull}) both(casp(size, 2, 1, 4) | (order & 1) << 22 | (order >> 1) << 15, m0, 7, s0, s1);
+      }
+  munmap(code, 4096);
+  printf("%d atomics held against the processor's\n", runs);
+  check(runs > 0 && wrong == 0, "lse: the same as the processor's");
+}
+
 int main() {
   struct sigaction sa{};
   sa.sa_sigaction = fault_handler;
@@ -585,6 +715,7 @@ int main() {
   test_dit_sb_and_counters(slot);
   test_pacga(slot);
   test_ldapr(slot, guest);
+  test_lse(slot, guest);
 
   if (failures) {
     fprintf(stderr, "%d failure(s)\n", failures);

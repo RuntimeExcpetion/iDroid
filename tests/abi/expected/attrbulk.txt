@@ -13,4 +13,11 @@ bulk missing returned attrs: -22
 bulk missing name: -22
 bulk volume group: -22
 bulk entries after invalid requests: 1
+bulk entries of O_EVTONLY: 1
+bulk entries of O_EVTONLY at the end: 0
+read of O_EVTONLY: 0 errno 0
+F_CHECK_OPENEVT of a folder: 0 errno 0
+F_CHECK_OPENEVT of a named FIFO: 0 errno 0
+F_CHECK_OPENEVT of a kqueue: -1 errno 9
+F_CHECK_OPENEVT of a pipe: -1 errno 9
 end: reached

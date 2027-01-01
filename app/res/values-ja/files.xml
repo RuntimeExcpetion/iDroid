@@ -1,15 +1,31 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="files_root_files">このiPhone内</string>
-    <string name="files_root_files_summary">iOS の「ファイル」アプリのストレージ</string>
-    <string name="files_root_mobile">iOS ユーザーフォルダ</string>
-    <string name="files_root_mobile_summary">iOS のすべてのユーザーデータ：変更は慎重に</string>
-    <string name="send_target">iOS に送信</string>
-    <string name="send_no_files_app">先に iOS で「ファイル」アプリを一度開いてから、もう一度送信してください。</string>
+    <string name="files_mac_downloads">Macのダウンロード</string>
+    <string name="files_mac_downloads_summary">Finderの「ダウンロード」フォルダ</string>
+    <string name="mac_downloads_detail">Androidの「ファイル」アプリで「ダウンロード」を開き、AndroidとFinderの間でファイルを移動します</string>
+    <string name="mac_downloads_help">macOSのセットアップ後、Androidの「ファイル」アプリで場所一覧を開き、「Macのダウンロード」を選択してください。</string>
+    <string name="mac_dmg">DMGからアプリを展開</string>
+    <string name="mac_dmg_detail">「Macのダウンロード」からディスクイメージを選択します。アプリはイメージと同じ場所の新しいフォルダに展開されます。</string>
+    <string name="mac_dmg_pick">展開するイメージを選択してください。展開したアプリは、Finderで移動または開くまで「ダウンロード」に残ります。</string>
+    <string name="mac_dmg_none">Macの「ダウンロード」に.dmgファイルを保存するか、Androidの「ファイル」アプリで「Macのダウンロード」にコピーしてください。</string>
+    <string name="mac_dmg_busy">ディスクイメージを展開中です。完了してからやり直してください。</string>
+    <string name="mac_dmg_working">%1$sからアプリを展開中…</string>
+    <string name="mac_dmg_done">Finderで「ダウンロード › %1$s」を開き、アプリをダブルクリックして起動してください。</string>
+    <string name="mac_dmg_exists">「ダウンロード」にはすでに「%1$s」があります。ディスクイメージの名前を変更するか、既存の項目を移動してからやり直してください。</string>
+    <string name="mac_dmg_no_apps">このディスクイメージの最上位に.appフォルダがありません。パッケージインストーラーには対応していません。</string>
+    <string name="mac_dmg_unsupported">このイメージまたは内部のファイルは非対応です。最上位にアプリバンドルがある、暗号化されていないHFS+またはAPFSのディスクイメージを選択してください。</string>
+    <string name="mac_dmg_space">アプリを展開するための空き容量が不足しています。Androidの空き容量を確保してからやり直してください。</string>
+    <string name="mac_dmg_failed">アプリを展開できませんでした。ダウンロードが完了しており、ディスクイメージが破損していないか確認してください。</string>
+    <string name="files_root_files_summary">iOSの「ファイル」アプリのストレージ</string>
+    <string name="files_root_mobile">iOSユーザーフォルダ</string>
+    <string name="files_root_mobile_summary">iOSのすべてのユーザーデータ：変更は慎重に行ってください</string>
+    <string name="send_target">iOSに送信</string>
+    <string name="send_no_files_app">先にiOSで「ファイル」アプリを一度開いてから、もう一度送信してください。</string>
     <string name="send_folder">Android から</string>
     <plurals name="send_files_done">
-        <item quantity="other">%2$d 個中 %1$d 個のファイルを「このiPhone内 › Android から」に追加しました</item>
+        <item quantity="other">%2$d個中%1$d個のファイルを「このiPhone内 › Android から」に保存しました</item>
     </plurals>
-    <string name="send_to_android_channel">iOS からのファイル</string>
-    <string name="send_to_android_received">iOS から受信しました（Download/iOS）</string>
+    <string name="send_to_android_channel">iOSからのファイル</string>
+    <string name="send_to_android_received">iOSから受信しました（Download/iOS）</string>
 </resources>

@@ -436,8 +436,40 @@ public class RequestReplay {
         NetworkCallback cbUnexplained = cm.callback;
         cbUnexplained.onUnavailable();
         check(unexplained.joining() && android.os.Handler.delays.get(android.os.Handler.delays.size() - 1) == 200L);
+        check(!android.os.Handler.delays.contains(45000L));
         android.os.Handler.runLastDelayed();
         check(CarPlay.requestSession() == 0 && cm.registered.isEmpty() && !unexplained.joining());
+
+        // A retryable failure arriving right around the 45 s address timer must not be aborted
+        // by the stale expiry callback during either the 1500 ms retry backoff or 200 ms wait.
+        android.os.Handler.delayed.clear();
+        android.os.Handler.delays.clear();
+        BluetoothHandoff.Target lateRetry = CarPlay.handoffTarget();
+        lateRetry.handoff("DIRECT-OEM", "pass1234", null, 0, 2, true);
+        int lrLate1 = CarPlay.requestSession();
+        check(android.os.Handler.delays.equals(java.util.Collections.singletonList(45000L)));
+        CarPlay.approve(lrLate1);
+        NetworkCallback cbLate1 = cm.callback;
+        app.wm.fireFailure(android.net.wifi.WifiNetworkSpecifier.lastBuilt,
+                android.net.wifi.WifiManager.STATUS_LOCAL_ONLY_CONNECTION_FAILURE_NOT_FOUND);
+        cbLate1.onUnavailable();
+        check(lateRetry.joining() && android.os.Handler.delays.equals(java.util.Collections.singletonList(1500L)));
+        android.os.Handler.runLastDelayed();
+        int lrLate2 = CarPlay.requestSession();
+        check(lrLate2 != lrLate1 && lateRetry.joining());
+        check(android.os.Handler.delays.equals(java.util.Collections.singletonList(45000L)));
+        CarPlay.approve(lrLate2);
+        NetworkCallback cbLate2 = cm.callback;
+        cbLate2.onUnavailable();
+        check(lateRetry.joining() && android.os.Handler.delays.equals(java.util.Collections.singletonList(200L)));
+        app.wm.fireFailure(android.net.wifi.WifiNetworkSpecifier.lastBuilt,
+                android.net.wifi.WifiManager.STATUS_LOCAL_ONLY_CONNECTION_FAILURE_ASSOCIATION);
+        // retryStep == 1 posts the next join immediately (synchronously under this Handler stub).
+        int lrLate3 = CarPlay.requestSession();
+        check(lrLate3 != lrLate2 && lateRetry.joining());
+        check(android.os.Handler.delays.equals(java.util.Collections.singletonList(45000L)));
+        CarPlay.leave(lrLate3);
+        check(CarPlay.requestSession() == 0 && !lateRetry.joining() && android.os.Handler.delayed.isEmpty());
 
         // The target counts as used only once the deferred factory join has made its request.
         android.os.Handler.delayed.clear();

@@ -328,6 +328,82 @@ int main() {
   check_report_crash(11 /*SIGSEGV*/, 1 /*KERN_INVALID_ADDRESS*/, 0xdeadbeef00ll);
   check_report_crash(10 /*SIGBUS*/, 2 /*KERN_PROTECTION_FAILURE*/, 0x100008000ll);
 
+  // 6. Backtrace collection preserves caller LR when PC is null (or PAC-tagged null)
+  //    and FP is null, misaligned, or unmapped, while avoiding bogus 0x0 or duplicate frames.
+  auto check_backtrace = [&](const char* label, uint64_t pc, uint64_t lr, uint64_t fp,
+                             const uint64_t* want, uint32_t want_count) {
+    kcdata::CrashInfo ci{};
+    ci.darwin_sig = 11;  // SIGSEGV
+    ci.exc_type = 1;     // EXC_BAD_ACCESS
+    ci.code0 = 1;
+    ci.code1 = static_cast<int64_t>(pc);
+    ci.fault_addr = pc;
+    ci.pc = pc;
+    ci.lr = lr;
+    ci.fp = fp;
+    ci.thread_id = 4243;
+    CHECK(kcdata::report_crash(ci), label);
+
+    alignas(8) uint8_t rmsg[256] = {};
+    uint32_t rsize = 0;
+    CHECK(ipc::receive_into(exc_port, 0, reinterpret_cast<uint64_t>(rmsg), sizeof rmsg, &rsize) == 0,
+          "receive backtrace report_crash message");
+    uint32_t pname = 0;
+    memcpy(&pname, rmsg + 28, 4);
+    uint64_t handle = 0;
+    CHECK(ipc::kobject_of(pname, &handle) == mig::Kobj::kKcdata && handle != 0,
+          "backtrace report_crash delivers IKOT_KCDATA port");
+    uint64_t buf_addr = 0, buf_size = 0;
+    CHECK(kcdata::map_into_self(handle, &buf_addr, &buf_size) == 0 && buf_size >= 32,
+          "map backtrace kcdata buffer");
+    if (buf_addr) {
+      const uint8_t* p = reinterpret_cast<const uint8_t*>(buf_addr);
+      uint32_t got_count = 0;
+      uint64_t got_frames[8] = {};
+      bool saw_bt = false;
+      for (uint64_t off = 0; off + 16 <= buf_size;) {
+        uint32_t itype = 0, isize = 0;
+        uint64_t iflags = 0;
+        memcpy(&itype, p + off, 4);
+        memcpy(&isize, p + off + 4, 4);
+        memcpy(&iflags, p + off + 8, 8);
+        if ((itype & ~0xfu) == 0x20u && (iflags >> 32) == 0xA25u) {
+          got_count = static_cast<uint32_t>(iflags & 0xffffffffu);
+          if (got_count <= 8 && off + 16 + static_cast<uint64_t>(got_count) * 8 <= buf_size) {
+            memcpy(got_frames, p + off + 16, static_cast<size_t>(got_count) * 8);
+          }
+          saw_bt = true;
+        }
+        if (itype == 0xF19158EDu) break;
+        off += 16 + isize;
+      }
+      bool ok = (want_count == 0 ? !saw_bt : saw_bt) && got_count == want_count;
+      for (uint32_t i = 0; ok && i < want_count; ++i) {
+        if (got_frames[i] != want[i]) ok = false;
+      }
+      if (!ok) {
+        fprintf(stderr, "  case '%s': got_count=%u want_count=%u got[0]=%#llx got[1]=%#llx\n",
+                label, got_count, want_count,
+                static_cast<unsigned long long>(got_frames[0]),
+                static_cast<unsigned long long>(got_frames[1]));
+      }
+      CHECK(ok, label);
+      vm::deallocate(buf_addr, vm::round_up(buf_size));
+    }
+    CHECK(ipc::port_deallocate(pname) == 0, "release backtrace kcdata port");
+  };
+  const uint64_t lr_only[] = {0x100004200ull};
+  const uint64_t pc_and_lr[] = {0x100004100ull, 0x100004200ull};
+  const uint64_t pc_only[] = {0x100004100ull};
+  check_backtrace("null pc + null fp preserves lr", 0, 0x100004200ull, 0, lr_only, 1);
+  check_backtrace("pac-tagged null pc + null fp omits 0x0 and preserves lr",
+                  0x8000000000000000ull, 0x100004200ull, 0, lr_only, 1);
+  check_backtrace("null pc + misaligned fp preserves lr", 0, 0x100004200ull, 0x100004003ull, lr_only, 1);
+  check_backtrace("null pc + unmapped fp preserves lr", 0, 0x100004200ull, 0x100008000ull, lr_only, 1);
+  check_backtrace("pac-tagged lr stripped on null pc", 0, 0x0012000100004200ull, 0, lr_only, 1);
+  check_backtrace("valid pc + null fp keeps pc and lr", 0x100004100ull, 0x100004200ull, 0, pc_and_lr, 2);
+  check_backtrace("valid pc equal to lr is not duplicated", 0x100004100ull, 0x100004100ull, 0, pc_only, 1);
+
   if (failures) {
     fprintf(stderr, "kcdatatest: %d failure(s)\n", failures);
     return 1;

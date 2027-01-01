@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="vision_gpu_required">visionOS wymaga sterownika Vulkan, który potrafi rysować cały ekran. Wypróbuj inny sterownik GPU w Ustawieniach. Renderowanie na CPU jest niedostępne.</string>
+    <string name="vision_intro">Eksperymentalny pojedynczy ekran 1920 × 1080. Stuknij lub kliknij, aby wybrać, przeciągnij, aby przewinąć, i użyj dwóch palców, aby powiększyć i przesunąć. Przyciski po prawej otwierają ekran początkowy, przełączają powiększenie, obracają ekran i pokazują kompaktową klawiaturę.</string>
+    <string name="vision_prepare_failed">Nie udało się przygotować visionOS 27.2.1 (24N124). Sprawdź oprogramowanie układowe i logi przygotowania.</string>
+    <string name="vision_home">Ekran początkowy</string>
+    <string name="vision_home_hint">Stuknij aplikację, gdy pojawią się ikony ekranu początkowego. Narysowanie pierwszej sceny może chwilę potrwać.</string>
+    <string name="vision_zoom">Powiększ lub dopasuj ekran</string>
+    <string name="vision_rotate">Obróć ekran Androida</string>
+    <string name="vision_keys">Pokaż kompaktową klawiaturę</string>
+    <string name="vision_hide_keys">Ukryj kompaktową klawiaturę</string>
+    <string name="vision_space">Spacja</string>
+    <string name="vision_keys_busy">Brak wolnego miejsca na klawiaturę. Spróbuj ponownie, gdy ekran jest podłączony, albo odłącz zewnętrzną klawiaturę.</string>
+    <string name="vision_wait">Czekam na ekran visionOS</string>
+    <string name="vision_wait_detail">Pierwszy start może potrwać kilka minut. Jeśli ekran pozostaje pusty, sprawdź logi startu i GPU.</string>
+</resources>

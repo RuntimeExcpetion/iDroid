@@ -37,9 +37,18 @@ final class BluetoothOutput implements BluetoothSink.Output, Runnable {
     private final FileDescriptor fd;
     private final int generation;
     private final BluetoothCarPlay.Session car;
+    private static final class TrackHandle {
+        final AudioTrack track;
+        int refs = 1;  // owned by BluetoothOutput.track until retired by pause()
+
+        TrackHandle(AudioTrack track) {
+            this.track = track;
+        }
+    }
+
     private volatile boolean stopped;
     private volatile boolean blurred; // the panel has lost its focus since this link opened
-    private AudioTrack track;
+    private TrackHandle track; // guarded by this
 
     BluetoothOutput(Context context, BluetoothDevice device, LocalSocket socket, BluetoothCarPlay.Session car) {
         this.context = context.getApplicationContext();
@@ -166,48 +175,73 @@ final class BluetoothOutput implements BluetoothSink.Output, Runnable {
         }
     }
 
+    private void releaseRef(TrackHandle handle) {
+        boolean destroy;
+        synchronized (this) {
+            destroy = --handle.refs == 0;
+        }
+        if (destroy) handle.track.release();
+    }
+
     @Override public void play(int rate, short[] samples, int count) throws IOException {
         if (car != null) throw new IOException("No A2DP route");
-        AudioTrack player;
+        TrackHandle handle;
         synchronized (this) {
             if (stopped) throw new IOException();
             if (track == null) {
                 AudioDeviceInfo target = port(context);
                 if (!matches(target, device)) throw new IOException();
-                track = new AudioTrack.Builder()
+                AudioTrack created = new AudioTrack.Builder()
                         .setAudioAttributes(MEDIA)
                         .setAudioFormat(new AudioFormat.Builder()
                                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                                 .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                                 .setSampleRate(rate).build())
                         .setTransferMode(AudioTrack.MODE_STREAM).build();
-                if (!track.setPreferredDevice(target)) throw new IOException();
-                track.play();
+                try {
+                    if (!created.setPreferredDevice(target)) throw new IOException();
+                    created.play();
+                } catch (IOException | RuntimeException e) {
+                    created.release();
+                    throw e;
+                }
+                track = new TrackHandle(created);
             }
-            player = track;
+            handle = track;
+            handle.refs++;
         }
         // The preferred device is only a hint. Verify the actual routes
         // for every batch, including after the track has started playing.
-        List<AudioDeviceInfo> routes = player.getRoutedDevices();
-        if (routes.size() != 1 || !matches(routes.get(0), device) || stopped
-                || player.write(samples, 0, count) != count) throw new IOException();
+        try {
+            AudioTrack player = handle.track;
+            List<AudioDeviceInfo> routes = player.getRoutedDevices();
+            if (routes.size() != 1 || !matches(routes.get(0), device) || stopped
+                    || player.write(samples, 0, count) != count) throw new IOException();
+        } finally {
+            releaseRef(handle);
+        }
     }
 
-    @Override public synchronized void pause() {
-        AudioTrack player = track;
-        track = null;
-        if (player != null) {
+    @Override public void pause() {
+        TrackHandle handle;
+        synchronized (this) {
+            handle = track;
+            track = null;
+        }
+        if (handle != null) {
             try {
-                player.pause();
-                player.flush();
+                handle.track.pause();
+                handle.track.flush();
             } finally {
-                player.release();
+                releaseRef(handle);
             }
         }
     }
 
-    synchronized void stop() {
-        stopped = true;
+    void stop() {
+        synchronized (this) {
+            stopped = true;
+        }
         if (car != null) car.close();
         pause();
     }

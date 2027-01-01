@@ -1,0 +1,552 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AS-096 <82575215+AS-096@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:01:07 +0800
+Subject: [PATCH] Track sampled and second-plane fetch-tail slots in the
+ occupancy bitset
+
+On devices without native VK_EXT_robustness2::nullDescriptor, the translator
+guards descriptor lookups with occupancy_live(), which previously capped
+OCCUPANCY_SAMPLED_WORD_BASE at 131,072 elements and
+OCCUPANCY_SECOND_PLANE_WORD_BASE at 65,536 elements. Meanwhile,
+Arrays::place_fetched() and place_plane_fetch() never updated occupancy bits
+for tail slots (131,072..135,168 in set 1 binding 0 and 65,536..65,792 in set 2
+binding 0).
+
+As a result, every samples_beside() read (and any other fetch-tail user) failed
+the occupancy check, clamped to the null fallback descriptor at slot 0, and
+returned opaque black on devices without native nullDescriptor. On Maleoon 910
+B265, this broke iOS lockscreen, iPadOS Control Center, macOS lockscreen, and
+macOS Launchpad; devices with native nullDescriptor (such as Mali-G715 r54p3)
+were unaffected.
+
+Store both fetch tails in the already-allocated unused words inside the
+existing 64 KiB OCCUPANCY_WORDS buffer (14,336..14,464 for the 4,096 sampled
+fetch-tail slots and 14,464..14,472 for the 256 second-plane fetch-tail slots),
+leaving all existing OCCUPANCY_*_WORD_BASE constants and the buffer size
+unchanged. Add Occupancy::set_raw() so tail offset 0 is not masked out as nil,
+update place_fetched()/vacate_fetched()/place_plane_fetch()/vacate_plane_fetch(),
+extend occupancy_live() and the SPIR-V interpreter's occupancy buffer helper,
+bump SEMANTICS_VERSION and RUNTIME_VERSION for the new occupancy guard and
+runtime tracking, and update the API surface table and unit tests.
+
+Upstream-Status: Pending
+Signed-off-by: AS-096 <82575215+AS-096@users.noreply.github.com>
+Signed-off-by: weishu <twsxtd@gmail.com>
+---
+ crates/metal2vulkan-runtime/src/arrays.rs     |  89 +++++++++++++--
+ crates/metal2vulkan/src/cache/mod.rs          |   4 +-
+ crates/metal2vulkan/src/lower/texture/emit.rs |  54 +++++++---
+ crates/metal2vulkan/src/pipeline/link.rs      |  17 +++
+ crates/metal2vulkan/src/pipeline/mod.rs       |   4 +-
+ crates/metal2vulkan/src/spirv/interp/sched.rs |  17 ++-
+ .../metal2vulkan/src/tests/engine_identity.rs | 101 +++++++++++++++++-
+ crates/metal2vulkan/tests/api_signatures.tsv  |   8 ++
+ crates/metal2vulkan/tests/api_surface.rs      |   4 +
+ 9 files changed, 272 insertions(+), 26 deletions(-)
+
+diff --git a/crates/metal2vulkan-runtime/src/arrays.rs b/crates/metal2vulkan-runtime/src/arrays.rs
+index f4f7afd336ea238c8ee5f68bff090aa623d560dd..318715d6ac338fb39df88cf762ed2b066750b5c6 100644
+--- a/crates/metal2vulkan-runtime/src/arrays.rs
++++ b/crates/metal2vulkan-runtime/src/arrays.rs
+@@ -57,7 +57,9 @@ use ash::vk;
+ use metal2vulkan::device::KERNEL_BUFFER_BINDINGS;
+ use metal2vulkan::metal::resource_word::{HandleLevels, TexelSwizzle};
+ use metal2vulkan::pipeline::{
+-    INPUT_ATTACHMENT_SET, IN_PLACE_COLORS, OCCUPANCY_BINDING, OCCUPANCY_SAMPLED_WORD_BASE,
++    INPUT_ATTACHMENT_SET, IN_PLACE_COLORS, OCCUPANCY_BINDING, OCCUPANCY_PLANE_FETCH_BITS,
++    OCCUPANCY_PLANE_FETCH_WORD_BASE, OCCUPANCY_SAMPLED_FETCH_BITS,
++    OCCUPANCY_SAMPLED_FETCH_WORD_BASE, OCCUPANCY_SAMPLED_WORD_BASE,
+     OCCUPANCY_SECOND_PLANE_WORD_BASE, OCCUPANCY_STORAGE_TEXEL_WORD_BASE,
+     OCCUPANCY_STORAGE_WORD_BASE, OCCUPANCY_UNIFORM_TEXEL_WORD_BASE, OCCUPANCY_WORDS,
+     SECOND_PLANE_SET,
+@@ -432,6 +434,8 @@ impl Elements {
+ 
+ /// Byte size of the set-1 binding-7 live-slot occupancy bitset buffer (64 KiB).
+ const OCCUPANCY_BYTES: u64 = (OCCUPANCY_WORDS as u64) * 4;
++const _: () = assert!(crate::floor::FETCH_ELEMENTS == OCCUPANCY_SAMPLED_FETCH_BITS);
++const _: () = assert!(crate::floor::PLANE_FETCHES == OCCUPANCY_PLANE_FETCH_BITS);
+ 
+ pub(crate) struct Occupancy {
+     words: Vec<u32>,
+@@ -447,14 +451,16 @@ impl Occupancy {
+     }
+ 
+     pub(crate) fn set(&mut self, base: u32, index: u32, live: bool) {
++        self.set_raw(base, index, live && index != 0);
++    }
++
++    /// Sets or clears bit `index` from word `base`, including index 0 (used for fetch-tail
++    /// ranges whose first live slot maps to offset 0).
++    pub(crate) fn set_raw(&mut self, base: u32, index: u32, live: bool) {
+         let i = (base + (index >> 5)) as usize;
+         let bit = 1 << (index & 31);
+         let old = self.words[i];
+-        let new = if live && index != 0 {
+-            old | bit
+-        } else {
+-            old & !bit
+-        };
++        let new = if live { old | bit } else { old & !bit };
+         if old != new {
+             self.words[i] = new;
+             self.dirty = if self.dirty.is_empty() {
+@@ -1734,8 +1740,16 @@ impl Arrays {
+     ) -> Option<u32> {
+         let mut grants = lock(&self.grants);
+         let element = grants.fetches.pop()?;
++        let mut occupancy = self.occupancy.as_ref().map(|bits| lock(bits));
+         // SAFETY: the caller's contract; the lock is held and no work uses the free slot.
+         unsafe { self.write_sampled(device, (self.set, SAMPLED_BINDING), element, sampled) };
++        if let Some(bits) = &mut occupancy {
++            bits.set_raw(
++                OCCUPANCY_SAMPLED_FETCH_WORD_BASE,
++                element - SAMPLED_ELEMENTS,
++                sampled.0 != vk::ImageView::null(),
++            );
++        }
+         Some(element)
+     }
+ 
+@@ -1746,6 +1760,7 @@ impl Arrays {
+     /// `element` came from [`Arrays::place_fetched`] and no work in flight reads it.
+     pub(crate) unsafe fn vacate_fetched(&self, device: &ash::Device, element: u32) {
+         let mut grants = lock(&self.grants);
++        let mut occupancy = self.occupancy.as_ref().map(|bits| lock(bits));
+         // SAFETY: the caller's contract; the lock is held.
+         unsafe {
+             self.write_sampled(
+@@ -1755,6 +1770,13 @@ impl Arrays {
+                 (self.null_sampled(), NULL_SAMPLED.1),
+             )
+         };
++        if let Some(bits) = &mut occupancy {
++            bits.set_raw(
++                OCCUPANCY_SAMPLED_FETCH_WORD_BASE,
++                element - SAMPLED_ELEMENTS,
++                false,
++            );
++        }
+         grants.fetches.push(element);
+     }
+ 
+@@ -1781,8 +1803,16 @@ impl Arrays {
+         let Some(element) = grants.plane_fetches.pop() else {
+             return Ok(None);
+         };
++        let mut occupancy = self.occupancy.as_ref().map(|bits| lock(bits));
+         // SAFETY: the caller's contract; the lock is held and no work uses the free element.
+         unsafe { self.write_sampled(device, (set, 0), element, sampled) };
++        if let Some(bits) = &mut occupancy {
++            bits.set_raw(
++                OCCUPANCY_PLANE_FETCH_WORD_BASE,
++                element - TEXTURES,
++                sampled.0 != vk::ImageView::null(),
++            );
++        }
+         Ok(Some(element))
+     }
+ 
+@@ -1794,6 +1824,7 @@ impl Arrays {
+     pub(crate) unsafe fn vacate_plane_fetch(&self, device: &ash::Device, element: u32) {
+         let set = self.plane_set();
+         let mut grants = lock(&self.grants);
++        let mut occupancy = self.occupancy.as_ref().map(|bits| lock(bits));
+         if let Some(set) = set {
+             // SAFETY: the caller's contract; the lock is held.
+             unsafe {
+@@ -1805,6 +1836,9 @@ impl Arrays {
+                 )
+             };
+         }
++        if let Some(bits) = &mut occupancy {
++            bits.set_raw(OCCUPANCY_PLANE_FETCH_WORD_BASE, element - TEXTURES, false);
++        }
+         grants.plane_fetches.push(element);
+     }
+ 
+@@ -2556,3 +2590,46 @@ impl Device {
+         lock(&self.core().arrays.grants).grant(class, first, count)
+     }
+ }
++
++#[cfg(test)]
++mod occupancy_tests {
++    use super::*;
++
++    #[test]
++    fn fetch_tail_bits_live_in_reserved_words_and_allow_offset_zero() {
++        let mut occ = Occupancy::new();
++        // `set` still masks index 0 (nil).
++        occ.set(OCCUPANCY_SAMPLED_WORD_BASE, 0, true);
++        assert_eq!(occ.words[OCCUPANCY_SAMPLED_WORD_BASE as usize], 0);
++        // `set_raw` marks offset 0 (element 131_072) and the last fetch-tail slot (135_167).
++        occ.set_raw(OCCUPANCY_SAMPLED_FETCH_WORD_BASE, 0, true);
++        occ.set_raw(
++            OCCUPANCY_SAMPLED_FETCH_WORD_BASE,
++            OCCUPANCY_SAMPLED_FETCH_BITS - 1,
++            true,
++        );
++        assert_eq!(occ.words[OCCUPANCY_SAMPLED_FETCH_WORD_BASE as usize] & 1, 1);
++        assert_eq!(
++            occ.words[(OCCUPANCY_SAMPLED_FETCH_WORD_BASE + 127) as usize] & (1 << 31),
++            1 << 31
++        );
++        // Second-plane fetch tail uses its own non-overlapping words.
++        occ.set_raw(OCCUPANCY_PLANE_FETCH_WORD_BASE, 0, true);
++        occ.set_raw(
++            OCCUPANCY_PLANE_FETCH_WORD_BASE,
++            OCCUPANCY_PLANE_FETCH_BITS - 1,
++            true,
++        );
++        assert_eq!(occ.words[OCCUPANCY_PLANE_FETCH_WORD_BASE as usize] & 1, 1);
++        assert_eq!(
++            occ.words[(OCCUPANCY_PLANE_FETCH_WORD_BASE + 7) as usize] & (1 << 31),
++            1 << 31
++        );
++        // Clearing resets only the cleared bit.
++        occ.set_raw(OCCUPANCY_SAMPLED_FETCH_WORD_BASE, 0, false);
++        assert_eq!(occ.words[OCCUPANCY_SAMPLED_FETCH_WORD_BASE as usize], 0);
++        assert_eq!(occ.words[OCCUPANCY_PLANE_FETCH_WORD_BASE as usize] & 1, 1);
++        // Neighboring second-plane main range remains untouched.
++        assert_eq!(occ.words[OCCUPANCY_SECOND_PLANE_WORD_BASE as usize], 0);
++    }
++}
+diff --git a/crates/metal2vulkan/src/cache/mod.rs b/crates/metal2vulkan/src/cache/mod.rs
+index 48af5b504343d61ecbf93584de1183b2d3b9ca38..3a5b09363ed8f7ae2d1066edafffad654fad3a81 100644
+--- a/crates/metal2vulkan/src/cache/mod.rs
++++ b/crates/metal2vulkan/src/cache/mod.rs
+@@ -58,7 +58,7 @@ mod tests;
+ /// unchanged version, and its bless records the version. Independent of the crate's version and of
+ /// [`ARTIFACT_FORMAT_VERSION`]. The commit that bumps it says what changed; this comment keeps no
+ /// history.
+-pub const SEMANTICS_VERSION: u32 = 2728;
++pub const SEMANTICS_VERSION: u32 = 2729;
+ 
+ /// The byte-layout version of encoded artifacts (`CompiledFunction::to_bytes` and the
+ /// [`PipelineArtifact`] encodings). Every encoded artifact carries it, and a decode under another
+@@ -90,7 +90,7 @@ pub const ARTIFACT_FORMAT_VERSION: u32 = 669;
+ /// changes no behaviour, and then updates that hash alone with the commit saying why, or changes
+ /// behaviour and also bumps this version. The commit that bumps it says what changed; this comment
+ /// keeps no history.
+-pub const RUNTIME_VERSION: u32 = 2747;
++pub const RUNTIME_VERSION: u32 = 2748;
+ 
+ /// Writes a digest as lowercase hex.
+ pub(crate) fn write_hex(f: &mut fmt::Formatter<'_>, name: &str, hash: &Hash256) -> fmt::Result {
+diff --git a/crates/metal2vulkan/src/lower/texture/emit.rs b/crates/metal2vulkan/src/lower/texture/emit.rs
+index 18aa8bd1fbcb5cc89088ee658eddcc9d4c878b7b..7c80ab5bd537e54e1bd6a996f71661ae3dbca766 100644
+--- a/crates/metal2vulkan/src/lower/texture/emit.rs
++++ b/crates/metal2vulkan/src/lower/texture/emit.rs
+@@ -854,22 +854,52 @@ pub(crate) fn occupancy_live(
+     let Some(view) = cx.decl.families.texture.occupancy else {
+         return Ok(None);
+     };
+-    let cap = match base_word {
+-        crate::pipeline::OCCUPANCY_SAMPLED_WORD_BASE
+-        | crate::pipeline::OCCUPANCY_STORAGE_WORD_BASE => 131_072u32,
+-        _ => 65_536u32,
++    let zero = u32s(fb, 1, 0)?;
++    let five = u32s(fb, 1, 5)?;
++    let (main_cap, tail) = match base_word {
++        crate::pipeline::OCCUPANCY_SAMPLED_WORD_BASE => (
++            131_072u32,
++            Some((
++                crate::pipeline::OCCUPANCY_SAMPLED_FETCH_BITS,
++                crate::pipeline::OCCUPANCY_SAMPLED_FETCH_WORD_BASE,
++            )),
++        ),
++        crate::pipeline::OCCUPANCY_SECOND_PLANE_WORD_BASE => (
++            65_536u32,
++            Some((
++                crate::pipeline::OCCUPANCY_PLANE_FETCH_BITS,
++                crate::pipeline::OCCUPANCY_PLANE_FETCH_WORD_BASE,
++            )),
++        ),
++        crate::pipeline::OCCUPANCY_STORAGE_WORD_BASE => (131_072u32, None),
++        _ => (65_536u32, None),
+     };
++    let cap = main_cap + tail.map_or(0, |(bits, _)| bits);
+     let limit = u32s(fb, 1, cap)?;
+     let in_bounds = fb.binary(BinOp::ULessThan, element, limit)?;
+-    let zero = u32s(fb, 1, 0)?;
+-    let safe_element = fb.select(in_bounds, element, zero)?;
+-    let five = u32s(fb, 1, 5)?;
+-    let word_off = fb.binary(BinOp::ShiftRightLogical, safe_element, five)?;
+-    let word_idx = if base_word == 0 {
+-        word_off
++    let (safe_element, word_idx) = if let Some((_, tail_base)) = tail {
++        let main_limit = u32s(fb, 1, main_cap)?;
++        let in_main = fb.binary(BinOp::ULessThan, element, main_limit)?;
++        let not_main = fb.unary(UnOp::LogicalNot, in_main)?;
++        let in_tail = fb.binary(BinOp::LogicalAnd, in_bounds, not_main)?;
++        let tail_el = fb.binary(BinOp::ISub, element, main_limit)?;
++        let safe_in = fb.select(in_bounds, element, zero)?;
++        let safe_el = fb.select(in_tail, tail_el, safe_in)?;
++        let word_off = fb.binary(BinOp::ShiftRightLogical, safe_el, five)?;
++        let main_b = u32s(fb, 1, base_word)?;
++        let tail_b = u32s(fb, 1, tail_base)?;
++        let wbase = fb.select(in_tail, tail_b, main_b)?;
++        (safe_el, fb.binary(BinOp::IAdd, wbase, word_off)?)
+     } else {
+-        let base = u32s(fb, 1, base_word)?;
+-        fb.binary(BinOp::IAdd, base, word_off)?
++        let safe_el = fb.select(in_bounds, element, zero)?;
++        let word_off = fb.binary(BinOp::ShiftRightLogical, safe_el, five)?;
++        let widx = if base_word == 0 {
++            word_off
++        } else {
++            let base = u32s(fb, 1, base_word)?;
++            fb.binary(BinOp::IAdd, base, word_off)?
++        };
++        (safe_el, widx)
+     };
+     let ptr = crate::memory::views::word_ptr(fb, view, word_idx)?;
+     let access = crate::lower::sync::memory_model::coherence(cx.plan).access(
+diff --git a/crates/metal2vulkan/src/pipeline/link.rs b/crates/metal2vulkan/src/pipeline/link.rs
+index e6cb706a490ac7877f0827d8b49057ede7200539..82f3c2a52048469ba14c0eeb9b3f5ee434f58d4b 100644
+--- a/crates/metal2vulkan/src/pipeline/link.rs
++++ b/crates/metal2vulkan/src/pipeline/link.rs
+@@ -917,8 +917,25 @@ pub const OCCUPANCY_UNIFORM_TEXEL_WORD_BASE: u32 = 8192;
+ pub const OCCUPANCY_STORAGE_TEXEL_WORD_BASE: u32 = 10240;
+ /// Base `u32` word offset in the occupancy buffer for set 2 binding 0 (`SECOND_PLANE`, 65,536 bits).
+ pub const OCCUPANCY_SECOND_PLANE_WORD_BASE: u32 = 12288;
++/// Base `u32` word offset in the occupancy buffer for set 1 binding 0's fetch tail
++/// (`SAMPLED_IMAGE` elements `131,072..135,168`, 4,096 bits / 128 words).
++pub const OCCUPANCY_SAMPLED_FETCH_WORD_BASE: u32 = 14336;
++/// Bit count of the sampled fetch tail tracked at [`OCCUPANCY_SAMPLED_FETCH_WORD_BASE`].
++pub const OCCUPANCY_SAMPLED_FETCH_BITS: u32 = 4096;
++/// Base `u32` word offset in the occupancy buffer for set 2 binding 0's fetch tail
++/// (`SECOND_PLANE` elements `65,536..65,792`, 256 bits / 8 words).
++pub const OCCUPANCY_PLANE_FETCH_WORD_BASE: u32 = 14464;
++/// Bit count of the second-plane fetch tail tracked at [`OCCUPANCY_PLANE_FETCH_WORD_BASE`].
++pub const OCCUPANCY_PLANE_FETCH_BITS: u32 = 256;
+ /// Total `u32` words in the occupancy bitset buffer (64 KiB).
+ pub const OCCUPANCY_WORDS: u32 = 16384;
++const _: () = assert!(OCCUPANCY_SAMPLED_FETCH_WORD_BASE == OCCUPANCY_SECOND_PLANE_WORD_BASE + 2048);
++const _: () = assert!(
++    OCCUPANCY_PLANE_FETCH_WORD_BASE
++        == OCCUPANCY_SAMPLED_FETCH_WORD_BASE + OCCUPANCY_SAMPLED_FETCH_BITS / 32
++);
++const _: () =
++    assert!(OCCUPANCY_PLANE_FETCH_WORD_BASE + OCCUPANCY_PLANE_FETCH_BITS / 32 <= OCCUPANCY_WORDS);
+ 
+ /// Set 1's bindings under the identity domains: the sampled- and storage-texture arrays (bindings
+ /// 0 and 1), the uniform and storage texel-buffer arrays (bindings 5 and 6) and the three sampler
+diff --git a/crates/metal2vulkan/src/pipeline/mod.rs b/crates/metal2vulkan/src/pipeline/mod.rs
+index 5319934f777cd54251fcfbbfcdc0cc8fb5bf998b..1f9f528db2c9ff91ce9517a41a65ff3222046065 100644
+--- a/crates/metal2vulkan/src/pipeline/mod.rs
++++ b/crates/metal2vulkan/src/pipeline/mod.rs
+@@ -125,7 +125,9 @@ pub use layout::{
+ };
+ pub use link::{
+     heap_unused_while_pending, in_place_word, INPUT_ATTACHMENT_SET, IN_PLACE, IN_PLACE_COLORS,
+-    IN_PLACE_COLOR_SHIFT, OCCUPANCY_BINDING, OCCUPANCY_SAMPLED_WORD_BASE,
++    IN_PLACE_COLOR_SHIFT, OCCUPANCY_BINDING, OCCUPANCY_PLANE_FETCH_BITS,
++    OCCUPANCY_PLANE_FETCH_WORD_BASE, OCCUPANCY_SAMPLED_FETCH_BITS,
++    OCCUPANCY_SAMPLED_FETCH_WORD_BASE, OCCUPANCY_SAMPLED_WORD_BASE,
+     OCCUPANCY_SECOND_PLANE_WORD_BASE, OCCUPANCY_STORAGE_TEXEL_WORD_BASE,
+     OCCUPANCY_STORAGE_WORD_BASE, OCCUPANCY_UNIFORM_TEXEL_WORD_BASE, OCCUPANCY_WORDS,
+     SECOND_PLANE_SET,
+diff --git a/crates/metal2vulkan/src/spirv/interp/sched.rs b/crates/metal2vulkan/src/spirv/interp/sched.rs
+index 23a4af93c44233f804fbd84fcd2d4e6a0e883663..ec86bca39fe542c4c7a48df83e2bc51d56d4e7d5 100644
+--- a/crates/metal2vulkan/src/spirv/interp/sched.rs
++++ b/crates/metal2vulkan/src/spirv/interp/sched.rs
+@@ -1123,6 +1123,8 @@ fn terminate(p: &Prog<'_>, l: &mut Lane, term: &Terminator) -> IResult<()> {
+ /// supplies its own bitset, as the runtime does.
+ fn synthesize_occupancy(slot: ResourceSlot, images: &[super::Image]) -> super::Buffer {
+     use crate::pipeline::{
++        OCCUPANCY_PLANE_FETCH_BITS, OCCUPANCY_PLANE_FETCH_WORD_BASE,
++        OCCUPANCY_SAMPLED_FETCH_BITS, OCCUPANCY_SAMPLED_FETCH_WORD_BASE,
+         OCCUPANCY_SAMPLED_WORD_BASE, OCCUPANCY_SECOND_PLANE_WORD_BASE,
+         OCCUPANCY_STORAGE_TEXEL_WORD_BASE, OCCUPANCY_STORAGE_WORD_BASE,
+         OCCUPANCY_UNIFORM_TEXEL_WORD_BASE, OCCUPANCY_WORDS,
+@@ -1139,9 +1141,20 @@ fn synthesize_occupancy(slot: ResourceSlot, images: &[super::Image]) -> super::B
+             ResourceKind::Heap(HandleClass::SecondPlane(_)) => OCCUPANCY_SECOND_PLANE_WORD_BASE,
+             _ => continue,
+         };
+-        let idx = (base + (img.element >> 5)) as usize;
++        let (base, el) = if base == OCCUPANCY_SAMPLED_WORD_BASE
++            && (131_072..131_072 + OCCUPANCY_SAMPLED_FETCH_BITS).contains(&img.element)
++        {
++            (OCCUPANCY_SAMPLED_FETCH_WORD_BASE, img.element - 131_072)
++        } else if base == OCCUPANCY_SECOND_PLANE_WORD_BASE
++            && (65_536..65_536 + OCCUPANCY_PLANE_FETCH_BITS).contains(&img.element)
++        {
++            (OCCUPANCY_PLANE_FETCH_WORD_BASE, img.element - 65_536)
++        } else {
++            (base, img.element)
++        };
++        let idx = (base + (el >> 5)) as usize;
+         if let Some(word) = words.get_mut(idx) {
+-            *word |= 1u32 << (img.element & 31);
++            *word |= 1u32 << (el & 31);
+         }
+     }
+     let bytes = words.into_iter().flat_map(u32::to_le_bytes).collect();
+diff --git a/crates/metal2vulkan/src/tests/engine_identity.rs b/crates/metal2vulkan/src/tests/engine_identity.rs
+index 30431e4f18377173b9e285eeea0bc63d70d9cfb5..fe9d1b7eb03ee3450c387f5da0fdee6739085659 100644
+--- a/crates/metal2vulkan/src/tests/engine_identity.rs
++++ b/crates/metal2vulkan/src/tests/engine_identity.rs
+@@ -4666,8 +4666,8 @@ fn a_storage_choice_reads_its_alias_from_the_run_and_a_declared_own_format_is_re
+ #[test]
+ fn occupancy_guards_nil_unowned_and_freed_slots_without_null_descriptor() {
+     use crate::pipeline::{
+-        OCCUPANCY_BINDING, OCCUPANCY_SAMPLED_WORD_BASE, OCCUPANCY_STORAGE_WORD_BASE,
+-        OCCUPANCY_WORDS,
++        OCCUPANCY_BINDING, OCCUPANCY_SAMPLED_FETCH_BITS, OCCUPANCY_SAMPLED_FETCH_WORD_BASE,
++        OCCUPANCY_SAMPLED_WORD_BASE, OCCUPANCY_STORAGE_WORD_BASE, OCCUPANCY_WORDS,
+     };
+     let tex_bc = llvm_assemble_text(&texture_kernel(false));
+     let ta_bc = llvm_assemble_text(ATOMIC_KERNEL);
+@@ -4694,7 +4694,12 @@ fn occupancy_guards_nil_unowned_and_freed_slots_without_null_descriptor() {
+     let occ_buf = |sampled_live: &[u32], storage_live: &[u32]| {
+         let mut words = vec![0u32; OCCUPANCY_WORDS as usize];
+         for &e in sampled_live {
+-            words[(OCCUPANCY_SAMPLED_WORD_BASE + (e >> 5)) as usize] |= 1u32 << (e & 31);
++            let (base, el) = if e >= 131_072 {
++                (OCCUPANCY_SAMPLED_FETCH_WORD_BASE, e - 131_072)
++            } else {
++                (OCCUPANCY_SAMPLED_WORD_BASE, e)
++            };
++            words[(base + (el >> 5)) as usize] |= 1u32 << (el & 31);
+         }
+         for &e in storage_live {
+             words[(OCCUPANCY_STORAGE_WORD_BASE + (e >> 5)) as usize] |= 1u32 << (e & 31);
+@@ -4852,6 +4857,96 @@ fn occupancy_guards_nil_unowned_and_freed_slots_without_null_descriptor() {
+         assert_eq!(words[1], 0, "out-of-range read must return 0");
+         assert_eq!(out_images[4].texels, [sentinel]);
+         assert_eq!(out_images[7].texels[0], sentinel);
++
++        // Case E (sampled fetch-tail elements 131_072..135_168): cleared and past-tail indices
++        // are guarded to 0; live first/last tail indices pass the occupancy check and enter the
++        // image array access (the interpreter models runtime arrays contiguously from 0, so it
++        // traps with `ImageOutOfBounds { image: 0 }` instead of binding sparse slot 131_072).
++        let tail_last = 131_072 + OCCUPANCY_SAMPLED_FETCH_BITS - 1;
++        let run_tail = |src_idx: u32, live_s: &[u32]| {
++            let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
++            let ids = [resource_id(src_idx, rgba), 0u64, 0u64];
++            for field in &plan.push.fields {
++                let PushLoc::Push { offset } = field.loc else {
++                    panic!("spilled {field:?}");
++                };
++                let o = offset as usize;
++                match field.field {
++                    PushField::SlotGuestBase(s) => {
++                        let v = match (s.class, s.index) {
++                            (SlotClass::Buffer, 0) => slot_word(OUT),
++                            (SlotClass::Texture, i @ 0..=2) => ids[i as usize],
++                            _ => panic!("unexpected slot {s:?}"),
++                        };
++                        push[o..o + 8].copy_from_slice(&v.to_le_bytes());
++                    }
++                    PushField::DispatchRegion => {
++                        let region = region_bytes([0; 3], L, L).expect("packs");
++                        push[o..o + 32].copy_from_slice(&region);
++                    }
++                    PushField::TextureSize(s) => {
++                        assert_eq!(s.index, 0);
++                        push[o..o + 4].copy_from_slice(&(4u32 | 2 << 16).to_le_bytes());
++                    }
++                    PushField::SlotBounds(_) => {
++                        push[o..o + 8].copy_from_slice(&bounds_word(4 * 21, 0));
++                    }
++                    PushField::ZeroAddress => {
++                        push[o..o + 8].copy_from_slice(&ZERO_UNMAPPED.to_le_bytes());
++                    }
++                    other => panic!("unexpected field {other:?}"),
++                }
++            }
++            let images = vec![
++                texture(sampled, 0, [1, 1], |_, _| sentinel, None),
++                texture(storage, 0, [1, 1], |_, _| sentinel, None),
++            ];
++            let res = Resources {
++                buffers: vec![
++                    Buffer {
++                        slot: None,
++                        address: Some(OUT),
++                        bytes: vec![0xCC; 4 * 21],
++                    },
++                    occ_buf(live_s, &[]),
++                ],
++                push,
++                spec: local_size3(L),
++            };
++            run_with_images(&module, &Config::default(), res, images)
++        };
++        let words_of = |res: Result<(crate::spirv::interp::Outcome, Vec<crate::spirv::interp::Image>), crate::spirv::interp::InterpError>, label: &str| {
++            let (got, _) = res.unwrap_or_else(|e| panic!("{label}: {e:?}"));
++            got.buffers[0]
++                .as_chunks::<4>()
++                .0
++                .iter()
++                .copied()
++                .map(u32::from_le_bytes)
++                .collect::<Vec<u32>>()
++        };
++        let words = words_of(run_tail(131_072, &[]), "cleared fetch-tail slot 0");
++        assert_eq!(words[0], 1 << 16, "cleared fetch-tail slot width must be 0");
++        assert_eq!(words[1], 0, "cleared fetch-tail slot read must return 0");
++        let words = words_of(run_tail(tail_last + 1, &[tail_last]), "past fetch tail");
++        assert_eq!(words[0], 1 << 16, "past-tail width must be 0");
++        assert_eq!(words[1], 0, "past-tail read must return 0");
++        assert!(
++            matches!(
++                run_tail(131_072, &[131_072]),
++                Err(crate::spirv::interp::InterpError::Trap(t))
++                    if matches!(t.kind, crate::spirv::interp::TrapKind::ImageOutOfBounds { image: 0 })
++            ),
++            "live fetch-tail slot 0 must pass occupancy guard and reach array access"
++        );
++        assert!(
++            matches!(
++                run_tail(tail_last, &[tail_last]),
++                Err(crate::spirv::interp::InterpError::Trap(t))
++                    if matches!(t.kind, crate::spirv::interp::TrapKind::ImageOutOfBounds { image: 0 })
++            ),
++            "live fetch-tail last slot must pass occupancy guard and reach array access"
++        );
+     }
+ 
+     // Part 2: storage texture atomic (`ta` kernel).
+diff --git a/crates/metal2vulkan/tests/api_signatures.tsv b/crates/metal2vulkan/tests/api_signatures.tsv
+index 759d349966c3fbcd91fc2de6507f9dc759f4a0e5..9851f2185b5bb67684fa74ab1f581392b4fa6b6e 100644
+--- a/crates/metal2vulkan/tests/api_signatures.tsv
++++ b/crates/metal2vulkan/tests/api_signatures.tsv
+@@ -418,6 +418,10 @@ const	metal2vulkan::pipeline::IN_PLACE_COLORS	pub const IN_PLACE_COLORS: u32
+ const	metal2vulkan::pipeline::IN_PLACE_COLOR_SHIFT	pub const IN_PLACE_COLOR_SHIFT: u32
+ const	metal2vulkan::pipeline::NONUNIFORM	pub const NONUNIFORM: u32
+ const	metal2vulkan::pipeline::OCCUPANCY_BINDING	pub const OCCUPANCY_BINDING: u32
++const	metal2vulkan::pipeline::OCCUPANCY_PLANE_FETCH_BITS	pub const OCCUPANCY_PLANE_FETCH_BITS: u32
++const	metal2vulkan::pipeline::OCCUPANCY_PLANE_FETCH_WORD_BASE	pub const OCCUPANCY_PLANE_FETCH_WORD_BASE: u32
++const	metal2vulkan::pipeline::OCCUPANCY_SAMPLED_FETCH_BITS	pub const OCCUPANCY_SAMPLED_FETCH_BITS: u32
++const	metal2vulkan::pipeline::OCCUPANCY_SAMPLED_FETCH_WORD_BASE	pub const OCCUPANCY_SAMPLED_FETCH_WORD_BASE: u32
+ const	metal2vulkan::pipeline::OCCUPANCY_SAMPLED_WORD_BASE	pub const OCCUPANCY_SAMPLED_WORD_BASE: u32
+ const	metal2vulkan::pipeline::OCCUPANCY_SECOND_PLANE_WORD_BASE	pub const OCCUPANCY_SECOND_PLANE_WORD_BASE: u32
+ const	metal2vulkan::pipeline::OCCUPANCY_STORAGE_TEXEL_WORD_BASE	pub const OCCUPANCY_STORAGE_TEXEL_WORD_BASE: u32
+@@ -498,6 +502,10 @@ const-value	metal2vulkan::pipeline::IN_PLACE_COLORS	8
+ const-value	metal2vulkan::pipeline::IN_PLACE_COLOR_SHIFT	24
+ const-value	metal2vulkan::pipeline::NONUNIFORM	1
+ const-value	metal2vulkan::pipeline::OCCUPANCY_BINDING	7
++const-value	metal2vulkan::pipeline::OCCUPANCY_PLANE_FETCH_BITS	256
++const-value	metal2vulkan::pipeline::OCCUPANCY_PLANE_FETCH_WORD_BASE	14464
++const-value	metal2vulkan::pipeline::OCCUPANCY_SAMPLED_FETCH_BITS	4096
++const-value	metal2vulkan::pipeline::OCCUPANCY_SAMPLED_FETCH_WORD_BASE	14336
+ const-value	metal2vulkan::pipeline::OCCUPANCY_SAMPLED_WORD_BASE	0
+ const-value	metal2vulkan::pipeline::OCCUPANCY_SECOND_PLANE_WORD_BASE	12288
+ const-value	metal2vulkan::pipeline::OCCUPANCY_STORAGE_TEXEL_WORD_BASE	10240
+diff --git a/crates/metal2vulkan/tests/api_surface.rs b/crates/metal2vulkan/tests/api_surface.rs
+index 2cd132f3a913b9eb434648b2621e961dae4a3c85..6ceea5fd21e381f9af19827bcaba0fd7a8b4c63d 100644
+--- a/crates/metal2vulkan/tests/api_surface.rs
++++ b/crates/metal2vulkan/tests/api_surface.rs
+@@ -304,6 +304,10 @@ surface! {
+         const OCCUPANCY_UNIFORM_TEXEL_WORD_BASE;
+         const OCCUPANCY_STORAGE_TEXEL_WORD_BASE;
+         const OCCUPANCY_SECOND_PLANE_WORD_BASE;
++        const OCCUPANCY_SAMPLED_FETCH_WORD_BASE;
++        const OCCUPANCY_SAMPLED_FETCH_BITS;
++        const OCCUPANCY_PLANE_FETCH_WORD_BASE;
++        const OCCUPANCY_PLANE_FETCH_BITS;
+         const OCCUPANCY_WORDS;
+         const INPUT_ATTACHMENT_SET;
+         const IN_PLACE_COLORS;

@@ -21,7 +21,6 @@ import java.util.Set;
 final class MacDesktopPrefs {
     private static final String PREFS = "mac-desktop";
     private static final String KEY_ENABLED = "enabled";
-    private static final String KEY_SETUP_DONE = "setup_done";
     private static final String KEY_HOST_OS = "host_os";
     private static final String KEY_MODE = "mode";
     private static final String KEY_PRESET = "preset";
@@ -94,7 +93,6 @@ final class MacDesktopPrefs {
         SharedPreferences p = prefs(c);
         MacDesktop.Config cfg = new MacDesktop.Config();
         cfg.enabled = p.getBoolean(KEY_ENABLED, false);
-        cfg.setupDone = p.getBoolean(KEY_SETUP_DONE, false);
         cfg.hostOs = MacDesktop.HostOs.fromName(p.getString(KEY_HOST_OS, null));
         cfg.mode = MacDesktop.Mode.fromName(p.getString(KEY_MODE, null), Build.VERSION.SDK_INT);
         cfg.preset = MacDesktop.Preset.fromName(p.getString(KEY_PRESET, null));
@@ -118,7 +116,6 @@ final class MacDesktopPrefs {
         int h = MacDesktop.clampHeight(Math.min(cfg.customWidth, cfg.customHeight));
         SharedPreferences.Editor ed = prefs(c).edit()
                 .putBoolean(KEY_ENABLED, cfg.enabled)
-                .putBoolean(KEY_SETUP_DONE, cfg.setupDone)
                 .putString(KEY_HOST_OS, (cfg.hostOs != null ? cfg.hostOs : MacDesktop.HostOs.MACOS).name())
                 .putString(KEY_MODE, (cfg.mode != null ? cfg.mode : MacDesktop.Mode.defaultModeForApi(Build.VERSION.SDK_INT)).name())
                 .putString(KEY_PRESET, (cfg.preset != null ? cfg.preset : MacDesktop.Preset.AUTO).name())

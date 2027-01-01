@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">已允許</string>
+    <string name="permission_denied">未允許</string>
+    <string name="settings_rooms_detail">將黑色區域留給 Android，減少它搶走原本要給 iOS 的滑動與點選。</string>
+    <string name="settings_audio_effects_detail">讓聲音經過 Android 的混音器，以使用 Dolby Atmos 等音效。若震動與鈴聲不同步，請關閉。</string>
+    <string name="settings_privilege_detail">透過 Shizuku 或 Root，iOS 掃描 Wi-Fi 網路時不受 Android 的限制。</string>
+    <string name="settings_mac_keyboard_ways">兩者都關閉時，無法開啟螢幕鍵盤。</string>
+    <string name="settings_logs_privacy">日誌可能包含裝置資訊、檔案名稱和當機報告。公開發布前，請先檢查是否含有個人資訊。</string>
+    <string name="settings_packages_none">未安裝</string>
+    <string name="mac_desktop_computer">電腦</string>
+</resources>

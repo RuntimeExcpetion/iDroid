@@ -28,7 +28,12 @@ final class AmbientLight implements SensorEventListener {
         void sensor(long nanos, int sensor, float x, float y, float z);
     }
 
-    private final SensorManager manager;
+    interface SensorPort {
+        boolean register(SensorEventListener listener, Sensor sensor, int periodUs, Handler handler);
+        void unregister(SensorEventListener listener);
+    }
+
+    private final SensorPort sensors;
     private final Sink sink;
     private final Handler handler;
     private final Sensor lux, cct;
@@ -40,41 +45,66 @@ final class AmbientLight implements SensorEventListener {
     }
 
     AmbientLight(SensorManager manager, Sink sink, Handler handler) {
-        this.manager = manager;
-        this.sink = sink;
-        this.handler = handler;
-        lux = manager.getDefaultSensor(Sensor.TYPE_LIGHT);
-        Sensor colour = null;
-        for (String type : CCT_TYPES) {
-            for (Sensor s : manager.getSensorList(Sensor.TYPE_ALL)) {
-                if (type.equals(s.getStringType()) && !s.isWakeUpSensor()) {
-                    colour = s;
-                    break;
-                }
+        this(new SensorPort() {
+            @Override
+            public boolean register(SensorEventListener listener, Sensor sensor, int periodUs, Handler target) {
+                return manager.registerListener(listener, sensor, periodUs, target);
             }
-            if (colour != null) break;
-        }
-        cct = colour;
+
+            @Override
+            public void unregister(SensorEventListener listener) {
+                manager.unregisterListener(listener);
+            }
+        }, findLux(manager), findCct(manager), sink, handler);
         Log.i(TAG, "light " + (lux != null ? lux.getName() : "none") + ", colour "
                 + (cct != null ? cct.getName() + " (" + cct.getStringType() + ")" : "none"));
     }
 
-    /** iOS wants a sample every `us` microseconds; 0: none. */
+    AmbientLight(SensorPort sensors, Sensor lux, Sensor cct, Sink sink, Handler handler) {
+        this.sensors = sensors;
+        this.lux = lux;
+        this.cct = cct;
+        this.sink = sink;
+        this.handler = handler;
+    }
+
+    private static Sensor findLux(SensorManager manager) {
+        return manager.getDefaultSensor(Sensor.TYPE_LIGHT);
+    }
+
+    private static Sensor findCct(SensorManager manager) {
+        for (String type : CCT_TYPES) {
+            for (Sensor s : manager.getSensorList(Sensor.TYPE_ALL)) {
+                if (type.equals(s.getStringType()) && !s.isWakeUpSensor()) {
+                    return s;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** iOS wants a sample every `us` microseconds; 0 (or negative): none. */
     synchronized void rate(int us) {
-        if (lux == null || micros == us) return;
-        if (micros != 0) manager.unregisterListener(this);
-        if (us == 0) {
+        if (lux == null) return;
+        int next = us <= 0 ? 0 : us;
+        if (micros == next) return;
+        if (micros != 0) sensors.unregister(this);
+        if (next == 0) {
             resetState();
             return;
         }
-        micros = us;
-        int at = Math.max(us, FASTEST_US);
-        manager.registerListener(this, lux, at, handler);
-        if (cct != null) manager.registerListener(this, cct, at, handler);
+        int at = Math.max(next, FASTEST_US);
+        if (!sensors.register(this, lux, at, handler)) {
+            Log.w(TAG, "light sensor registration declined");
+            resetState();
+            return;
+        }
+        micros = next;
+        if (cct != null) sensors.register(this, cct, at, handler);
     }
 
     synchronized void off() {
-        manager.unregisterListener(this);
+        sensors.unregister(this);
         resetState();
     }
 

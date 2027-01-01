@@ -35,6 +35,8 @@
 namespace idroid {
 // signals.cpp's: no thread here is being ended by thread_terminate.
 bool thread_ending() { return false; }
+// signals.cpp's: no guest signal is pending for a thread here.
+bool guest_signal_has_pending(ThreadHost*) { return false; }
 
 ThreadHost* current_thread() { return nullptr; }
 

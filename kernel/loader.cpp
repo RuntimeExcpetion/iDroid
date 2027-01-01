@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "loader.h"
+#include "loaderbounds.h"
 #include "identity.h"
 #include "isa_compat.h"
 
@@ -83,7 +84,15 @@ ExecSource g_exec_sources[kMaxExecMaps];
 int g_nexec_maps;
 pacga::Region g_pacga_regions[kMaxPacgaRegions];
 int g_npacga_regions;
-vm::Range g_corecrypto;  // code that checks its own bytes: never rewritten
+vm::Range g_corecrypto;  // code that checks its own bytes: rewritten after its check (g_cc_self_test)
+// The RETAB that ends fipspost_post_integrity (0: not looked for, ~0: none found), and whether
+// this process has come to it (corecrypto_trap).
+uint64_t g_cc_check_end;
+std::atomic<bool> g_cc_checked{false};
+// Whether this process's executable imports fipspost_post, the self-test whose integrity check
+// hashes corecrypto's code (cc_fips_test): only there does corecrypto wait for its check.
+bool g_cc_self_test;
+bool g_cc_rewritten;  // its code may not be the file's any more, here or since a program before this one
 uint64_t g_pacga_sites;
 std::atomic_flag g_pacga_lock = ATOMIC_FLAG_INIT;
 
@@ -146,6 +155,13 @@ bool range_in_wr_cache(uint64_t addr, uint64_t len) {
     if (addr >= lo && end <= hi) return true;
   }
   return false;
+}
+
+void publish_wr_cache() {
+  static vm::Range ranges[kMaxWrMaps];
+  for (int i = 0; i < g_nwr_maps; ++i)
+    ranges[i] = {g_wr_maps[i].addr, g_wr_maps[i].addr + vm::round_up(g_wr_maps[i].size)};
+  vm::set_cache_data(ranges, g_nwr_maps);
 }
 
 void build_cache_index() {
@@ -358,10 +374,13 @@ void map_cache_file(const char* host_path, bool first) {
     CacheMapping cm{rd<uint64_t>(m), rd<uint64_t>(m + 8), rd<uint64_t>(m + 16),
                     rd<uint32_t>(m + 24), rd<uint32_t>(m + 28)};
     if (!vm::range_in_guest(cm.addr, cm.size)) fatal("cache mapping %#llx outside the guest", (unsigned long long)cm.addr);
-    // __TPRO_CONST and __DATA_CONST start read-only; dyld makes them writable with
-    // mprotect when it must. TPRO hardware is not there: dyld is told so (no
+    // __TPRO_CONST and __DATA_CONST start read-only on XNU, and dyld turns them writable and
+    // back some forty times a launch. They are writable here from the start and stay so
+    // (vm::cache_data_protect answers those calls). TPRO hardware is not there: dyld is told so (no
     // dyld_hw_tpro in apple[]).
-    void* r = mmap(reinterpret_cast<void*>(cm.addr), cm.size, to_host_prot(cm.init_prot),
+    const bool keeps_writable = (cm.max_prot & 2) || (cm.init_prot & 2);
+    void* r = mmap(reinterpret_cast<void*>(cm.addr), cm.size,
+                   to_host_prot(keeps_writable ? cm.init_prot | 2 : cm.init_prot),
                    MAP_PRIVATE | MAP_FIXED, fd, static_cast<off_t>(cm.file_off));
     if (r == MAP_FAILED) fatal("map %s @%#llx: %s", host_path, (unsigned long long)cm.addr, strerror(errno));
     vm::mark(cm.addr, cm.size, true);
@@ -376,7 +395,7 @@ void map_cache_file(const char* host_path, bool first) {
     if (first && (!g_cache.base || cm.addr < g_cache.base)) g_cache.base = cm.addr;
     if ((cm.addr & (vm::kPage - 1)) || (cm.size & (vm::kPage - 1))) {
       g_cache_overflow = true;
-    } else if ((cm.max_prot & 2) || (cm.init_prot & 2)) {
+    } else if (keeps_writable) {
       if (wr_file_idx < 0) {
         if (g_nwr_files < kMaxWrFiles) {
           wr_file_idx = g_nwr_files++;
@@ -623,6 +642,45 @@ bool is_safe_svc_next(uint32_t next) {
          next == 0xD65F0BFFu ||                      // retaa
          (next & 0xFF00001Fu) == 0x54000003u ||      // b.lo
          (next & 0xFF00001Fu) == 0x54000002u;        // b.hs
+}
+
+// The LL/SC loops of the cache's LSE atomics, where fwprep has written some for this cache
+// (tools/fwprep/lse.go): a file for each executable mapping, whose name says where it goes. The
+// cache's code branches there, so one that can't be mapped ends the process. Files of another
+// cache, which was here before, are left alone.
+void map_lse_loops(DIR* d) {
+  int files = 0;
+  uint64_t bytes = 0;
+  rewinddir(d);
+  while (dirent* e = readdir(d)) {
+    unsigned long long at = 0;
+    int end = 0;
+    if (sscanf(e->d_name, "idroid-lse-%llx%n", &at, &end) != 1 || e->d_name[end]) continue;
+    const int fd = openat(dirfd(d), e->d_name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    struct stat st;
+    uint8_t hdr[64];
+    if (fd < 0 || fstat(fd, &st) || !pread_all(fd, hdr, sizeof hdr, 0)) fatal("%s: %s", e->d_name, strerror(errno));
+    bool ours = false;
+    for (int i = 0; i < g_nexec_maps && !ours; ++i)
+      ours = g_exec_maps[i].lo == rd<uint64_t>(hdr + 24) && !memcmp(g_exec_sources[i].uuid, hdr + 8, 16);
+    if (memcmp(hdr, "LSE1", 4) || !ours) {
+      close(fd);
+      continue;
+    }
+    const uint64_t len = vm::round_up(static_cast<uint64_t>(st.st_size));
+    if (rd<uint32_t>(hdr + 4) != static_cast<uint64_t>(st.st_size) || (at & (vm::kPage - 1)) ||
+        !vm::range_in_guest(at, len) || !vm::is_free(at, len))
+      fatal("%s does not fit", e->d_name);
+    if (mmap(reinterpret_cast<void*>(at), len, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_FIXED, fd, 0) == MAP_FAILED)
+      fatal("map %s: %s", e->d_name, strerror(errno));
+    close(fd);
+    vm::mark(at, len, true);
+    if (g_nro_ranges < kMaxRoRanges) g_ro_ranges[g_nro_ranges++] = {at, at + len};
+    else g_cache_overflow = true;
+    ++files;
+    bytes += len;
+  }
+  if (files) ILOG(kLoad, "atomics: %d files of LL/SC loops, %llu KiB", files, (unsigned long long)(bytes >> 10));
 }
 
 // Finds a free guest range of `len` bytes in the shared region within ARM64 `b` range
@@ -1169,7 +1227,10 @@ const char* known_path(uint64_t dev, uint64_t ino) {
   return nullptr;
 }
 
+static const char* kept_dyld_path(const char* name, uint64_t& off);
+
 const char* cache_region_path(const char* name, uint64_t lo, uint64_t hi, uint64_t& off) {
+  if (const char* dyld = kept_dyld_path(name, off)) return dyld;
   if (strcmp(name, "/memfd:ikernel-tsd (deleted)") && strcmp(name, "/memfd:ikernel-tsd")) return name;
   // Subcaches have the same layout in every guest process. A later
   // mprotect may have split a run, so use the queried VMA's start.
@@ -1196,7 +1257,7 @@ const char* shared_cache_dir() {
     char guest[path::kMax], host[path::kMax];
     int glen = snprintf(guest, sizeof guest, "%s/dyld_shared_cache_arm64e", d);
     if (glen < 0 || static_cast<size_t>(glen) >= sizeof guest) continue;
-    if (path::resolve(guest, true, host) == 0 && access(host, R_OK) == 0) return found = d;
+    if (path::resolve_real(guest, true, host) == 0 && access(host, R_OK) == 0) return found = d;
   }
   return found = kDirs[0];
 }
@@ -1209,11 +1270,13 @@ void map_shared_cache(const char* guest_dir) {
   g_nro_ranges = 0;
   g_cache_ready = false;
   g_cache_overflow = false;
+  g_cc_rewritten = false;
   g_cache_index.clear();
   g_nexec_maps = 0;
   snprintf(g_cache_dir, sizeof g_cache_dir, "%s", guest_dir);
   char host[path::kMax];
-  if (path::resolve(guest_dir, true, host) != 0) fatal("cache dir %s", guest_dir);
+  // Every process has the guest's cache mapped, whatever root chroot(2) gave it.
+  if (path::resolve_real(guest_dir, true, host) != 0) fatal("cache dir %s", guest_dir);
   DIR* d = opendir(host);
   if (!d) fatal("cache dir %s: %s", host, strerror(errno));
   char main_path[path::kMax];
@@ -1228,6 +1291,7 @@ void map_shared_cache(const char* guest_dir) {
     if (plen < 0 || static_cast<size_t>(plen) >= sizeof p) fatal("cache path %s/%s too long", host, e->d_name);
     map_cache_file(p, false);
   }
+  map_lse_loops(d);
   g_cache_metal = needs_metal();
   if (g_cache_metal) {
     // An iPad's QuartzCore is the phone's, at the phone's addresses (restore_metal_compositor
@@ -1292,6 +1356,7 @@ void map_shared_cache(const char* guest_dir) {
     }
     if (!overlap) {
       vm::set_ro_cache_ranges(g_ro_ranges, g_nro_ranges);
+      publish_wr_cache();
       g_cache_ready = true;
       build_cache_index();
     }
@@ -1300,6 +1365,103 @@ void map_shared_cache(const char* guest_dir) {
        (unsigned long long)g_cache.base, (unsigned long long)g_cache.size,
        (unsigned long long)g_cache.dyld_mh, (unsigned long long)g_cache.dyld_entry,
        g_nro_ranges, g_nwr_maps, g_nwr_files);
+}
+
+namespace {
+
+// Calls each(lo, hi) for the instruction sections of the cache's image whose __TEXT is `text`
+// (the cache's images are mapped at their own addresses).
+template <class F>
+void each_cache_code_section(vm::Range text, F each) {
+  const auto* p = reinterpret_cast<const uint8_t*>(text.lo);
+  if (!p || text.hi - text.lo < 32 || rd<uint32_t>(p) != 0xFEEDFACF) return;
+  const uint32_t ncmds = rd<uint32_t>(p + 16), end = 32 + rd<uint32_t>(p + 20);
+  if (end > text.hi - text.lo) return;
+  for (uint32_t k = 0, at = 32; k < ncmds && at + 8 <= end; ++k) {
+    const uint32_t cmd = rd<uint32_t>(p + at), size = rd<uint32_t>(p + at + 4);
+    if (size < 8 || at + size > end) return;
+    if (cmd == 0x19 && size >= 72) {  // LC_SEGMENT_64
+      const uint32_t nsects = rd<uint32_t>(p + at + 64);
+      for (uint32_t s = 0; s < nsects && 72 + (s + 1) * 80ull <= size; ++s) {
+        const uint8_t* sec = p + at + 72 + s * 80;
+        const uint64_t addr = rd<uint64_t>(sec + 32), lo = (addr + 3) & ~3ull, hi = addr + rd<uint64_t>(sec + 40);
+        // S_ATTR_PURE_INSTRUCTIONS or S_ATTR_SOME_INSTRUCTIONS
+        if ((rd<uint32_t>(sec + 64) & 0x80000400u) && lo >= text.lo && hi <= text.hi && lo < hi) each(lo, hi);
+      }
+    }
+    at += size;
+  }
+}
+
+// The RETAB that ends fipspost_post_integrity: the function that names itself in its messages
+// (an ADRP and ADD of "fipspost_post_integrity") returns there, once it has compared the HMAC of
+// corecrypto's code with the one it was built with. ~0 where there is none.
+uint64_t corecrypto_check_end() {
+  static constexpr char kName[] = "\0fipspost_post_integrity";  // with the NULs on both sides
+  const void* s = memmem(reinterpret_cast<const void*>(g_corecrypto.lo), g_corecrypto.hi - g_corecrypto.lo,
+                         kName, sizeof kName);
+  if (!s) return ~0ull;
+  const uint64_t str = reinterpret_cast<uint64_t>(s) + 1;
+  uint64_t end = ~0ull;
+  each_cache_code_section(g_corecrypto, [&](uint64_t a, uint64_t b) {
+    for (uint64_t pc = a; end == ~0ull && pc + 8 <= b; pc += 4) {
+      const uint32_t w = rd<uint32_t>(reinterpret_cast<const uint8_t*>(pc));
+      const uint32_t add = rd<uint32_t>(reinterpret_cast<const uint8_t*>(pc + 4));
+      if ((w & 0x9f000000u) != 0x90000000u || (add & 0xffc00000u) != 0x91000000u || ((add >> 5) & 31) != (w & 31))
+        continue;  // ADRP Xd; ADD Xd, Xd, #imm
+      const uint64_t imm21 = ((w >> 5) & 0x7ffffu) << 2 | ((w >> 29) & 3u);
+      const int64_t page = static_cast<int64_t>(imm21 << 43) >> 31;  // sign-extended, times 4096
+      if ((pc & ~0xfffull) + page + ((add >> 10) & 0xfff) != str) continue;
+      for (uint64_t q = pc + 8; q + 4 <= b; q += 4) {
+        const uint32_t r = rd<uint32_t>(reinterpret_cast<const uint8_t*>(q));
+        if (r == 0xd65f0fffu || r == 0xd65f0bffu) {  // RETAB, RETAA
+          end = q;
+          break;
+        }
+      }
+    }
+  });
+  return end;
+}
+
+// Puts the file's bytes back where an earlier program's traps rewrote corecrypto (the cache is kept
+// across exec), for one that checks them. False when they could not be: that one must not run.
+bool restore_corecrypto() {
+  if (!g_cc_rewritten) return true;
+  for (int i = 0; i < g_nexec_maps; ++i) {
+    if (g_corecrypto.lo < g_exec_maps[i].lo || g_corecrypto.hi > g_exec_maps[i].hi) continue;
+    const int fd = open(g_exec_sources[i].host_path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) break;
+    static uint8_t bytes[vm::kPage];
+    bool ok = true;
+    for (uint64_t at = g_corecrypto.lo; ok && at < g_corecrypto.hi;) {
+      const uint64_t n = std::min(vm::round_down(at) + vm::kPage, g_corecrypto.hi) - at;
+      ok = pread_all(fd, bytes, n, g_exec_sources[i].file_off + (at - g_exec_maps[i].lo)) &&
+           (!memcmp(bytes, reinterpret_cast<const void*>(at), n) || vm::write_code(at, bytes, n, true));
+      at += n;
+    }
+    close(fd);
+    if (!ok) break;
+    g_cc_rewritten = false;
+    return true;
+  }
+  logf("ikernel: corecrypto's code could not be put back for its self-test");
+  return false;
+}
+
+}  // namespace
+
+void corecrypto_trap(uint64_t pc) {
+  if (pc < g_corecrypto.lo || pc >= g_corecrypto.hi || g_cc_checked.load(std::memory_order_relaxed)) return;
+  if (g_cc_self_test) {
+    if (!g_cc_check_end) g_cc_check_end = corecrypto_check_end();
+    if (pc != g_cc_check_end) return;
+  }
+  if (g_cc_checked.exchange(true)) return;
+  g_cc_rewritten = true;
+  ILOG(kLoad, "corecrypto: %s; its PAuth instructions take their plain forms from now on",
+       g_cc_self_test ? "its code is checked" : "this program does not check its code");
+  each_cache_code_section(g_corecrypto, [](uint64_t lo, uint64_t hi) { isa_compat::note_code(lo, hi); });
 }
 
 void patch_pacga(uint64_t site, uint32_t insn) {
@@ -1344,31 +1506,56 @@ bool is_pacga_branch(uint64_t site, uint32_t insn) {
 }
 
 void reset_and_map_shared_cache(const char* guest_dir) {
+  g_cc_check_end = 0;
+  g_cc_checked.store(false, std::memory_order_relaxed);
   // One thread now: a lock another thread held at fork is no one's.
   g_pacga_lock.clear();
   if (g_cache_ready && g_cache_metal == needs_metal() && g_cache_cpu_apps == needs_cpu_apps() &&
       !vm::ro_cache_dirty() && strcmp(guest_dir, g_cache_dir) == 0) {
-    vm::reset_keeping(g_ro_ranges, g_nro_ranges);
+    // The cache's data stays where it is too, unless something replaced it: only the pages
+    // the last program wrote are dropped, and the file's show again.
+    static vm::Range kept[kMaxRoRanges + kMaxWrMaps];
+    static bool data_kept[kMaxWrMaps];
+    int nkept = 0;
+    for (int i = 0; i < g_nro_ranges; ++i) kept[nkept++] = g_ro_ranges[i];
+    for (int m = 0; m < g_nwr_maps; ++m) {
+      const WrMap& wm = g_wr_maps[m];
+      data_kept[m] = vm::cache_data_plain(m) &&
+                     mprotect(reinterpret_cast<void*>(wm.addr), wm.size, PROT_READ | PROT_WRITE) == 0 &&
+                     madvise(reinterpret_cast<void*>(wm.addr), wm.size, MADV_DONTNEED) == 0;
+      if (data_kept[m]) kept[nkept++] = {wm.addr, wm.addr + wm.size};
+    }
+    std::sort(kept, kept + nkept, [](const vm::Range& a, const vm::Range& b) { return a.lo < b.lo; });
+    vm::reset_keeping(kept, nkept);
     g_nknown = 0;
     register_file(g_cache.dev, g_cache.ino, cache_guest_path());
+    int remapped = 0;
     for (int f = 0; f < g_nwr_files; ++f) {
-      int fd = open(g_wr_files[f], O_RDONLY | O_CLOEXEC);
-      if (fd < 0) fatal("open %s: %s", g_wr_files[f], strerror(errno));
+      int fd = -1;
       for (int m = 0; m < g_nwr_maps; ++m) {
-        if (g_wr_maps[m].file_idx != f) continue;
+        if (g_wr_maps[m].file_idx != f || data_kept[m]) continue;
+        if (fd < 0) fd = open(g_wr_files[f], O_RDONLY | O_CLOEXEC);
+        if (fd < 0) fatal("open %s: %s", g_wr_files[f], strerror(errno));
+        ++remapped;
         const WrMap& wm = g_wr_maps[m];
-        void* r = mmap(reinterpret_cast<void*>(wm.addr), wm.size, to_host_prot(wm.init_prot),
+        void* r = mmap(reinterpret_cast<void*>(wm.addr), wm.size, to_host_prot(wm.init_prot | 2),
                        MAP_PRIVATE | MAP_FIXED, fd, static_cast<off_t>(wm.file_off));
         if (r == MAP_FAILED)
           fatal("remap %s @%#llx: %s", g_wr_files[f], (unsigned long long)wm.addr, strerror(errno));
         vm::mark(wm.addr, wm.size, true);
       }
-      close(fd);
+      if (fd >= 0) close(fd);
     }
-    ILOG(kLoad, "shared cache reused (%d ro ranges kept, %d wr maps from %d files)",
-         g_nro_ranges, g_nwr_maps, g_nwr_files);
+    publish_wr_cache();
+    ILOG(kLoad, "shared cache reused (%d ro ranges kept, %d of %d wr maps remapped)",
+         g_nro_ranges, remapped, g_nwr_maps);
     return;
   }
+  if (g_cache.base)
+    ILOG(kLoad, "shared cache mapped anew: %s",
+         !g_cache_ready ? "it cannot be kept"
+         : vm::ro_cache_dirty() ? "a program wrote on it"
+                                : "another set of patches");
   vm::reset();
   vm::clear_ro_cache_dirty();
   map_shared_cache(guest_dir);
@@ -1470,6 +1657,12 @@ static bool read_macho_header(int fd, const char* guest_path, uint64_t& base, ui
   return true;
 }
 
+static bool same_file(const struct stat& a, const struct stat& b) {
+  auto same_time = [](timespec x, timespec y) { return x.tv_sec == y.tv_sec && x.tv_nsec == y.tv_nsec; };
+  return a.st_dev == b.st_dev && a.st_ino == b.st_ino && a.st_size == b.st_size &&
+         same_time(a.st_mtim, b.st_mtim) && same_time(a.st_ctim, b.st_ctim);
+}
+
 // exec runs single-threaded. A child of launchd inherits the index for the
 // sealed dynamic linker. Keep only indices into this segment: a new slide
 // still gets its own branches, and the writable mappings are always fresh.
@@ -1478,10 +1671,7 @@ static const std::vector<uint32_t>& dyld_candidates(const struct stat& file, uin
   static struct stat previous{};
   static uint64_t start, length;
   static std::vector<uint32_t> indices;
-  auto same_time = [](timespec a, timespec b) { return a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec; };
-  if (previous.st_dev != file.st_dev || previous.st_ino != file.st_ino || previous.st_size != file.st_size ||
-      !same_time(previous.st_mtim, file.st_mtim) || !same_time(previous.st_ctim, file.st_ctim) ||
-      offset != start || size != length) {
+  if (!same_file(previous, file) || offset != start || size != length) {
     indices.clear();
     for (uint32_t i = 0; i < size / 4; ++i) {
       if ((words[i] & 0xFFFFFFC0u) == kMrsTpidrEl0 || words[i] == kSvcInsn) indices.push_back(i);
@@ -1493,14 +1683,113 @@ static const std::vector<uint32_t>& dyld_candidates(const struct stat& file, uin
   return indices;
 }
 
+// dyld's __TEXT with everything map_macho and isa_compat change in it, kept in a file of this
+// boot's by the first process that maps it (launchd, which every other descends from). The others
+// map that file: they neither change the text again, page by page, nor hold a copy each.
+struct DyldText {
+  struct stat of{};       // the dyld it was made from
+  std::string host_path;  // and where that is
+  uint64_t offset = 0;    // of the text in it
+  std::string path;       // empty: none could be kept
+  struct stat file{};     // the file there: another process may have put its own in its place
+  uint64_t mapped = 0;
+  std::vector<uint32_t> svc;  // the words that branch to the trampolines, in their order
+};
+static DyldText g_dyld_text;
+
+static void keep_dyld_text(const struct stat& of, const char* host, uint64_t offset, uint64_t at, uint64_t mapped,
+                           const std::vector<uint64_t>& sites) {
+  g_dyld_text = {of, host, offset, "", {}, 0, {}};
+  struct rlimit limit;
+  if (getrlimit(RLIMIT_FSIZE, &limit) || mapped > limit.rlim_cur) return;
+  const std::string path = std::string(path::shm_dir()) + kDyldTextName;
+  mkdir(path::shm_dir(), 0777);
+  // Under a name of this process's until it is whole: others open the final name meanwhile.
+  const std::string temp = path + "." + std::to_string(getpid());
+  unlink(temp.c_str());
+  const int fd = open(temp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+  if (fd < 0) return;
+  uint64_t done = 0;
+  while (done < mapped) {
+    const ssize_t n = write(fd, reinterpret_cast<const void*>(at + done), mapped - done);
+    if (n <= 0 && !(n < 0 && errno == EINTR)) break;
+    if (n > 0) done += n;
+  }
+  struct stat written{};
+  const bool whole = done == mapped && fstat(fd, &written) == 0;
+  if (close(fd) || !whole || rename(temp.c_str(), path.c_str())) {
+    unlink(temp.c_str());
+    return;
+  }
+  g_dyld_text.file = written;
+  for (uint64_t site : sites) g_dyld_text.svc.push_back(static_cast<uint32_t>((site - at) / 4));
+  char real[PATH_MAX];  // as /proc names it (kept_dyld_path)
+  g_dyld_text.path = realpath(path.c_str(), real) ? real : path;
+  g_dyld_text.mapped = mapped;
+}
+
+// The dyld a mapping of the kept text stands for, and the offset there; null for any other name.
+static const char* kept_dyld_path(const char* name, uint64_t& off) {
+  const size_t n = g_dyld_text.path.size();
+  // (deleted: another process has since put its own there)
+  if (!n || strncmp(name, g_dyld_text.path.c_str(), n) || (name[n] && strcmp(name + n, " (deleted)"))) return nullptr;
+  off += g_dyld_text.offset;
+  return g_dyld_text.host_path.c_str();
+}
+
+// Maps the kept text at `at` and makes its trampolines, which name their sites, at `tramp`.
+static bool map_kept_dyld_text(const struct stat& of, uint64_t offset, uint64_t at, uint64_t mapped, uint64_t tramp) {
+  const DyldText& k = g_dyld_text;
+  if (k.path.empty() || k.mapped != mapped || k.offset != offset || !same_file(k.of, of)) return false;
+  const int fd = open(k.path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  if (fd < 0) return false;
+  struct stat now;  // (not the change time: the rename that published the file set it)
+  if (fstat(fd, &now) || now.st_dev != k.file.st_dev || now.st_ino != k.file.st_ino ||
+      static_cast<uint64_t>(now.st_size) != mapped || now.st_mtim.tv_sec != k.file.st_mtim.tv_sec ||
+      now.st_mtim.tv_nsec != k.file.st_mtim.tv_nsec) {
+    close(fd);
+    return false;
+  }
+  std::vector<uint64_t> sites;
+  for (uint32_t word : k.svc) sites.push_back(at + uint64_t{word} * 4);
+  const bool ok = emit_svc_trampoline(tramp, vm::kPage, sites) &&
+                  mmap(reinterpret_cast<void*>(at), mapped, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_FIXED, fd, 0) !=
+                      MAP_FAILED;
+  close(fd);
+  return ok;
+}
+
 static void flush_word(uint32_t* word) {
   __builtin___clear_cache(reinterpret_cast<char*>(word), reinterpret_cast<char*>(word + 1));
 }
 
+// Whether an executable whose __LINKEDIT (filesize bytes at fileoff of its file) is at `linkedit`
+// names fipspost_post among its symbols.
+static bool imports_self_test(const uint8_t* cmds, uint32_t ncmds, uint32_t sizeofcmds, uint64_t fileoff,
+                              uint64_t filesize, const uint8_t* linkedit) {
+  static constexpr char kImport[] = "\0_fipspost_post";  // and the NUL that ends it
+  for (uint32_t i = 0, off = 0; i < ncmds; ++i) {
+    uint32_t cmd, size = macho::command_at(cmds, sizeofcmds, off, &cmd);
+    if (!size) return false;
+    if (cmd == 0x2 /* LC_SYMTAB */ && size >= 24) {
+      const uint64_t stroff = rd<uint32_t>(cmds + off + 16), strsize = rd<uint32_t>(cmds + off + 20);
+      return stroff >= fileoff && stroff - fileoff <= filesize && strsize <= filesize - (stroff - fileoff) &&
+             memmem(linkedit + (stroff - fileoff), strsize, kImport, sizeof kImport);
+    }
+    off += size;
+  }
+  return false;
+}
+
 static int map_macho(const char* guest_path, uint32_t filetype, Image* out) {
   *out = Image{};
+  if (filetype == 2) g_cc_self_test = false;
   char host[path::kMax], canonical[path::kMax];
-  if (int e = path::resolve(guest_path, true, host, canonical)) return e;
+  // The executable is one this kernel resolved; the dynamic linker is looked up from the
+  // process's root, as XNU does.
+  constexpr uint32_t kDylinker = 7;
+  if (int e = filetype == kDylinker ? path::resolve(guest_path, true, host, canonical)
+                                    : path::resolve_real(guest_path, true, host, canonical)) return e;
   trap::VolumeAccess opening(host);
   if (!opening) return darwin::EBUSY_;
   int fd = open(host, O_RDONLY | O_CLOEXEC);
@@ -1645,20 +1934,27 @@ static int map_macho(const char* guest_path, uint32_t filetype, Image* out) {
         if (!vm::range_in_guest(vmaddr, vmsize)) { close(fd); return 8; }
         uint64_t mapped = 0;
         if (filesize) {
-          if (base && (fileoff > limit || filesize > limit - fileoff)) { close(fd); return 8; }
+          if (!segment_in_file(fileoff, filesize, limit)) { close(fd); return 8; }
           mapped = (filesize + host_page - 1) & ~(host_page - 1);
           int prot = to_host_prot(initprot) | (initprot ? PROT_READ : 0);
-          void* r = mmap(reinterpret_cast<void*>(vmaddr), mapped, prot | PROT_WRITE,
-                         MAP_PRIVATE | MAP_FIXED, fd, static_cast<off_t>(base + fileoff));
+          vm::note_ro_cache_write(vmaddr, mapped);
+          const bool sealed_dyld = filetype == 7 && (initprot & 4) && filesize <= UINT32_MAX &&
+                                   (!darwin::g_macos_ssv || darwin::is_macos_sealed_guest_path(canonical));
+          const bool whole_text = !fileoff && prot == (PROT_READ | PROT_EXEC) && vmaddr == vm::round_down(vmaddr);
+          const bool kept = sealed_dyld && whole_text && dyld_tramp &&
+                            map_kept_dyld_text(st, base + fileoff, vmaddr, mapped, dyld_tramp);
+          if (kept) dyld_tramp = 0;  // made
+          void* r = reinterpret_cast<void*>(vmaddr);
+          if (!kept) r = mmap(r, mapped, prot | PROT_WRITE, MAP_PRIVATE | MAP_FIXED, fd,
+                              static_cast<off_t>(base + fileoff));
           if (r == MAP_FAILED) { close(fd); return darwin::err(errno); }
-          if (mapped > filesize) memset(reinterpret_cast<void*>(vmaddr + filesize), 0, mapped - filesize);
+          if (!kept && mapped > filesize) memset(reinterpret_cast<void*>(vmaddr + filesize), 0, mapped - filesize);
           const bool seq_scan = (initprot & 4) && filetype == 2 && mapped >= 64 * 1024;
           if (seq_scan) (void)madvise(r, mapped, MADV_SEQUENTIAL);
-          if (initprot & 4) {
+          if ((initprot & 4) && !kept) {
             auto* w = reinterpret_cast<uint32_t*>(vmaddr);
             const std::vector<uint32_t>* candidates = nullptr;
-            if (filetype == 7 && filesize <= UINT32_MAX &&
-                (!darwin::g_macos_ssv || darwin::is_macos_sealed_guest_path(canonical))) {
+            if (sealed_dyld) {
               candidates = &dyld_candidates(st, base + fileoff, w, filesize);
               for (uint32_t i : *candidates) {
                 if (rewrite_thread_read(w[i])) flush_word(w + i);
@@ -1666,10 +1962,6 @@ static int map_macho(const char* guest_path, uint32_t filetype, Image* out) {
             } else {
               rewrite_tpidrro(vmaddr, filesize);
             }
-            // write_code restores permissions a whole guest page at a time.
-            // A short segment can end on a 4 KiB host boundary inside one.
-            if (!fileoff && prot == (PROT_READ | PROT_EXEC) && vmaddr == vm::round_down(vmaddr))
-              isa_compat::note_image(vmaddr, mapped == vm::round_down(mapped) ? filesize : vm::round_down(mapped));
             if (filetype == 7 && dyld_tramp) {
               // Rewrite standalone /usr/lib/dyld's svc #0x80 sites to the adjacent trampoline page.
               const uint64_t nw = filesize / 4;
@@ -1698,10 +1990,24 @@ static int map_macho(const char* guest_path, uint32_t filetype, Image* out) {
                 ILOG(kLoad, "fast-svc: patched %zu svc sites in dyld @%#llx", sites.size(),
                      (unsigned long long)dyld_tramp);
                 dyld_tramp = 0;  // consumed
+                if (candidates && whole_text && !same_file(g_dyld_text.of, st)) {
+                  isa_compat::rewrite_image(vmaddr, filesize);
+                  __builtin___clear_cache(reinterpret_cast<char*>(vmaddr), reinterpret_cast<char*>(vmaddr + filesize));
+                  keep_dyld_text(st, host, base + fileoff, vmaddr, mapped, sites);
+                }
               }
             }
           }
-          mprotect(r, mapped, prot);
+          // write_code restores permissions a whole guest page at a time.
+          // A short segment can end on a 4 KiB host boundary inside one.
+          if ((initprot & 4) && whole_text)
+            isa_compat::note_image(vmaddr, mapped == vm::round_down(mapped) ? filesize : vm::round_down(mapped));
+          if (filetype == 2 && !strcmp(name, "__LINKEDIT") && g_corecrypto.lo && isa_compat::emulates_address_pac()) {
+            g_cc_self_test = imports_self_test(cmds, ncmds, sizeofcmds, fileoff, filesize,
+                                               reinterpret_cast<const uint8_t*>(vmaddr));
+            if (g_cc_self_test && !restore_corecrypto()) { close(fd); return 5; }  // EIO
+          }
+          if (!kept) mprotect(r, mapped, prot);
           if (seq_scan) (void)madvise(r, mapped, MADV_NORMAL);
           if (filetype == 2 && !(initprot & 4) && (initprot & 1) &&
               prefetched_ro < kMaxPrefetchRo) {
@@ -1713,6 +2019,7 @@ static int map_macho(const char* guest_path, uint32_t filetype, Image* out) {
           if (fileoff == 0) mh = vmaddr;
         }
         if (vmsize > mapped) {
+          vm::note_ro_cache_write(vmaddr + mapped, vmsize - mapped);
           void* r = mmap(reinterpret_cast<void*>(vmaddr + mapped), vmsize - mapped,
                          to_host_prot(initprot), MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
           if (r == MAP_FAILED) { close(fd); return darwin::err(errno); }
@@ -1739,6 +2046,12 @@ static int map_macho(const char* guest_path, uint32_t filetype, Image* out) {
   register_file(dev, st.st_ino, canonical);
   out->dev = dev;
   out->ino = st.st_ino;
+  // Only the main image can opt into low mappings. Keep the normal segment
+  // mapping threshold throughout loading, including the PIE slide above.
+  if (filetype == 2 && identity::mac()) {
+    if (uint64_t size = macho::small_mac_pagezero(header, cmds, limit, vm::kPage, vm::kGuestLo))
+      vm::set_pagezero(size);
+  }
   return 0;
 }
 
@@ -1892,8 +2205,10 @@ uint64_t build_stack(const Image& exe, const char* guest_path, int argc, const c
   // _dyld_get_image_name(i) against NSBundle.mainBundle.bundlePath (which is canonicalized);
   // passing /var/... caused every app-bundle image to miss the prefix check.
   char host[path::kMax], canonical[path::kMax];
-  const char* exe_path =
-      path::resolve(guest_path, true, host, canonical) == 0 ? canonical : guest_path;
+  if (path::resolve_real(guest_path, true, host, canonical) != 0)
+    snprintf(canonical, sizeof canonical, "%s", guest_path);
+  path::to_process_name(canonical);
+  const char* exe_path = canonical;
   char exec_apple[path::kMax + 32];
   snprintf(exec_apple, sizeof exec_apple, "executable_path=%s", exe_path);
   char apple[12][160];

@@ -2,8 +2,6 @@
 <resources>
     <string name="mac_desktop_title">電腦桌面模式</string>
     <string name="mac_desktop_summary_off">透過 scrcpy 或外接顯示器在電腦上全屏使用 macOS</string>
-    <string name="mac_desktop_summary_on">就緒 · %1$s</string>
-    <string name="mac_desktop_summary_connected">已連線顯示器 · %1$s</string>
 
     <string name="mac_desktop_status_heading">環境檢查</string>
     <string name="mac_desktop_check_android">Android 與 UHID 輸入</string>
@@ -12,23 +10,18 @@
     <string name="mac_desktop_check_android_sdk">Android %1$s (API %2$d)：使用 SDK 虛擬顯示器或外接顯示器模式（UHID 與音訊轉發需 Android 11+）</string>
     <string name="mac_desktop_check_android_mirror_sdk">Android %1$s (API %2$d)：使用映象 (SDK) 或外接顯示器模式（虛擬顯示器需 Android 10+，UHID 與音訊轉發需 Android 11+）</string>
     <string name="mac_desktop_check_dev">開發者選項</string>
-    <string name="mac_desktop_check_dev_on">已開啟</string>
     <string name="mac_desktop_check_dev_off">未開啟：請在「關於手機」連續點選版本號 7 次以啟用 ADB 和 scrcpy</string>
     <string name="mac_desktop_check_adb">USB 除錯</string>
-    <string name="mac_desktop_check_adb_on">已開啟</string>
     <string name="mac_desktop_check_adb_off">未開啟：請在開發者選項中開啟 USB 除錯以便電腦上的 scrcpy 連線</string>
     <string name="mac_desktop_check_display">外接顯示器</string>
     <string name="mac_desktop_check_display_found">已連線：%1$s</string>
     <string name="mac_desktop_check_display_none">暫未連線 — 請插入 USB-C HDMI/DP 或在電腦上執行 scrcpy</string>
 
-    <string name="mac_desktop_setup_heading">電腦端配置 (scrcpy)</string>
-    <string name="mac_desktop_setup_body">在電腦上安裝 scrcpy（建議 v3.3 及以上版本）和 ADB，並透過 USB 或無線 ADB 連線手機。使用自定義解析度命令前請先啟用電腦桌面模式或點選「啟動」。可在命令框右上角切換電腦系統：</string>
+    <string name="mac_desktop_setup_body">在電腦上安裝 scrcpy（建議 v3.3 及以上版本）和 ADB，並透過 USB 或無線 ADB 連線手機。使用自定義解析度命令前請先啟用電腦桌面模式或點選「啟動」。</string>
     <string name="mac_desktop_setup_install_label">安裝 scrcpy</string>
     <string name="mac_desktop_setup_linux_note">若 Linux 軟體源中的 scrcpy 版本低於 3.3，請從 GitHub 釋出頁下載最新版。</string>
     <string name="mac_desktop_setup_releases">開啟 scrcpy 釋出頁</string>
-    <string name="mac_desktop_setup_done">我已安裝 scrcpy</string>
     <string name="mac_desktop_setup_reopen">電腦端配置指南</string>
-    <string name="mac_desktop_setup_reopen_detail">scrcpy 安裝與 ADB 配置說明（點選重新檢視）</string>
 
     <string name="mac_desktop_launch_heading">啟動與命令</string>
     <string name="mac_desktop_launch_cmd_label">啟動命令</string>
@@ -44,8 +37,6 @@
 
     <string name="mac_desktop_options_heading">顯示與輸入</string>
     <string name="mac_desktop_enable">啟用電腦桌面模式</string>
-    <string name="mac_desktop_enable_on">macOS 啟動時使用下方設定的解析度與輸入偏好</string>
-    <string name="mac_desktop_enable_off">已關閉：使用預設螢幕或外接顯示器的自動尺寸</string>
     <string name="mac_desktop_resolution">解析度與寬高比</string>
     <string name="mac_desktop_resolution_auto_detail">自動 · 匹配目標顯示器 (%1$s)</string>
     <string name="mac_desktop_resolution_custom_detail">自定義 · %1$s</string>
@@ -85,31 +76,21 @@
     <string name="mac_desktop_video_bitrate_80_desc">透過 USB 連線時可獲得最佳畫質</string>
 
     <string name="mac_desktop_full_range_color">全範圍 BT.709 色彩</string>
-    <string name="mac_desktop_full_range_color_on">要求以完整的 0–255 範圍輸出 BT.709 色彩，減少畫面泛白的情形（color-range=1, color-standard=1）</string>
-    <string name="mac_desktop_full_range_color_off">使用編碼器預設的色彩範圍與色彩矩陣</string>
 
     <string name="mac_desktop_swap_alt_cmd">交換 Alt ↔ Cmd</string>
     <string name="mac_desktop_swap_alt_cmd_on">Alt 作為 Command (⌘)，Meta/Win 作為 Option (⌥) — 適合 Windows/Linux 鍵盤</string>
-    <string name="mac_desktop_swap_alt_cmd_off">標準對映：Alt → Option (⌥)，Meta/Win/Cmd → Command (⌘)</string>
     <string name="mac_desktop_natural_scroll">自然滾動</string>
-    <string name="mac_desktop_natural_scroll_on">滾動方向與觸控板手指滑動方向一致</string>
-    <string name="mac_desktop_natural_scroll_off">標準電腦滑鼠滾輪方向</string>
     <string name="mac_desktop_hide_overlay">隱藏螢幕鍵盤按鈕</string>
-    <string name="mac_desktop_hide_overlay_on">連線物理鍵盤時隱藏右下角浮動 ⌨ 按鈕</string>
-    <string name="mac_desktop_hide_overlay_off">始終在螢幕上顯示浮動 ⌨ 按鈕</string>
     <string name="mac_desktop_forward_audio">將音訊轉發到電腦</string>
-    <string name="mac_desktop_forward_audio_on">透過 scrcpy 將 macOS 聲音輸出到電腦揚聲器</string>
-    <string name="mac_desktop_forward_audio_off">僅在手機端播放聲音 (--no-audio)</string>
     <string name="mac_desktop_turn_screen_off">熄滅手機螢幕</string>
-    <string name="mac_desktop_turn_screen_off_on">映象期間熄滅手機螢幕 (--turn-screen-off)</string>
-    <string name="mac_desktop_turn_screen_off_off">映象期間保持手機螢幕亮起</string>
-    <string name="mac_desktop_footer">解析度與寬高比將在 macOS 下次啟動或重啟時生效。</string>
 
     <string name="mac_desktop_restart_title">以 %1$s 重啟 macOS？</string>
     <string name="mac_desktop_restart_body">macOS 當前正以 %1$s 執行。是否立即重啟以應用新的解析度與寬高比？</string>
     <string name="mac_desktop_restart_body_unknown">macOS 已在之前的會話中執行。是否立即重啟以應用 %1$s？</string>
     <string name="mac_desktop_restart_now">重啟並啟動</string>
     <string name="mac_desktop_open_without_restart">直接開啟當前會話</string>
+    <string name="mac_external_display">外接顯示器</string>
+    <string name="mac_use_external_display">使用外接顯示器</string>
     <string name="settings_mac_mouse">觸控當作滑鼠</string>
     <string name="settings_mac_mouse_detail">在「觸控當作滑鼠」模式下，輕點即可按一下，滑動即可拖曳。雙指輕點可開啟右鍵選單，雙指滑動可捲動。按住按鍵列上的指標按鈕可選擇模式。</string>
     <string name="mac_command_key">Command 與 Mac 快捷鍵</string>

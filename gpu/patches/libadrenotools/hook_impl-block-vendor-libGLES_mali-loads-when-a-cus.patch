@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wenjinliuu <wenjinliuu@outlook.com>
+Date: Tue, 29 Dec 2026 17:49:03 +0000
+Subject: [PATCH] hook_impl: block vendor libGLES_mali loads when a custom
+ driver is active
+
+On Xiaomi HyperOS / Android 17 Mali devices (e.g. XRING O1 / Mali-G925),
+libvulkan.so loads vulkan.mali.so (which libadrenotools redirects to the
+custom driver such as Mesa PanVK) and then calls
+android_load_sphal_library("/system/vendor/lib64/egl/libGLES_mali.so")
+inside vkCreateDevice to invoke vulkanSetBlobCacheFuncsANDROID() on the
+newly created VkDevice.
+
+Because hook_android_dlopen_ext previously only matched "vulkan.", the
+real vendor libGLES_mali.so was loaded and invoked with PanVK's VkDevice,
+triggering an immediate SIGSEGV in vulkanSetBlobCacheFuncsANDROID+24.
+
+When ADRENOTOOLS_DRIVER_CUSTOM is active, refuse libGLES_mali loads from
+libvulkan.so by returning nullptr (matching non-Mali devices where that
+vendor library does not exist), and guard against a null filename.
+
+Upstream-Status: Pending
+Signed-off-by: wenjinliuu <wenjinliuu@outlook.com>
+---
+ src/hook/hook_impl.cpp | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/src/hook/hook_impl.cpp b/src/hook/hook_impl.cpp
+index 50e79a946b80e5f9654798b65ba378f476d5faec..5c49cf58e3df1ca34b7303c8423030b36f7b357d 100644
+--- a/src/hook/hook_impl.cpp
++++ b/src/hook/hook_impl.cpp
+@@ -43,8 +43,18 @@ __attribute__((visibility("default"))) void *hook_android_dlopen_ext(const char
+ 
+     LOGI("hook_android_dlopen_ext: filename: %s", filename);
+ 
++    // When replacing the Vulkan HAL with a custom driver, refuse vendor GPU driver
++    // side-channel loads from libvulkan.so (for example HyperOS / Android 17 loading
++    // /system/vendor/lib64/egl/libGLES_mali.so during vkCreateDevice to invoke
++    // vulkanSetBlobCacheFuncsANDROID on the custom driver's VkDevice).
++    if (hook_params && (hook_params->featureFlags & ADRENOTOOLS_DRIVER_CUSTOM) &&
++        filename && strstr(filename, "libGLES_mali")) {
++        LOGI("hook_android_dlopen_ext: blocking vendor driver %s while custom driver is active", filename);
++        return nullptr;
++    }
++
+     // Ignore non-vulkan libraries
+-    if (!strstr(filename, "vulkan."))
++    if (!filename || !strstr(filename, "vulkan."))
+         return android_dlopen_ext(filename, flags, extinfo);
+ 
+     if (extinfo->library_namespace == nullptr || !(extinfo->flags & ANDROID_DLEXT_USE_NAMESPACE)) {

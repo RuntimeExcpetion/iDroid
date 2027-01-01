@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <plurals name="settings_waiting">
+        <item quantity="one">%1$dটি পরিবর্তন অপেক্ষায়</item>
+        <item quantity="other">%1$dটি পরিবর্তন অপেক্ষায়</item>
+    </plurals>
+    <string name="settings_waiting_detail">iOS রিস্টার্ট হলে কার্যকর হবে</string>
+    <string name="settings_waiting_restart">রিস্টার্ট করুন</string>
+    <string name="settings_waiting_restart_detail">%1$s-এ চলা অ্যাপগুলো বন্ধ হবে, আর সেগুলোর সংরক্ষণ না করা কাজ হারিয়ে যাবে।</string>
+    <string name="phone_points_short">%1$d pt</string>
+</resources>

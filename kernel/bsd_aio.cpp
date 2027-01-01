@@ -195,11 +195,14 @@ int execute_validated(uint64_t uaiocbp, const DarwinAiocb& cb, Kind kind, const 
   const size_t nbytes = static_cast<size_t>(cb.nbytes);
   if ((kind == Kind::kRead || kind == Kind::kWrite) && nbytes > 0 &&
       !ops.range_in_guest(cb.buf, nbytes)) {
-    // Reject non-guest addresses (e.g. __PAGEZERO < 4 GiB, where host/ikernel mappings live)
+    // Reject non-guest addresses (e.g. below this executable's guest minimum)
     // as an I/O EFAULT completion without touching host memory, matching unmapped guest pages.
     r = -1;
     errno = EFAULT;
   } else if (kind == Kind::kRead) {
+    const iovec iov{reinterpret_cast<void*>(cb.buf), nbytes};
+    const off_t offset = static_cast<off_t>(cb.offset);
+    ops.prepare_read(cb.fildes, &iov, 1, &offset);
     do {
       r = pread(cb.fildes, reinterpret_cast<void*>(cb.buf), nbytes, static_cast<off_t>(cb.offset));
       if (r < 0 && errno == EFAULT && ops.prepare_write && ops.prepare_write(cb.buf, nbytes)) {

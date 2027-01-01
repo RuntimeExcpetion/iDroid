@@ -1,12 +1,11 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="phone_display">จอแสดงผล</string>
-    <string name="display_next_boot">มีผลเมื่อบูต iPhone ครั้งถัดไป</string>
     <string name="phone_zoom">ขนาดอินเทอร์เฟซ</string>
     <string name="phone_quality">คุณภาพการเรนเดอร์</string>
     <string name="phone_pixel_perfect">การแสดงผลแบบพิกเซลต่อพิกเซล</string>
     <string name="phone_pixel_perfect_detail">จัดกึ่งกลางหน้าจอ iPhone ที่อัตราส่วน 1:1 พร้อมขอบดำเมื่อมีพื้นที่เพียงพอ ย่อขนาดลงให้พอดีกับหน้าต่างที่เล็กกว่า</string>
-    <string name="phone_points">กว้าง %1$d pt · ค่าน้อยลงจะขยายอินเทอร์เฟซให้ใหญ่ขึ้น</string>
+    <string name="phone_zoom_detail">ค่าน้อยลงจะขยายอินเทอร์เฟซให้ใหญ่ขึ้น</string>
     <string name="phone_points_native">กว้าง %1$d pt · ตรงกับความละเอียดของหน้าจอนี้ที่ 3×</string>
     <string name="phone_points_auto">อัตโนมัติ · %1$d pt (%2$s ที่ %3$d×, พอดีหน้าจอ)</string>
     <string name="phone_points_auto_native">อัตโนมัติ · %1$d pt (%2$s ที่ %3$d×, แบบเนทีฟ 1:1)</string>
@@ -17,10 +16,9 @@
     <string name="settings_dynamic_island_off">ปิด</string>
     <string name="settings_dynamic_island_activities">เมื่อมีกิจกรรมสด</string>
     <string name="settings_dynamic_island_always">ตลอดเวลา</string>
-    <string name="settings_dynamic_island_detail">iOS จะแสดง Dynamic Island ในตำแหน่งรอยบากของ iPhone 14 โดยปรับขนาดตามอินเทอร์เฟซ เมื่อเลือก “เมื่อมีกิจกรรมสด” Dynamic Island จะปรากฏเฉพาะขณะมีกิจกรรมทำงานอยู่ ส่วน “ตลอดเวลา” จะแสดงแถบเม็ดยาแม้ขณะไม่ได้ใช้งานเช่นเดียวกับบน iPhone มีผลเมื่อบูต iPhone ครั้งถัดไป</string>
     <string name="phone_points_iphone14">iPhone 14 · 390 × 844 pt สำหรับแอปที่คีย์บอร์ดบัง</string>
     <string name="phone_immersive">เต็มหน้าจอ</string>
-    <string name="phone_immersive_detail">เพิ่มพื้นที่แนวตั้งให้เลย์เอาต์ iPhone บนโทรศัพท์ที่ยาวกว่า 21:9 สูงสุด 22.5:9 เพื่อให้ภาพคงสัดส่วนและเต็มหน้าจอโดยไม่มีขอบดำ ค่า iPhone 14 ยังคง 390 × 844 pt จึงอาจยังเหลือขอบดำ มีผลเมื่อบูต iPhone ครั้งถัดไป โหมดพิกเซลต่อพิกเซลยังคงจัดกลางแบบ 1:1</string>
+    <string name="phone_immersive_detail">เพิ่มพื้นที่แนวตั้งให้เลย์เอาต์ iPhone บนโทรศัพท์ที่ยาวกว่า 21:9 สูงสุด 22.5:9 เพื่อให้ภาพคงสัดส่วนและเต็มหน้าจอโดยไม่มีขอบดำ</string>
     <string name="settings_lock_screen">หน้าจอล็อก</string>
-    <string name="settings_lock_screen_detail">ล็อก iOS เมื่อคุณออกจาก iDroid หรือหน้าจอ Android ดับ และปลุกไปยังหน้าจอล็อกของ iOS เมื่อกลับมา ปัดขึ้นเพื่อปลดล็อก ไม่มีรหัสผ่านในระบบเกสต์จึงไม่ใช่ระบบป้องกัน ความปลอดภัยอยู่ที่การล็อกของ Android รีสตาร์ท iOS หลังเปิดหรือปิด</string>
+    <string name="settings_lock_screen_detail">ล็อก iOS เมื่อคุณออกจาก iDroid หรือหน้าจอ Android ดับ และปลุกไปยังหน้าจอล็อกของ iOS เมื่อกลับมา ไม่มีรหัสผ่านในระบบเกสต์จึงไม่ใช่ระบบป้องกัน ความปลอดภัยอยู่ที่การล็อกของ Android</string>
 </resources>

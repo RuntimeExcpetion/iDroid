@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Check that build-apk.sh runs its hidden-API leak check on a Windows-shaped SDK.
 
-The check reads classes.dex back with the SDK's dexdump. Windows ships it as dexdump.exe,
+The check reads the package's classes.dex back with the SDK's dexdump. Windows ships it as dexdump.exe,
 so the script has to look for that name too; otherwise the check is skipped without a word.
 """
 from pathlib import Path
@@ -21,7 +21,7 @@ def gate_block():
     if start is None:
         raise AssertionError("build-apk.sh: the dexdump check is not where this test expects it")
     for end in range(start, len(lines)):
-        if lines[end].startswith('(cd "$O/dex" && zip '):
+        if lines[end] == "done" and lines[end - 1].strip() == "fi" and "leaked" in lines[end - 3]:
             return "\n".join(lines[start:end + 1])
     raise AssertionError("build-apk.sh: the dexdump check has no end")
 
@@ -30,35 +30,36 @@ class DexdumpGate(unittest.TestCase):
     def run_gate(self, names, secondary=False, leak=True):
         """Run the check with a build-tools directory holding `names`, each a stub dexdump."""
         with tempfile.TemporaryDirectory() as d:
-            bt = Path(d, "build-tools")
-            bt.mkdir()
+            bt = Path(d, "sdk", "build-tools", "36.0.0")
+            bt.mkdir(parents=True)
             for name in names:
                 tool = bt / name
                 tool.write_text('#!/bin/sh\ncat "$1"\n')
                 tool.chmod(0o755)
-            out = Path(d, "apk", "dex")
-            out.mkdir(parents=True)
-            (out / "classes.dex").touch()
+            dexes = {"classes.dex": ""}
             if secondary:
-                (out / "classes2.dex").touch()
+                dexes["classes2.dex"] = ""
             if leak:
-                leaked = "classes2.dex" if secondary else "classes.dex"
-                (out / leaked).write_text("Class descriptor : Landroid/net/wifi/IWifiManager;\n")
+                dexes[max(dexes, key=len)] = "Class descriptor : Landroid/net/wifi/IWifiManager;\n"
+            Path(d, "apk").mkdir()
+            with zipfile.ZipFile(Path(d, "app.apk"), "w") as apk:
+                for name, text in dexes.items():
+                    apk.writestr(name, text)
+                apk.writestr("resources.arsc", "")
             script = ("set -e\n"
-                      'BT=build-tools\n'
+                      "SDK=sdk\n"
+                      "APK=app.apk\n"
                       "O=apk\n"
                       f"{gate_block()}\n"
                       'echo "gate passed"\n')
             done = subprocess.run(["sh", "-c", script], cwd=d, capture_output=True, text=True,
                                   timeout=30)
-            if done.returncode == 0 and (not leak or not names):
-                with zipfile.ZipFile(out.parent / "base.apk") as apk:
-                    self.assertCountEqual(apk.namelist(), [f.name for f in out.glob("*.dex")])
             return done.returncode, done.stdout + done.stderr
 
-    def test_secondary_dex_is_packaged(self):
+    def test_no_leak_passes(self):
         code, output = self.run_gate(["dexdump"], secondary=True, leak=False)
         self.assertEqual(code, 0, output)
+        self.assertIn("gate passed", output)
 
     def test_secondary_dex_is_checked(self):
         code, output = self.run_gate(["dexdump"], secondary=True)

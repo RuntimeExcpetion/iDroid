@@ -1,0 +1,574 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: weishu <twsxtd@gmail.com>
+Date: Wed, 30 Dec 2026 11:18:11 +0800
+Subject: [PATCH] Runtime: compact Store::Private and Store::Buffers sizing on
+ low-RAM Android
+
+Low-RAM Android devices (<= 6.5 GiB usable RAM) now default to 2x Retina
+(780x1740), where a full-screen 64-bpp HDR surface is ~10.3 MiB and an
+overscanned 2x blur target is ~16-22 MiB. Keeping 64 MiB units for both
+Store::Private and Store::Buffers (when Pool::apart separates buffer-only
+Private blocks on drivers like Mali/PanVK) eagerly commits 128 MiB at
+device startup (2 x 64 MiB) and ~192 MiB once rendering starts, pushing
+4 GB devices past Android lmkd's non-CMA min watermarks.
+
+Give PoolSizing per-store unit lengths and buffer-store reserve counts
+(preserving PoolSizing::default() unchanged for > 6.5 GiB phones and
+desktops):
+- Lower PoolSizing::low_ram() Store::Private unit length from 64 MiB to
+  32 MiB (still fitting two 2x HDR targets + a 32-bpp target, an
+  overscanned 2x blur target, or a manual 3x HDR target without stalling
+  ring0) and idle long-allocation cap from 128 MiB to 64 MiB.
+- Update Places (texture block placement) to use pool.store_unit_len(
+  Store::Private) instead of the fixed 64 MiB MemoryClass::Private
+  constant, so texture blocks land inside 32 MiB Store::Private pool
+  units rather than bypassing the pool as 64 MiB long allocations.
+- Lower Store::Buffers unit length from 64 MiB to 16 MiB on low-RAM
+  Android and set its reserve count to 0 so stock() and the block-maker
+  thread do not eagerly pin an unused buffer-only Private unit at startup
+  or while idle; buffer takes allocate 16 MiB units on demand and skip
+  await_unit when reserve_units is 0.
+
+Upstream-Status: Pending
+Signed-off-by: weishu <twsxtd@gmail.com>
+---
+ crates/metal2vulkan-runtime/src/memory.rs | 161 ++++++++++++++++------
+ crates/metal2vulkan-runtime/src/places.rs |  94 ++++++++++---
+ 2 files changed, 193 insertions(+), 62 deletions(-)
+
+diff --git a/crates/metal2vulkan-runtime/src/memory.rs b/crates/metal2vulkan-runtime/src/memory.rs
+index d0c5442daea6cf313354bbcdf8470e5b7eed1649..b52e0803d7281602b81f6d8ae3fc73820917935c 100644
+--- a/crates/metal2vulkan-runtime/src/memory.rs
++++ b/crates/metal2vulkan-runtime/src/memory.rs
+@@ -62,12 +62,27 @@ pub(crate) const PRIVATE_RESERVE_UNITS: usize = 2;
+ /// keeping 8 GB+ phones (typically >= 7.2 GiB usable RAM) on the flagship 64 MiB policy.
+ pub(crate) const LOW_RAM_BYTES: u64 = 13 << 29;
+ 
+-/// Compact active reserve for `MemoryClass::Private` on low-RAM Android devices: 1 wholly free
+-/// 64 MiB unit (64 MiB idle reserve vs 128 MiB under the flagship 2 x 64 MiB policy), keeping
+-/// 36.5-50 MiB overscanned 3x blur targets inside pooled 64 MiB units (avoiding synchronous long
+-/// `vkAllocateMemory` stalls on `ring0`) while cutting idle retention.
++/// Compact unit allocation length for `Store::Private` on low-RAM Android devices: 32 MiB.
++/// Low-RAM Android devices (<= 6.5 GiB) default to 2x Retina (`DeviceTier`), where a full-screen
++/// 64-bpp HDR surface is ~10.3 MiB and an overscanned 2x blur target is ~16-22 MiB (and even a
++/// manual 3x 64-bpp HDR surface is ~23.25 MiB), so 32 MiB keeps render targets pooled without
++/// synchronous `vkAllocateMemory` stalls while halving active + reserve Private GPU RAM.
++pub(crate) const LOW_RAM_PRIVATE_ALLOCATION_LEN: u64 = 32 << 20;
++
++/// Compact unit allocation length for `Store::Buffers` (buffer-only Private memory, separate from
++/// compressed image memory when `Pool::apart` is enabled) on low-RAM Android devices: 16 MiB.
++/// Buffer-only allocations never hold full-screen HDR or blur render targets.
++pub(crate) const LOW_RAM_PRIVATE_BUFFER_ALLOCATION_LEN: u64 = ALLOCATION_LEN;
++
++/// Compact active reserve for `Store::Private` on low-RAM Android devices: 1 wholly free
++/// 32 MiB unit (32 MiB idle reserve vs 128 MiB under the flagship 2 x 64 MiB policy).
+ pub(crate) const LOW_RAM_PRIVATE_RESERVE_UNITS: usize = 1;
+ 
++/// Compact reserve for `Store::Buffers` on low-RAM Android devices: 0 units. Avoids eagerly
++/// pinning an extra Private allocation at device creation (and keeping an idle buffer unit warm)
++/// on 4-6 GB phones; buffer takes allocate 16 MiB units on demand and reuse them while live.
++pub(crate) const LOW_RAM_PRIVATE_BUFFER_RESERVE_UNITS: usize = 0;
++
+ /// Compact quiet-reclamation delay on low-RAM Android devices: 3 seconds (vs 10 seconds on
+ /// flagship devices), releasing idle pool allocations and spare staging regions promptly.
+ pub(crate) const LOW_RAM_QUIET_NANOS: u64 = 3_000_000_000;
+@@ -76,14 +91,17 @@ pub(crate) const LOW_RAM_QUIET_NANOS: u64 = 3_000_000_000;
+ /// matching upstream's baseline reuse window so idle non-reserve units do not accumulate in swap.
+ pub(crate) const LOW_RAM_IDLE_EVENTS: u64 = 1024;
+ 
+-/// Compact idle long-allocation byte cap on low-RAM Android devices: 128 MiB (vs 256 MiB).
+-pub(crate) const LOW_RAM_IDLE_LONG_BYTES: u64 = 128 << 20;
++/// Compact idle long-allocation byte cap on low-RAM Android devices: 64 MiB (2 x 32 MiB units,
++/// vs 256 MiB on flagship devices).
++pub(crate) const LOW_RAM_IDLE_LONG_BYTES: u64 = 64 << 20;
+ 
+ /// Per-device pool sizing and idle-reclamation bounds.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub(crate) struct PoolSizing {
+     pub(crate) private_unit_len: u64,
++    pub(crate) private_buffer_unit_len: u64,
+     pub(crate) private_reserve_units: usize,
++    pub(crate) private_buffer_reserve_units: usize,
+     pub(crate) quiet_nanos: u64,
+     pub(crate) idle_events: u64,
+     pub(crate) idle_long_bytes: u64,
+@@ -93,7 +111,9 @@ impl Default for PoolSizing {
+     fn default() -> Self {
+         Self {
+             private_unit_len: PRIVATE_ALLOCATION_LEN,
++            private_buffer_unit_len: PRIVATE_ALLOCATION_LEN,
+             private_reserve_units: PRIVATE_RESERVE_UNITS,
++            private_buffer_reserve_units: 1,
+             quiet_nanos: QUIET_NANOS,
+             idle_events: IDLE_EVENTS,
+             idle_long_bytes: IDLE_LONG_BYTES,
+@@ -102,14 +122,16 @@ impl Default for PoolSizing {
+ }
+ 
+ impl PoolSizing {
+-    /// Tighter Private pool idle-retention bounds for memory-constrained Android devices
+-    /// (<= 6.5 GiB RAM): keeps 64 MiB units so 3x overscanned blur targets (36.5-50 MiB) remain
+-    /// pooled, while halving active reserve units (2 -> 1), cutting idle_events (4096 -> 1024)
+-    /// and quiet reclamation (10 s -> 3 s), and capping idle long allocations at 128 MiB.
++    /// Compact Private pool unit sizes and idle-retention bounds for memory-constrained Android
++    /// devices (<= 6.5 GiB RAM): 32 MiB units for `Store::Private` with 1 reserve unit, 16 MiB
++    /// on-demand units for `Store::Buffers` with 0 reserve units, 1024-event idle horizon, 3 s
++    /// quiet reclamation, and a 64 MiB idle long-allocation cap.
+     pub(crate) const fn low_ram() -> Self {
+         Self {
+-            private_unit_len: PRIVATE_ALLOCATION_LEN,
++            private_unit_len: LOW_RAM_PRIVATE_ALLOCATION_LEN,
++            private_buffer_unit_len: LOW_RAM_PRIVATE_BUFFER_ALLOCATION_LEN,
+             private_reserve_units: LOW_RAM_PRIVATE_RESERVE_UNITS,
++            private_buffer_reserve_units: LOW_RAM_PRIVATE_BUFFER_RESERVE_UNITS,
+             quiet_nanos: LOW_RAM_QUIET_NANOS,
+             idle_events: LOW_RAM_IDLE_EVENTS,
+             idle_long_bytes: LOW_RAM_IDLE_LONG_BYTES,
+@@ -132,12 +154,31 @@ impl PoolSizing {
+     }
+ 
+     /// Unit allocation length for `class` under this sizing.
++    #[cfg(test)]
+     pub(crate) const fn unit_len(self, class: MemoryClass) -> u64 {
+         match class {
+             MemoryClass::Private => self.private_unit_len,
+             MemoryClass::Shared => ALLOCATION_LEN,
+         }
+     }
++
++    /// Unit allocation length for `store` under this sizing.
++    pub(crate) const fn store_unit_len(self, store: Store) -> u64 {
++        match store {
++            Store::Private => self.private_unit_len,
++            Store::Buffers => self.private_buffer_unit_len,
++            Store::Shared => ALLOCATION_LEN,
++        }
++    }
++
++    /// Target number of wholly free reserve units for `store`.
++    pub(crate) const fn reserve_units_for(self, store: Store, in_use: bool) -> usize {
++        match store {
++            Store::Private if in_use => self.private_reserve_units,
++            Store::Private | Store::Shared => 1,
++            Store::Buffers => self.private_buffer_reserve_units,
++        }
++    }
+ }
+ 
+ /// Total physical RAM in bytes on Android via POSIX `sysconf`; `None` on non-Android hosts so
+@@ -2202,10 +2243,16 @@ impl Pool {
+     }
+ 
+     /// Unit allocation length for `class` under this pool's [`PoolSizing`].
++    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+     pub(crate) fn unit_len(&self, class: MemoryClass) -> u64 {
+         self.sizing.unit_len(class)
+     }
+ 
++    /// Unit allocation length for `store` under this pool's [`PoolSizing`].
++    pub(crate) fn store_unit_len(&self, store: Store) -> u64 {
++        self.sizing.store_unit_len(store)
++    }
++
+     /// The stores the pool keeps.
+     pub(crate) fn stores(&self) -> impl Iterator<Item = Store> {
+         let count = if self.apart { STORES } else { STORES - 1 };
+@@ -3031,7 +3078,7 @@ impl Pool {
+         started: u64,
+     ) -> Result<Option<Memory>, Error> {
+         let len = want.len;
+-        let waits = len <= self.unit_len(store.class()) && !on_maker();
++        let waits = len <= self.store_unit_len(store) && !on_maker();
+         let mut waited = None;
+         let mut state = self.lock();
+         let fit = loop {
+@@ -3041,7 +3088,7 @@ impl Pool {
+             if let Some(fit) = state.fit(store, want) {
+                 break Ok(Some(fit));
+             }
+-            if !waits || !state.makes(store) {
++            if !waits || state.reserve_units(store) == 0 || !state.makes(store) {
+                 break Ok(None);
+             }
+             if waited.is_none() {
+@@ -3190,7 +3237,7 @@ impl Pool {
+         let started = crate::host_time();
+         let len = want.len;
+         let number = allocation_number(&mut self.lock());
+-        let length = len.max(self.unit_len(store.class()));
++        let length = len.max(self.store_unit_len(store));
+         let mut allocation = make_allocation(core, store, length, Some(site), number, None)?;
+         let made = crate::host_time();
+         allocation.made = (started, made.saturating_sub(started));
+@@ -3523,7 +3570,7 @@ impl Pool {
+         let index = store.index();
+         // The blocks the pool makes: some bytes at a multiple of the granule, inside a unit
+         // allocation, or the whole of a long one ([`own`](Self::own)).
+-        let unit = self.unit_len(class);
++        let unit = self.store_unit_len(store);
+         let inside = match alloc_len > unit {
+             true => offset == 0 && len == alloc_len,
+             false => {
+@@ -3847,19 +3894,19 @@ impl State {
+     }
+ 
+     /// The extra reserve serves Private image bursts. A separate buffer-only
+-    /// store still needs just one unit.
++    /// store uses `private_buffer_reserve_units` (0 on low-RAM Android, 1 otherwise).
+     fn reserve_units(&self, store: Store) -> usize {
+-        if store == Store::Private && self.shares[store.index()].in_use > 0 {
+-            self.sizing.private_reserve_units
+-        } else {
+-            1
+-        }
++        self.sizing
++            .reserve_units_for(store, self.shares[store.index()].in_use > 0)
+     }
+ 
+     /// Whether the reserve can take whole units, excluding those whose depth
+     /// or stencil sides were used (Allocation::spare).
+     fn whole(&self, store: Store) -> bool {
+         let want = self.reserve_units(store);
++        if want == 0 {
++            return true;
++        }
+         self.allocations[store.index()]
+             .iter()
+             .filter(|allocation| allocation.spare())
+@@ -3974,7 +4021,7 @@ impl State {
+         let in_use = self.shares[index].in_use > 0;
+         let want = match pass {
+             Pass::Quiet if !in_use => 0,
+-            Pass::Quiet | Pass::Short => 1,
++            Pass::Quiet | Pass::Short => self.reserve_units(store).min(1),
+             Pass::At(_) => self.reserve_units(store),
+         };
+         // Preserve the upstream preference for open, device-local units. Only
+@@ -4127,7 +4174,7 @@ fn ahead(core: &Core, store: Store) -> Result<Allocation, Unmade> {
+     let mut allocation = match make_allocation(
+         core,
+         store,
+-        core.pool.unit_len(store.class()),
++        core.pool.store_unit_len(store),
+         None,
+         id,
+         None,
+@@ -4156,6 +4203,9 @@ pub(crate) fn stock(core: &Core) {
+     // Made ahead of need, as the block-maker thread's are: counted with them.
+     make_ahead_here(Some(Arc::clone(&core.submit_calls)));
+     for store in core.pool.stores() {
++        if core.pool.sizing.reserve_units_for(store, false) == 0 {
++            continue;
++        }
+         let made = ahead(core, store);
+         let mut state = core.pool.lock();
+         match made {
+@@ -5320,7 +5370,7 @@ fn make_allocation(
+         address: 0,
+         opaque: Opaque::default(),
+         len,
+-        unit_len: core.pool.unit_len(class),
++        unit_len: core.pool.store_unit_len(store),
+         mapping: None,
+         #[cfg(unix)]
+         dmabuf: None,
+@@ -6479,19 +6529,38 @@ mod dmabuf_fit_tests {
+         );
+ 
+         let sizing = PoolSizing::low_ram();
+-        assert_eq!(sizing.unit_len(MemoryClass::Private), 64 << 20);
++        assert_eq!(sizing.unit_len(MemoryClass::Private), 32 << 20);
+         assert_eq!(sizing.unit_len(MemoryClass::Shared), 16 << 20);
++        assert_eq!(sizing.store_unit_len(Store::Private), 32 << 20);
++        assert_eq!(sizing.store_unit_len(Store::Buffers), 16 << 20);
++        assert_eq!(sizing.store_unit_len(Store::Shared), 16 << 20);
+         assert_eq!(sizing.private_reserve_units, 1);
++        assert_eq!(sizing.private_buffer_reserve_units, 0);
++        assert_eq!(sizing.reserve_units_for(Store::Private, false), 1);
++        assert_eq!(sizing.reserve_units_for(Store::Private, true), 1);
++        assert_eq!(sizing.reserve_units_for(Store::Buffers, false), 0);
++        assert_eq!(sizing.reserve_units_for(Store::Buffers, true), 0);
++        assert_eq!(sizing.reserve_units_for(Store::Shared, false), 1);
+         assert_eq!(sizing.quiet_nanos, 3_000_000_000);
+         assert_eq!(sizing.idle_events, 1024);
+-        assert_eq!(sizing.idle_long_bytes, 128 << 20);
+-
+-        // Verify active Private reserve stays at 1 x 64 MiB and a second idle 64 MiB unit is
+-        // weighed for reclamation instead of pinned in reserve.
+-        let pool = Pool::new(None, Counters::new(), 64 << 10, 64 << 10).with_sizing(sizing);
+-        let unit = sizing.unit_len(MemoryClass::Private);
++        assert_eq!(sizing.idle_long_bytes, 64 << 20);
++
++        let flagship = PoolSizing::default();
++        assert_eq!(flagship.store_unit_len(Store::Private), 64 << 20);
++        assert_eq!(flagship.store_unit_len(Store::Buffers), 64 << 20);
++        assert_eq!(flagship.reserve_units_for(Store::Private, true), 2);
++        assert_eq!(flagship.reserve_units_for(Store::Buffers, false), 1);
++
++        // Verify active Private reserve stays at 1 x 32 MiB and a second idle 32 MiB unit is
++        // weighed for reclamation instead of pinned in reserve, while Store::Buffers needs no
++        // upfront or idle reserve unit under low_ram().
++        let pool = Pool::new(None, Counters::new(), 64 << 10, 64 << 10)
++            .with_sizing(sizing)
++            .apart(true);
++        let unit = sizing.store_unit_len(Store::Private);
++        let buf_unit = sizing.store_unit_len(Store::Buffers);
+         let mut state = pool.lock();
+-        let make_alloc = |n: u64, len: u64, live: usize, at: u64| {
++        let make_alloc = |store: Store, n: u64, len: u64, ulen: u64, live: usize, at: u64| {
+             let mut free = Ranges::new(len);
+             let placed = if live > 0 {
+                 assert_eq!(free.take(len, 64 << 10), Some(0));
+@@ -6501,13 +6570,13 @@ mod dmabuf_fit_tests {
+             };
+             Allocation {
+                 id: AllocationId(n),
+-                store: Store::Private,
++                store,
+                 memory: vk::DeviceMemory::from_raw(n),
+                 buffer: vk::Buffer::from_raw(n),
+                 address: n * (64 << 20),
+                 opaque: Opaque::default(),
+                 len,
+-                unit_len: unit,
++                unit_len: ulen,
+                 mapping: None,
+                 #[cfg(unix)]
+                 dmabuf: None,
+@@ -6529,8 +6598,20 @@ mod dmabuf_fit_tests {
+                 ahead: false,
+             }
+         };
+-        state.push(make_alloc(1, unit, 1, 0));
+-        state.push(make_alloc(2, unit, 0, 10));
++        // Store::Buffers holds no upfront reserve under low_ram().
++        assert!(state.whole(Store::Buffers));
++        state.push(make_alloc(Store::Buffers, 10, buf_unit, buf_unit, 0, 5));
++        assert_eq!(
++            state.aging(Store::Buffers, Pass::At(Stamp::default())),
++            (Some((Stamp { at: 5, events: 0 }, vk::DeviceMemory::from_raw(10))), 0)
++        );
++        assert_eq!(
++            state.aging(Store::Buffers, Pass::Short),
++            (Some((Stamp { at: 5, events: 0 }, vk::DeviceMemory::from_raw(10))), 0)
++        );
++
++        state.push(make_alloc(Store::Private, 1, unit, unit, 1, 0));
++        state.push(make_alloc(Store::Private, 2, unit, unit, 0, 10));
+         // One idle 32 MiB unit already satisfies the active reserve under low_ram().
+         assert!(state.whole(Store::Private));
+         assert_eq!(
+@@ -6538,7 +6619,7 @@ mod dmabuf_fit_tests {
+             (None, unit)
+         );
+         // A second idle 32 MiB unit is immediately weighed for idle reclamation.
+-        state.push(make_alloc(3, unit, 0, 20));
++        state.push(make_alloc(Store::Private, 3, unit, unit, 0, 20));
+         let (oldest, reserved_bytes) = state.aging(Store::Private, Pass::At(Stamp::default()));
+         assert_eq!(oldest.map(|(_, m)| m), Some(vk::DeviceMemory::from_raw(2)));
+         assert_eq!(reserved_bytes, unit);
+@@ -6554,9 +6635,9 @@ mod dmabuf_fit_tests {
+             ),
+             Due::Now
+         );
+-        // Idle long allocations over 128 MiB trigger over_bound() (two 80 MiB = 160 MiB > 128 MiB).
+-        state.push(make_alloc(4, 80 << 20, 0, 30));
+-        state.push(make_alloc(5, 80 << 20, 0, 40));
++        // Idle long allocations over 64 MiB trigger over_bound() (two 48 MiB = 96 MiB > 64 MiB).
++        state.push(make_alloc(Store::Private, 4, 48 << 20, unit, 0, 30));
++        state.push(make_alloc(Store::Private, 5, 48 << 20, unit, 0, 40));
+         assert_eq!(
+             state.over_bound(Store::Private),
+             Some(vk::DeviceMemory::from_raw(4))
+diff --git a/crates/metal2vulkan-runtime/src/places.rs b/crates/metal2vulkan-runtime/src/places.rs
+index 697e8aa381731400a94ca887fcbddedb18a6226c..5e67196f5a12c2e53c0c3cf8afc7d120a3c86c26 100644
+--- a/crates/metal2vulkan-runtime/src/places.rs
++++ b/crates/metal2vulkan-runtime/src/places.rs
+@@ -28,7 +28,7 @@
+ use crate::counters::{Counters, Gauge};
+ use crate::device::{lock, Core};
+ use crate::error::{Error, Limit};
+-use crate::memory::{BlockId, Memory, MemoryClass, Pool, SPARSE};
++use crate::memory::{BlockId, Memory, Pool, Store, SPARSE};
+ use std::sync::Mutex;
+ 
+ /// What the length of an image's memory is a multiple of, on every device, in a texture block and in
+@@ -44,9 +44,6 @@ use std::sync::Mutex;
+ /// larger unit, with no such data has such a length already.
+ pub(crate) const IMAGE_UNIT: u64 = 256;
+ 
+-/// The length of the blocks a set takes for places no longer than it.
+-const BLOCK_LEN: u64 = MemoryClass::Private.block_len();
+-
+ /// What an image asks of a texture block.
+ #[derive(Clone, Copy, Debug)]
+ pub(crate) struct Fits {
+@@ -141,7 +138,7 @@ impl PlaceBlock {
+ 
+     /// The place `fits` asks for in it, and its memory; `None` where it has no room on its kind's
+     /// side ([`Sides`]).
+-    fn take(&mut self, counters: &Counters, fits: Fits) -> Option<(Place, Memory)> {
++    fn take(&mut self, counters: &Counters, block_len: u64, fits: Fits) -> Option<(Place, Memory)> {
+         let sides = &mut self.memory.sides;
+         let len = fits.len;
+         let offset = match fits.depth_stencil {
+@@ -149,13 +146,13 @@ impl PlaceBlock {
+             false => self.free.take_below(len, fits.align, sides.high)?,
+         };
+         sides.note(fits, offset);
+-        self.count(counters, len, true);
++        self.count(counters, len, block_len, true);
+         let block = self.memory.id;
+         Some((Place { block, offset, len }, self.memory))
+     }
+ 
+     /// Takes or frees a place of `len` bytes (`taken`), moving the sparse gauges with it.
+-    fn count(&mut self, counters: &Counters, len: u64, taken: bool) {
++    fn count(&mut self, counters: &Counters, len: u64, block_len: u64, taken: bool) {
+         let was = self.sparse();
+         match taken {
+             true => {
+@@ -169,7 +166,7 @@ impl PlaceBlock {
+                 counters.fall_by(Gauge::TextureBlockBytes, len);
+             }
+         }
+-        count_unit(counters, len, taken);
++        count_unit(counters, len, block_len, taken);
+         match (was, self.sparse()) {
+             (false, true) => {
+                 counters.rise(Gauge::TextureBlockSparseBlocks);
+@@ -185,18 +182,24 @@ impl PlaceBlock {
+ }
+ 
+ /// The place `fits` asks for in the first of `blocks`, a set's, in the order they were taken, that
+-/// has it, and its memory: in one of the block length, as a longer block is its one place's alone.
+-fn place_in(blocks: &mut [PlaceBlock], counters: &Counters, fits: Fits) -> Option<(Place, Memory)> {
++/// has it, and its memory: in one of the pool's `Store::Private` unit length, as a longer block is
++/// its one place's alone.
++fn place_in(
++    blocks: &mut [PlaceBlock],
++    counters: &Counters,
++    block_len: u64,
++    fits: Fits,
++) -> Option<(Place, Memory)> {
+     (blocks.iter_mut())
+-        .filter(|block| block.memory.len == BLOCK_LEN)
+-        .find_map(|block| block.take(counters, fits))
++        .filter(|block| block.memory.len == block_len)
++        .find_map(|block| block.take(counters, block_len, fits))
+ }
+ 
+ /// Moves [`Gauges::private_unit_used_bytes`](crate::Gauges::private_unit_used_bytes) with a place
+-/// of `len` bytes taken or freed (`taken`), where it lies in a block of the block length, which
+-/// fills a unit of the pool: a place no longer than that length.
+-fn count_unit(counters: &Counters, len: u64, taken: bool) {
+-    match (len <= BLOCK_LEN, taken) {
++/// of `len` bytes taken or freed (`taken`), where it lies in a block of `block_len`, which fills a
++/// unit of the pool: a place no longer than that length.
++fn count_unit(counters: &Counters, len: u64, block_len: u64, taken: bool) {
++    match (len <= block_len, taken) {
+         (true, true) => counters.rise_by(Gauge::PrivateUnitUsedBytes, len),
+         (true, false) => counters.fall_by(Gauge::PrivateUnitUsedBytes, len),
+         (false, _) => {}
+@@ -250,12 +253,13 @@ impl Places {
+         fits: Fits,
+         take: impl FnOnce(u64, Fits) -> Result<Memory, Error>,
+     ) -> Result<(Place, Memory), Error> {
++        let block_len = pool.store_unit_len(Store::Private);
+         let len = fits.len.next_multiple_of(IMAGE_UNIT);
+         let fits = Fits { len, ..fits };
+-        if let Some(placed) = place_in(&mut lock(&self.blocks), counters, fits) {
++        if let Some(placed) = place_in(&mut lock(&self.blocks), counters, block_len, fits) {
+             return Ok(placed);
+         }
+-        let memory = match take(len.max(BLOCK_LEN), fits) {
++        let memory = match take(len.max(block_len), fits) {
+             Ok(memory) => memory,
+             // Refused by the consumer's host-memory limit: no place, and the texture's memory of
+             // its own, shorter than a block, may stay within it.
+@@ -269,7 +273,7 @@ impl Places {
+         let mut placed = None;
+         if !memory.spilled() {
+             let mut blocks = lock(&self.blocks);
+-            placed = place_in(&mut blocks, counters, fits);
++            placed = place_in(&mut blocks, counters, block_len, fits);
+             if placed.is_none() {
+                 let mut block = PlaceBlock {
+                     memory,
+@@ -277,7 +281,7 @@ impl Places {
+                     live: 0,
+                     placed: 0,
+                 };
+-                if let Some(first) = block.take(counters, fits) {
++                if let Some(first) = block.take(counters, block_len, fits) {
+                     counters.rise_by(Gauge::TextureBlockHeldBytes, memory.len);
+                     blocks.push(block);
+                     return Ok(first);
+@@ -295,15 +299,16 @@ impl Places {
+ 
+     /// As [`release`](Self::release), to `pool`.
+     pub(crate) fn release_to(&self, counters: &Counters, pool: &Pool, place: Place) {
++        let block_len = pool.store_unit_len(Store::Private);
+         let mut blocks = lock(&self.blocks);
+         let Some(index) = (blocks.iter()).position(|block| block.memory.id == place.block) else {
+             counters.fall_by(Gauge::TextureBlockBytes, place.len);
+-            count_unit(counters, place.len, false);
++            count_unit(counters, place.len, block_len, false);
+             return;
+         };
+         let block = &mut blocks[index];
+         block.free.give(place.offset, place.len);
+-        block.count(counters, place.len, false);
++        block.count(counters, place.len, block_len, false);
+         if block.live == 0 {
+             let emptied = blocks.remove(index);
+             drop(blocks);
+@@ -432,3 +437,48 @@ impl Ranges {
+         &self.free
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::memory::{PoolSizing, LOW_RAM_PRIVATE_ALLOCATION_LEN, PRIVATE_ALLOCATION_LEN};
++
++    #[test]
++    fn place_by_uses_pool_private_unit_len() {
++        let counters = Counters::new();
++        let fits_small = Fits {
++            len: 1 << 20,
++            align: 1 << 16,
++            depth_stencil: false,
++        };
++        let fits_large = Fits {
++            len: 40 << 20,
++            align: 1 << 16,
++            depth_stencil: false,
++        };
++
++        let low_pool = Pool::new(None, counters.clone(), 64 << 10, 64 << 10)
++            .with_sizing(PoolSizing::low_ram());
++        let mut seen = None;
++        let _ = Places::new().place_by(&counters, &low_pool, fits_small, |len, _| {
++            seen = Some(len);
++            Err(Error::out_of_device_memory())
++        });
++        assert_eq!(seen, Some(LOW_RAM_PRIVATE_ALLOCATION_LEN));
++
++        let mut seen_large = None;
++        let _ = Places::new().place_by(&counters, &low_pool, fits_large, |len, _| {
++            seen_large = Some(len);
++            Err(Error::out_of_device_memory())
++        });
++        assert_eq!(seen_large, Some(40 << 20));
++
++        let default_pool = Pool::new(None, counters.clone(), 64 << 10, 64 << 10);
++        let mut seen_default = None;
++        let _ = Places::new().place_by(&counters, &default_pool, fits_small, |len, _| {
++            seen_default = Some(len);
++            Err(Error::out_of_device_memory())
++        });
++        assert_eq!(seen_default, Some(PRIVATE_ALLOCATION_LEN));
++    }
++}

@@ -16,13 +16,14 @@ import android.system.ErrnoException;
 import android.system.Os;
 
 import java.io.BufferedReader;
+import java.io.Closeable;
 import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
+import java.util.concurrent.TimeUnit;
 
 /**
  * What the first-run guide (SetupActivity) checks, and what it remembers: whether this
@@ -197,6 +198,15 @@ final class Setup {
         return storageNeededWhole(c) - have;
     }
 
+    /** The guide offers Continue after Pause even before the first chunk has recorded any bytes. */
+    static int buttonAfterPause(Context c) {
+        return FirmwareDownload.hasDownload(c) ? R.string.firmware_resume : R.string.firmware_download;
+    }
+
+    static String waitingForWifi(Context c) {
+        return c.getString(R.string.firmware_waiting_wifi, c.getString(buttonAfterPause(c)));
+    }
+
     /** For testing the guide on a device without the room: a file `setup-ignore-space` beside the root. */
     static boolean storageOk(Context c) {
         return storageOk(c, storageNeeded(c));
@@ -328,32 +338,69 @@ final class Setup {
         prefs(c).edit().putBoolean(BATTERY_PROMPT_DISMISSED, true).apply();
     }
 
+    private static final long PROPERTY_GRACE_MS = 100L;
+    private static final long PROPERTY_WAIT_MS = 1000L;
+
     private static String property(String name) {
         try {
             Process p = new ProcessBuilder("/system/bin/getprop", name).redirectErrorStream(true).start();
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-                String line = r.readLine();
-                return line == null ? null : line.trim();
-            } finally {
-                p.destroy();
-            }
+            return readProperty(p, PROPERTY_WAIT_MS);
         } catch (IOException e) {
             return null;
         }
     }
 
-    // ---- words ----
-
-    /** In decimal units, as Android's own storage settings count. */
-    static String bytes(long n) {
-        if (n >= 1_000_000_000L) return String.format(Locale.ROOT, "%.1f GB", n / 1e9);
-        if (n >= 1_000_000L) return String.format(Locale.ROOT, "%.0f MB", n / 1e6);
-        return String.format(Locale.ROOT, "%.0f KB", n / 1e3);
+    static String readProperty(Process p, long waitMs) {
+        boolean failed = false;
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+            String line = r.readLine();
+            return line == null ? null : line.trim();
+        } catch (IOException e) {
+            failed = true;
+            return null;
+        } finally {
+            closeQuietly(p.getOutputStream());
+            closeQuietly(p.getInputStream());
+            closeQuietly(p.getErrorStream());
+            if (failed) p.destroyForcibly();
+            else p.destroy();
+            try {
+                long graceMs = Math.min(waitMs, PROPERTY_GRACE_MS);
+                if (!p.waitFor(graceMs, TimeUnit.MILLISECONDS)) {
+                    p.destroyForcibly();
+                    p.waitFor(waitMs, TimeUnit.MILLISECONDS);
+                }
+            } catch (InterruptedException e) {
+                p.destroyForcibly();
+                try {
+                    p.waitFor(waitMs, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException ignored) {
+                    // Best-effort reap before restoring the interrupt flag.
+                }
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 
+    private static void closeQuietly(Closeable c) {
+        if (c == null) return;
+        try {
+            c.close();
+        } catch (IOException ignored) {
+            // Closing helper pipes during cleanup must not mask the result or original failure.
+        }
+    }
+
+    // ---- words ----
+
+    /** In decimal units, as Android's own storage settings count them (ByteSize). */
+    static String bytes(long n) {
+        return ByteSize.bytes(n);
+    }
+
+    /** Words for "about … left": in whole minutes, one at least. */
     static String duration(Context c, long seconds) {
-        if (seconds < 60) return c.getString(R.string.seconds);
-        long minutes = (seconds + 59) / 60;
+        long minutes = Math.max(1, (seconds + 59) / 60);
         if (minutes < 60) return c.getString(R.string.minutes, (int) minutes);
         return c.getString(R.string.hours_minutes, (int) (minutes / 60), (int) (minutes % 60));
     }

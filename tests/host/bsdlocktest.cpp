@@ -10,10 +10,13 @@
 //   unlocking, F_UNLCK queries matching XNU, and cross-process fork() contention.
 //   scripts/test-host.sh
 #include <fcntl.h>
+#include <pthread.h>
+#include <signal.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
@@ -23,6 +26,7 @@
 #include "../../kernel/bsd_lock.h"
 #include "../../kernel/darwin.h"
 #include "../../kernel/proc.h"
+#include "../../kernel/signals.h"
 #include "../../kernel/threads.h"
 #include "../../kernel/trap.h"
 
@@ -33,7 +37,14 @@ bool g_fail_copy_in = false;
 bool g_fail_copy_out = false;
 int g_blocking_entries = 0;
 int g_blocking_exits = 0;
+std::atomic<bool> g_thread_ending{false};
+volatile sig_atomic_t g_sig_pending = 0;
+ThreadHost g_fake_thread{};
 }  // namespace
+
+bool thread_ending() { return g_thread_ending.load(std::memory_order_acquire); }
+ThreadHost* current_thread() { return &g_fake_thread; }
+bool guest_signal_has_pending(ThreadHost*) { return g_sig_pending != 0; }
 
 namespace threads {
 static void test_enter(bool* active) {
@@ -45,6 +56,8 @@ static void test_leave(bool active) {
 }
 }  // namespace threads
 
+void logf(const char*, ...) {}
+
 namespace proc {
 int32_t guest_pid_of(pid_t host_pid) {
   return host_pid > 0 ? static_cast<int32_t>(host_pid + 1000) : host_pid;
@@ -52,6 +65,7 @@ int32_t guest_pid_of(pid_t host_pid) {
 }  // namespace proc
 
 namespace trap {
+void note_description_lock(int) {}
 bool copy_in(void* dst, uint64_t src, size_t n) {
   if (g_fail_copy_in || src == 0 || src > UINT64_MAX - n || src >= 0x0000ffffffffffffull) return false;
   memcpy(dst, reinterpret_cast<const void*>(static_cast<uintptr_t>(src)), n);
@@ -320,6 +334,98 @@ static void test_posix_fork_contention(const char* path) {
   close(fd);
 }
 
+static volatile sig_atomic_t g_usr1_hits = 0;
+static volatile sig_atomic_t g_usr1_sets_guest_pending = 0;
+
+static void test_usr1_handler(int) {
+  ++g_usr1_hits;
+  if (g_usr1_sets_guest_pending) g_sig_pending = 1;
+}
+
+struct WakeCtx {
+  pthread_t target;
+  int unlock_fd;
+  bool unlock_after;
+};
+
+static void* wake_worker(void* arg) {
+  auto* ctx = static_cast<WakeCtx*>(arg);
+  timespec ts{0, 15000000};  // 15 ms
+  nanosleep(&ts, nullptr);
+  pthread_kill(ctx->target, SIGUSR1);
+  if (ctx->unlock_after) {
+    nanosleep(&ts, nullptr);
+    DFlock un{0, 32, 0, kUnLck, SEEK_SET};
+    trap::do_fcntl_lock(ctx->unlock_fd, kCmdOfdSetLk, addr_of(&un));
+  }
+  return nullptr;
+}
+
+static void test_timed_lock_interruption(const char* path) {
+  int fd1 = open(path, O_RDWR);
+  int fd2 = open(path, O_RDWR);
+  check(fd1 >= 0 && fd2 >= 0, "opened fds for timed lock EINTR tests");
+  if (fd1 < 0 || fd2 < 0) {
+    if (fd1 >= 0) close(fd1);
+    if (fd2 >= 0) close(fd2);
+    return;
+  }
+
+  DFlock hold{0, 32, 0, kWrLck, SEEK_SET};
+  check(trap::do_fcntl_lock(fd1, kCmdOfdSetLk, addr_of(&hold)).err == 0,
+        "fd1 holds OFD write lock for EINTR tests");
+
+  // 1. thread_ending() aborts contended timed lock immediately with EINTR without sleeping.
+  g_thread_ending.store(true, std::memory_order_release);
+  const int before_end = g_blocking_entries;
+  DFlockTimeout ft_long{{0, 32, 0, kWrLck, SEEK_SET}, {5, 0}};
+  check(trap::do_fcntl_lock(fd2, kCmdOfdSetLkWTimeout, addr_of(&ft_long)).err == d::EINTR_ &&
+            g_blocking_entries == before_end,
+        "contended F_OFD_SETLKWTIMEOUT returns EINTR immediately when thread_ending");
+  g_thread_ending.store(false, std::memory_order_release);
+
+  struct sigaction sa{}, old_sa{};
+  sa.sa_handler = test_usr1_handler;
+  sigemptyset(&sa.sa_mask);
+  check(sigaction(SIGUSR1, &sa, &old_sa) == 0, "installed SIGUSR1 handler without SA_RESTART");
+
+  // 2. Guest signal interrupting nanosleep returns EINTR promptly instead of waiting out 5 s.
+  g_usr1_hits = 0;
+  g_sig_pending = 0;
+  g_usr1_sets_guest_pending = 1;
+  WakeCtx w1{pthread_self(), fd1, false};
+  pthread_t th1{};
+  check(pthread_create(&th1, nullptr, wake_worker, &w1) == 0, "spawned guest-signal waker");
+  timespec t0{}, t1{};
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  auto r_sig = trap::do_fcntl_lock(fd2, kCmdOfdSetLkWTimeout, addr_of(&ft_long));
+  clock_gettime(CLOCK_MONOTONIC, &t1);
+  pthread_join(th1, nullptr);
+  const int64_t sig_ms =
+      (t1.tv_sec - t0.tv_sec) * 1000LL + (t1.tv_nsec - t0.tv_nsec) / 1000000LL;
+  check(r_sig.err == d::EINTR_ && sig_ms < 1000 && g_usr1_hits >= 1,
+        "contended F_OFD_SETLKWTIMEOUT returns EINTR promptly on pending guest signal");
+  g_sig_pending = 0;
+  g_usr1_sets_guest_pending = 0;
+
+  // 3. Host-internal EINTR (no pending guest signal, not ending) retries and acquires cleanly.
+  g_usr1_hits = 0;
+  WakeCtx w2{pthread_self(), fd1, true};
+  pthread_t th2{};
+  check(pthread_create(&th2, nullptr, wake_worker, &w2) == 0, "spawned host-signal + unlock waker");
+  DFlockTimeout ft_retry{{0, 32, 0, kWrLck, SEEK_SET}, {2, 0}};
+  auto r_ok = trap::do_fcntl_lock(fd2, kCmdOfdSetLkWTimeout, addr_of(&ft_retry));
+  pthread_join(th2, nullptr);
+  check(r_ok.err == 0 && g_usr1_hits >= 1,
+        "host-internal EINTR without guest signal retries timed lock and acquires once unlocked");
+
+  DFlock un2{0, 32, 0, kUnLck, SEEK_SET};
+  trap::do_fcntl_lock(fd2, kCmdOfdSetLk, addr_of(&un2));
+  sigaction(SIGUSR1, &old_sa, nullptr);
+  close(fd1);
+  close(fd2);
+}
+
 int main() {
   threads::t_constrained_worker = true;
   threads::g_blocking_enter = threads::test_enter;
@@ -333,6 +439,7 @@ int main() {
 
   test_timed_lock_xnu_semantics(path);
   test_ofd_lock_semantics(path);
+  test_timed_lock_interruption(path);
   test_posix_fork_contention(path);
 
   unlink(path);

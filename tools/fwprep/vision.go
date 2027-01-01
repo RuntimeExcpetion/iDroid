@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/blacktop/go-plist"
 )
@@ -152,6 +153,7 @@ func visionUIJob(label string) bool {
 // hardware. Keep the list local to visionOS, including in disabled.plist.
 // Device-specific observations from Dennis Aleynikov, tiann/iDroid#3576.
 var visionDisabledLabels = []string{
+	callServicesLabel,
 	"com.apple.realitycoprocessorloaderd",
 	"com.apple.ve.cvcalibrationd",
 	"com.apple.cvcalibrationd",
@@ -174,7 +176,10 @@ var visionDisabledLabels = []string{
 	"com.apple.soundanalysisd",
 }
 
-func systemDisabledLabels(watch, vision bool) []string {
+func systemDisabledLabels(watch, tv, vision bool) []string {
+	if tv {
+		return slices.Concat(launchdDisabledLabels, []string{callServicesLabel})
+	}
 	if !vision {
 		return disabledLabels(watch)
 	}
@@ -201,7 +206,7 @@ func prepareVisionServices(root string) error {
 	if err := pruneLaunchdCache(root); err != nil {
 		return err
 	}
-	return disableSystemDaemons(filepath.Join(root, "private/var/db/com.apple.xpc.launchd"), false, true, nil)
+	return disableSystemDaemons(filepath.Join(root, "private/var/db/com.apple.xpc.launchd"), false, false, true, nil)
 }
 
 // Wakeboard's V201 compositor targets a single IOMobileFramebuffer at 60 Hz.

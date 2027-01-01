@@ -22,6 +22,15 @@
 
 #include "../../kernel/bsd_sysctl.cpp"
 
+namespace idroid::path {
+bool to_process_name(char* p) {
+  // As chroot("/jail") would: a real name inside the root becomes the process's name.
+  if (strncmp(p, "/jail/", 6) != 0) return true;
+  memmove(p, p + 5, strlen(p + 5) + 1);
+  return true;
+}
+}
+
 // Isolate the process lookup while retaining the real reply and copyin/copyout.
 namespace idroid::proc {
 // kern.idroid.packages and kern.idroid.tweaks read these (bsd_sysctl.cpp).
@@ -186,6 +195,48 @@ void check_procargs() {
   }
   for (uint64_t cap : {uint64_t{0}, uint64_t{4}, uint64_t{1048581}})
     check(query(42, cap).err == d::EINVAL_, "procargs invalid capacity");
+  {
+    // A path shortened to the process's root leaves its old tail behind it; the padding
+    // before the arguments must be NULs, not the rest of the real path.
+    snprintf(proc::executable, sizeof proc::executable, "/jail/bin/tool");
+    proc::kept_len = sizeof kArgs;
+    proc::kept_argc = 3;
+    memcpy(proc::kept_args, kArgs, sizeof kArgs);
+    memset(expected, 0, sizeof expected);
+    const int32_t argc = 3;
+    memcpy(expected, &argc, sizeof argc);
+    static const char kShown[] = "/bin/tool";
+    const size_t shown_len = sizeof kShown, at = 4 + ((shown_len + 7) & ~size_t{7});
+    memcpy(expected + 4, kShown, shown_len);
+    memcpy(expected + at, kArgs, sizeof kArgs);
+    const size_t need = at + sizeof kArgs + 1;
+    uint64_t size = sizeof out;
+    memset(out, 0xa5, sizeof out);
+    auto r = kern_procargs2(42, reinterpret_cast<uint64_t>(out), reinterpret_cast<uint64_t>(&size), 0);
+    check(!r.err && size == need && !memcmp(out, expected, need),
+          "procargs shortened path clears its old tail");
+  }
+  {
+    // A short argv must not leave the old executable's tail in the final NUL.
+    snprintf(proc::executable, sizeof proc::executable, "/jail/bin/sh");
+    static const char kShortArgs[] = "sh";
+    proc::kept_len = sizeof kShortArgs;
+    proc::kept_argc = 1;
+    memcpy(proc::kept_args, kShortArgs, sizeof kShortArgs);
+    memset(expected, 0, sizeof expected);
+    const int32_t argc = 1;
+    memcpy(expected, &argc, sizeof argc);
+    static const char kShown[] = "/bin/sh";
+    const size_t shown_len = sizeof kShown, at = 4 + ((shown_len + 7) & ~size_t{7});
+    memcpy(expected + 4, kShown, shown_len);
+    memcpy(expected + at, kShortArgs, sizeof kShortArgs);
+    const size_t need = at + sizeof kShortArgs + 1;
+    uint64_t size = sizeof out;
+    memset(out, 0xa5, sizeof out);
+    auto r = kern_procargs2(42, reinterpret_cast<uint64_t>(out), reinterpret_cast<uint64_t>(&size), 0);
+    check(!r.err && size == need && !memcmp(out, expected, need),
+          "procargs shortened path clears the final NUL after short arguments");
+  }
   for (int pid : {-1, 0, 43})
     check(query(pid, sizeof out).err == d::EINVAL_, "procargs missing process");
   proc::target.exited = true;
@@ -422,6 +473,20 @@ static void test_hw_optional_features() {
   idroid::vm::g_guest_hi = old_hi;
 }
 
+// Microsoft Teams for the Mac aborts where hw.packages is missing.
+static void test_hw_packages() {
+  using namespace idroid::trap;
+  const uint64_t old_hi = idroid::vm::g_guest_hi;
+  idroid::vm::g_guest_hi = UINT64_MAX;
+  const char name[] = "hw.packages";
+  const Entry* e = by_name(name, sizeof name - 1);
+  int32_t v = -1;
+  uint64_t len = sizeof v;
+  const bool ok = e && !read_value(*e, reinterpret_cast<uint64_t>(&v), reinterpret_cast<uint64_t>(&len)).err;
+  check(ok && len == sizeof v && v == 1, "hw.packages is one processor");
+  idroid::vm::g_guest_hi = old_hi;
+}
+
 static void test_grade_cputype() {
   using namespace idroid;
   const uint64_t old_hi = vm::g_guest_hi;
@@ -546,6 +611,66 @@ static void test_grade_cputype() {
   vm::g_guest_hi = old_hi;
 }
 
+// A Mac says that its system is on a read-only volume beside a Data volume; iOS has no such name.
+static void test_read_only_system_volume() {
+  using namespace idroid::trap;
+  constexpr char kName[] = "vfs.generic.apfs.rosp";
+  const uint64_t old_hi = idroid::vm::g_guest_hi;
+  const uint32_t old_platform = idroid::loader::g_platform;
+  idroid::vm::g_guest_hi = UINT64_MAX;
+  idroid::loader::g_platform = 2;
+  check(!by_name(kName, sizeof kName - 1), "vfs.generic.apfs.rosp is absent on iOS");
+  idroid::loader::g_platform = 1;
+  const Entry* e = by_name(kName, sizeof kName - 1);
+  int32_t v = 0;
+  uint64_t len = sizeof v;
+  check(e && !read_value(*e, reinterpret_cast<uint64_t>(&v), reinterpret_cast<uint64_t>(&len)).err &&
+            len == 4 && v == 2,
+        "vfs.generic.apfs.rosp is 2 on macOS");
+  idroid::loader::g_platform = old_platform;
+  idroid::vm::g_guest_hi = old_hi;
+}
+
+static void test_dyn_table_full_and_null_deref() {
+  using namespace idroid::trap;
+  const uint64_t old_hi = idroid::vm::g_guest_hi;
+  idroid::vm::g_guest_hi = UINT64_MAX;
+  g_ndyn = 0;
+  memset(g_dyn, 0, sizeof g_dyn);
+
+  Ctx ctx{};
+  char name[64];
+  uint32_t val = 0x12345678u;
+  // Write 64 distinct unknown names to fill g_dyn.
+  for (int i = 0; i < 64; ++i) {
+    int n = snprintf(name, sizeof name, "debug.idroid.test.%d", i);
+    uint64_t args[] = {reinterpret_cast<uint64_t>(name), static_cast<uint64_t>(n),
+                       0, 0, reinterpret_cast<uint64_t>(&val), sizeof val};
+    check(!sysctlbyname(ctx, args).err, "dyn fill write succeeds");
+  }
+  // A 65th write with an invalid newp must not copy_in or dereference a null Dyn slot.
+  int n = snprintf(name, sizeof name, "debug.idroid.test.overflow");
+  uint64_t bad_args[] = {reinterpret_cast<uint64_t>(name), static_cast<uint64_t>(n),
+                         0, 0, 1, sizeof val};
+  check(!sysctlbyname(ctx, bad_args).err, "65th dyn write skips copy_in when table is full");
+  // Updating an existing entry still works when the table is full.
+  n = snprintf(name, sizeof name, "debug.idroid.test.0");
+  uint32_t val2 = 0x87654321u;
+  uint64_t upd_args[] = {reinterpret_cast<uint64_t>(name), static_cast<uint64_t>(n),
+                         0, 0, reinterpret_cast<uint64_t>(&val2), sizeof val2};
+  check(!sysctlbyname(ctx, upd_args).err, "updating existing dyn entry succeeds when table is full");
+  uint32_t got = 0;
+  uint64_t got_len = sizeof got;
+  uint64_t rd_args[] = {reinterpret_cast<uint64_t>(name), static_cast<uint64_t>(n),
+                        reinterpret_cast<uint64_t>(&got), reinterpret_cast<uint64_t>(&got_len), 0, 0};
+  check(!sysctlbyname(ctx, rd_args).err && got_len == sizeof got && got == val2,
+        "updated dyn entry reads back new value when table is full");
+
+  g_ndyn = 0;
+  memset(g_dyn, 0, sizeof g_dyn);
+  idroid::vm::g_guest_hi = old_hi;
+}
+
 int main() {
   struct sigaction sa{};
   sa.sa_sigaction = fault_handler;
@@ -554,6 +679,9 @@ int main() {
   sigaction(SIGBUS, &sa, nullptr);
   test_boot_time();
   test_hw_optional_features();
+  test_read_only_system_volume();
+  test_hw_packages();
+  test_dyn_table_full_and_null_deref();
   auto make_copy_in = [](GuestMem* m) {
     return [m](void* dst, uint64_t src, size_t n) -> bool {
       if (m->fail_copy_in || src != kLenAddr || n != sizeof(uint64_t)) return false;

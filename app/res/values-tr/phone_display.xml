@@ -1,12 +1,11 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="phone_display">Ekran</string>
-    <string name="display_next_boot">Bir sonraki iPhone başlatmasında uygulanır.</string>
     <string name="phone_zoom">Arayüz boyutu</string>
     <string name="phone_quality">İşleme kalitesi</string>
     <string name="phone_pixel_perfect">Piksel kusursuz ekran</string>
     <string name="phone_pixel_perfect_detail">Sığdığında iPhone ekranını 1:1 ölçekle siyah çubuklarla ortalar. Daha küçük pencerelere sığması için küçültür.</string>
-    <string name="phone_points">%1$d pt genişlik · daha az nokta arayüzü büyütür</string>
+    <string name="phone_zoom_detail">Daha az nokta arayüzü büyütür</string>
     <string name="phone_points_native">%1$d pt genişlik · 3× ölçeğinde bu ekranın çözünürlüğüyle eşleşir</string>
     <string name="phone_points_auto">Otomatik · %1$d pt (%3$d× ölçekte %2$s, ekrana sığar)</string>
     <string name="phone_points_auto_native">Otomatik · %1$d pt (%3$d× ölçekte %2$s, doğal çözünürlükte 1:1)</string>
@@ -17,5 +16,9 @@
     <string name="settings_dynamic_island_off">Kapalı</string>
     <string name="settings_dynamic_island_activities">Canlı Etkinlikler sırasında</string>
     <string name="settings_dynamic_island_always">Her zaman</string>
-    <string name="settings_dynamic_island_detail">iOS, kendi Dynamic Island arayüzünü iPhone 14’ün çentiğinin bulunduğu yerde, arayüz boyutuna uygun ölçekte gösterir. “Canlı Etkinlikler sırasında” seçildiğinde yalnızca bir Canlı Etkinlik varken görünür. “Her zaman” seçildiğinde ise iPhone’da olduğu gibi etkinlik yokken de kapsül görünür. Bu ayar iPhone bir sonraki kez başlatıldığında uygulanır.</string>
+    <string name="phone_immersive">Tam ekran</string>
+    <string name="phone_immersive_detail">Görüntünün üstünde ve altında siyah çubuk bırakmak yerine 21:9\'dan (22.5:9\'a kadar) daha uzun telefonları doldurur.</string>
+    <string name="phone_points_iphone14">iPhone 14 · klavye çakışması olan uygulamalar için 390 × 844 pt</string>
+    <string name="settings_lock_screen">Kilit Ekranı</string>
+    <string name="settings_lock_screen_detail">iDroid\'den çıktığınızda veya Android\'in ekranı kapandığında iOS\'u kilitler. Parola yok, yani bu bir koruma değildir; koruma Android\'in kilididir.</string>
 </resources>

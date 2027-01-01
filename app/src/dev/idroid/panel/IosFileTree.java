@@ -343,6 +343,20 @@ final class IosFileTree {
         return visible;
     }
 
+    /**
+     * Makes f readable and writable by everyone, as iOS's own files there are, and a folder
+     * executable. Both permissions are asked for even when the first fails: a file that is left
+     * readable but not writable is a different fault from one that is neither. Returns null when
+     * both were set, or the one that was not.
+     */
+    static String share(File f) {
+        boolean readable = f.setReadable(true, false);
+        boolean writable = f.setWritable(true, false);
+        if (f.isDirectory()) f.setExecutable(true, false);
+        if (readable && writable) return null;
+        return !readable && !writable ? "readable or writable" : !readable ? "readable" : "writable";
+    }
+
     /** f and, for a folder, everything in it; a link is removed, never followed. */
     static boolean delete(File f) {
         if (Files.isDirectory(f.toPath(), LinkOption.NOFOLLOW_LINKS)) {

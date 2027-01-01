@@ -61,10 +61,15 @@ enum AdhocSignResult {
 
 #define ADHOC_LC_SYMTAB 0x02u
 #define ADHOC_LC_DYSYMTAB 0x0Bu
+#define ADHOC_LC_LOAD_DYLIB 0x0Cu
 #define ADHOC_LC_SEGMENT_64 0x19u
 #define ADHOC_LC_CODE_SIGNATURE 0x1Du
+#define ADHOC_LC_LAZY_LOAD_DYLIB 0x20u
 #define ADHOC_LC_DYLD_INFO 0x22u
 #define ADHOC_LC_DYLD_INFO_ONLY 0x80000022u
+#define ADHOC_LC_LOAD_WEAK_DYLIB 0x80000018u
+#define ADHOC_LC_REEXPORT_DYLIB 0x8000001Fu
+#define ADHOC_LC_LOAD_UPWARD_DYLIB 0x80000023u
 #define ADHOC_LC_FUNCTION_STARTS 0x26u
 #define ADHOC_LC_DATA_IN_CODE 0x29u
 #define ADHOC_LC_DYLIB_CODE_SIGN_DRS 0x2Bu
@@ -105,6 +110,10 @@ struct AdhocSignInfo {
   const uint8_t* ents_der;
   size_t ents_der_len;
   bool keep_existing_signature;
+  // The caller's entitlements are the whole set for this file, so an app installed from an IPA
+  // gets the installer's set rather than the one its own signature declared. The app groups the
+  // installer was asked to sign in are the exception: those are carried over.
+  bool replace_entitlements;
 };
 
 static inline uint32_t adhoc_le32(const uint8_t* p) {
@@ -1212,47 +1221,114 @@ enum AdhocEntsPrep {
   ADHOC_ENTS_ERROR = 3,
 };
 
+// The XML and DER entitlement payloads of the SuperBlob at [cs_off, cs_off + cs_size), without
+// their blob headers. False when the SuperBlob is not one this signer writes.
+static inline bool adhoc_ents_payloads(const uint8_t* slice, size_t slice_len, uint32_t cs_off,
+                                       uint32_t cs_size, const uint8_t** xml_p, size_t* xml_n,
+                                       const uint8_t** der_p, size_t* der_n) {
+  *xml_p = *der_p = NULL;
+  *xml_n = *der_n = 0;
+  if (cs_off > slice_len || cs_size > slice_len - cs_off || cs_size < 12u) return false;
+  const uint8_t* sb = slice + cs_off;
+  if (adhoc_be32(sb) != ADHOC_CSMAGIC_EMBEDDED_SIGNATURE) return false;
+  uint32_t sb_len = adhoc_be32(sb + 4);
+  uint32_t count = adhoc_be32(sb + 8);
+  if (sb_len < 12u || sb_len > cs_size || count > 64u) return false;
+  if (12u + (uint64_t)count * 8u > sb_len) return false;
+  for (uint32_t i = 0; i < count; ++i) {
+    uint32_t type = adhoc_be32(sb + 12u + (size_t)i * 8u);
+    uint32_t boff = adhoc_be32(sb + 16u + (size_t)i * 8u);
+    if (boff > sb_len || sb_len - boff < ADHOC_BLOB_HEADER_SIZE) return false;
+    uint32_t bmagic = adhoc_be32(sb + boff);
+    uint32_t blen = adhoc_be32(sb + boff + 4);
+    if (blen < ADHOC_BLOB_HEADER_SIZE || blen > sb_len - boff) return false;
+    const uint8_t* payload = sb + boff + ADHOC_BLOB_HEADER_SIZE;
+    size_t plen = (size_t)(blen - ADHOC_BLOB_HEADER_SIZE);
+    if (type == ADHOC_CSSLOT_ENTITLEMENTS) {
+      if (*xml_p || bmagic != ADHOC_CSMAGIC_EMBEDDED_ENTITLEMENTS) return false;
+      *xml_p = payload;
+      *xml_n = plen;
+    } else if (type == ADHOC_CSSLOT_DER_ENTITLEMENTS) {
+      if (*der_p || bmagic != ADHOC_CSMAGIC_EMBEDDED_DER_ENTITLEMENTS) return false;
+      *der_p = payload;
+      *der_n = plen;
+    }
+  }
+  return true;
+}
+
+// The caller's set is the whole set, except the two keys an install must carry over: the app
+// groups the installer was asked to sign in (scripts/install-ipa.sh signs an unsigned app with a
+// shared group), and the keychain group of an app that is already installed, whose saved items
+// stay under it.
+static inline enum AdhocEntsPrep adhoc_prepare_replace_entitlements(
+    const uint8_t* slice, size_t slice_len, uint32_t cs_off, uint32_t cs_size,
+    const struct AdhocSignInfo* info, uint8_t** merged_xml, size_t* merged_xml_len,
+    uint8_t** merged_der, size_t* merged_der_len) {
+  struct AdhocPlistVal* caller = NULL;
+  struct AdhocPlistVal* existing = NULL;
+  struct AdhocPlistVal* existing_der = NULL;
+  const uint8_t *xml_p = NULL, *der_p = NULL;
+  size_t xml_n = 0, der_n = 0;
+  enum AdhocEntsPrep res = ADHOC_ENTS_ERROR;
+  static const char* const kCarried[] = {"com.apple.security.application-groups"};
+
+  const bool caller_ok = (info && info->ents_xml && info->ents_xml_len > 0)
+                             ? adhoc_plist_parse_xml(info->ents_xml, info->ents_xml_len, &caller)
+                             : (info && info->ents_der && info->ents_der_len > 0 &&
+                                adhoc_plist_parse_der(info->ents_der, info->ents_der_len, &caller));
+  if (!caller_ok) goto done;
+
+  if (adhoc_ents_payloads(slice, slice_len, cs_off, cs_size, &xml_p, &xml_n, &der_p, &der_n)) {
+    if (xml_p && !adhoc_plist_parse_xml(xml_p, xml_n, &existing)) existing = NULL;
+    // A signature can carry the DER form alone, or name a key in only one of the two.
+    if (der_p && !adhoc_plist_parse_der(der_p, der_n, &existing_der)) existing_der = NULL;
+    if (!existing) existing = existing_der;
+  }
+
+  for (size_t i = 0; i < sizeof kCarried / sizeof kCarried[0]; ++i) {
+    const struct AdhocPlistVal* held = existing ? adhoc_plist_dict_find(existing, kCarried[i]) : NULL;
+    struct AdhocPlistVal* clone = NULL;
+    // An app group the caller already names is the caller's to set.
+    if (adhoc_plist_dict_find(caller, kCarried[i])) continue;
+    if (!held && existing_der) held = adhoc_plist_dict_find(existing_der, kCarried[i]);
+    if (!held) continue;
+    clone = adhoc_plist_clone(held);
+    if (!clone || !adhoc_plist_dict_put(caller, kCarried[i], clone)) {
+      adhoc_plist_free(clone);
+      goto done;
+    }
+  }
+  adhoc_plist_sort(caller);
+  if (adhoc_plist_emit(caller, merged_xml, merged_xml_len, merged_der, merged_der_len))
+    res = ADHOC_ENTS_USE_MERGED;
+
+done:
+  adhoc_plist_free(caller);
+  if (existing != existing_der) adhoc_plist_free(existing_der);
+  adhoc_plist_free(existing);
+  return res;
+}
+
 // Inspects the existing SuperBlob at [cs_off, cs_off + cs_size). If it carries neither
 // application-identifier nor keychain-access-groups at the top level, merges the caller's
 // keychain entitlements into any existing entitlement slots and produces sorted XML + DER.
+// With info->replace_entitlements the caller's set is the whole set, apart from the keys
+// adhoc_prepare_replace_entitlements carries over.
 static inline enum AdhocEntsPrep adhoc_prepare_resign_entitlements(
     const uint8_t* slice, size_t slice_len, uint32_t cs_off, uint32_t cs_size,
     const struct AdhocSignInfo* info, uint8_t** merged_xml, size_t* merged_xml_len,
     uint8_t** merged_der, size_t* merged_der_len) {
   *merged_xml = *merged_der = NULL;
   *merged_xml_len = *merged_der_len = 0;
-  if (cs_off > slice_len || cs_size > slice_len - cs_off || cs_size < 12u) return ADHOC_ENTS_SKIP;
-  const uint8_t* sb = slice + cs_off;
-  if (adhoc_be32(sb) != ADHOC_CSMAGIC_EMBEDDED_SIGNATURE) return ADHOC_ENTS_SKIP;
-  uint32_t sb_len = adhoc_be32(sb + 4);
-  uint32_t count = adhoc_be32(sb + 8);
-  if (sb_len < 12u || sb_len > cs_size || count > 64u) return ADHOC_ENTS_SKIP;
-  if (12u + (uint64_t)count * 8u > sb_len) return ADHOC_ENTS_SKIP;
-
+  if (info && info->replace_entitlements)
+    return adhoc_prepare_replace_entitlements(slice, slice_len, cs_off, cs_size, info, merged_xml,
+                                              merged_xml_len, merged_der, merged_der_len);
   const uint8_t *xml_p = NULL, *der_p = NULL;
   size_t xml_n = 0, der_n = 0;
-  bool has_xml = false, has_der = false;
-  for (uint32_t i = 0; i < count; ++i) {
-    uint32_t type = adhoc_be32(sb + 12u + (size_t)i * 8u);
-    uint32_t boff = adhoc_be32(sb + 16u + (size_t)i * 8u);
-    if (boff > sb_len || sb_len - boff < ADHOC_BLOB_HEADER_SIZE) return ADHOC_ENTS_SKIP;
-    uint32_t bmagic = adhoc_be32(sb + boff);
-    uint32_t blen = adhoc_be32(sb + boff + 4);
-    if (blen < ADHOC_BLOB_HEADER_SIZE || blen > sb_len - boff) return ADHOC_ENTS_SKIP;
-    const uint8_t* payload = sb + boff + ADHOC_BLOB_HEADER_SIZE;
-    size_t plen = (size_t)(blen - ADHOC_BLOB_HEADER_SIZE);
-    if (type == ADHOC_CSSLOT_ENTITLEMENTS) {
-      if (has_xml || bmagic != ADHOC_CSMAGIC_EMBEDDED_ENTITLEMENTS) return ADHOC_ENTS_SKIP;
-      has_xml = true;
-      xml_p = payload;
-      xml_n = plen;
-    } else if (type == ADHOC_CSSLOT_DER_ENTITLEMENTS) {
-      if (has_der || bmagic != ADHOC_CSMAGIC_EMBEDDED_DER_ENTITLEMENTS) return ADHOC_ENTS_SKIP;
-      has_der = true;
-      der_p = payload;
-      der_n = plen;
-    }
-  }
+  if (!adhoc_ents_payloads(slice, slice_len, cs_off, cs_size, &xml_p, &xml_n, &der_p, &der_n))
+    return ADHOC_ENTS_SKIP;
+  const bool has_xml = xml_p != NULL, has_der = der_p != NULL;
   if (!has_xml && !has_der) return ADHOC_ENTS_USE_CALLER;
 
   struct AdhocPlistVal *xml_dict = NULL, *der_dict = NULL, *caller_dict = NULL, *base = NULL;
@@ -1290,8 +1366,36 @@ static inline enum AdhocEntsPrep adhoc_prepare_resign_entitlements(
   if (!caller_ok) goto done;
 
   for (size_t i = 0; i < caller_dict->u.dict.count; ++i) {
+    const char* key = caller_dict->u.dict.entries[i].key;
+    struct AdhocPlistVal* existing = (struct AdhocPlistVal*)adhoc_plist_dict_find(base, key);
+    if (strcmp(key, "com.apple.developer.icloud-services") == 0 && existing &&
+        existing->kind == ADHOC_PLIST_ARRAY) {
+      bool has_ck = false;
+      for (size_t j = 0; j < existing->u.arr.count; ++j) {
+        const struct AdhocPlistVal* item = existing->u.arr.items[j];
+        if (item && item->kind == ADHOC_PLIST_STRING && item->u.s &&
+            (strcmp(item->u.s, "CloudKit") == 0 ||
+             strcmp(item->u.s, "CloudKit-Anonymous") == 0)) {
+          has_ck = true;
+          break;
+        }
+      }
+      if (!has_ck) {
+        struct AdhocPlistVal* ck = adhoc_plist_new(ADHOC_PLIST_STRING, NULL);
+        if (!ck || !(ck->u.s = adhoc_strdup_len("CloudKit", 8)) ||
+            !adhoc_plist_arr_push(existing, ck)) {
+          adhoc_plist_free(ck);
+          res = ADHOC_ENTS_ERROR;
+          goto done;
+        }
+      }
+      continue;
+    }
+    if (strncmp(key, "com.apple.developer.icloud-", 27) == 0 && existing) {
+      continue;
+    }
     struct AdhocPlistVal* clone = adhoc_plist_clone(caller_dict->u.dict.entries[i].val);
-    if (!clone || !adhoc_plist_dict_put(base, caller_dict->u.dict.entries[i].key, clone)) {
+    if (!clone || !adhoc_plist_dict_put(base, key, clone)) {
       adhoc_plist_free(clone);
       res = ADHOC_ENTS_ERROR;
       goto done;
@@ -1696,6 +1800,7 @@ static inline enum AdhocSignResult adhoc_sign_buffer(const uint8_t* data, size_t
   memset(slices, 0, sizeof slices);
 
   bool any_signed = false;
+  bool all_signed = true;  // every arm64 slice of the file, for a mandatory replacement
   enum AdhocSignResult res = ADHOC_SIGN_SKIPPED;
   uint64_t cursor = hdr_end;
   uint32_t new_off[32];
@@ -1725,6 +1830,7 @@ static inline enum AdhocSignResult adhoc_sign_buffer(const uint8_t* data, size_t
       goto cleanup;
     }
     if (sr == ADHOC_SIGN_SIGNED) any_signed = true;
+    else all_signed = false;
   }
 
   if (!any_signed) {
@@ -1769,7 +1875,9 @@ static inline enum AdhocSignResult adhoc_sign_buffer(const uint8_t* data, size_t
 
   *out_buf = fat;
   *out_len = (size_t)cursor;
-  res = ADHOC_SIGN_SIGNED;
+  // A slice left as it was shipped would keep the entitlements it declared, so a mandatory
+  // replacement that could not sign one is not a replacement.
+  res = (info && info->replace_entitlements && !all_signed) ? ADHOC_SIGN_ERROR : ADHOC_SIGN_SIGNED;
 
 cleanup:
   for (uint32_t i = 0; i < nfat; ++i) free(slices[i].signed_buf);
@@ -1802,6 +1910,230 @@ static inline bool adhoc_read_all(int fd, uint8_t* buf, size_t len) {
     done += (size_t)n;
   }
   return true;
+}
+
+// The LC_CODE_SIGNATURE range of one thin 64-bit slice.
+// 1: the load commands are well formed and carry LC_CODE_SIGNATURE, whose range is in *off and
+// *size. 0: they are well formed and carry none, so the file declares no entitlements. -1: they
+// are malformed or truncated, and what the file declares cannot be told from them.
+static inline int adhoc_slice_cs_state(const uint8_t* slice, size_t len, uint32_t* off,
+                                       uint32_t* size) {
+  *off = *size = 0;
+  if (len < 32u || adhoc_le32(slice) != ADHOC_MH_MAGIC_64) return -1;
+  uint32_t ncmds = adhoc_le32(slice + 16);
+  uint32_t sizeofcmds = adhoc_le32(slice + 20);
+  uint64_t end = 32u + (uint64_t)sizeofcmds;
+  if (end > len) return -1;
+  uint64_t p = 32u;
+  for (uint32_t i = 0; i < ncmds; ++i) {
+    if (p + 8u > end) return -1;
+    uint32_t cmd = adhoc_le32(slice + p);
+    uint32_t cmdsize = adhoc_le32(slice + p + 4);
+    if (cmdsize < 8u || (cmdsize & 3u) != 0 || p + cmdsize > end) return -1;
+    if (cmd == ADHOC_LC_CODE_SIGNATURE) {
+      if (cmdsize < 16u) return -1;
+      *off = adhoc_le32(slice + p + 8);
+      *size = adhoc_le32(slice + p + 12);
+      return 1;
+    }
+    p += cmdsize;
+  }
+  // The count and sizeofcmds must agree: a header that describes more commands than it counts can
+  // hold an LC_CODE_SIGNATURE the loop never reaches, and answering 0 would let a reader take the
+  // file for one that declares no entitlements.
+  if (p != end) return -1;
+  return 0;
+}
+
+static inline bool adhoc_slice_cs_range(const uint8_t* slice, size_t len, uint32_t* off,
+                                        uint32_t* size) {
+  return adhoc_slice_cs_state(slice, len, off, size) == 1;
+}
+
+// The strings of `key` in a parsed entitlements value, one after another, each NUL-terminated.
+static inline int adhoc_plist_value_strings(const struct AdhocPlistVal* v, char* out, size_t cap) {
+  if (!v || !out || cap == 0) return 0;
+  if (v->kind == ADHOC_PLIST_STRING) {
+    size_t n = strlen(v->u.s);
+    if (n + 1 > cap) return 0;
+    memcpy(out, v->u.s, n + 1);
+    return 1;
+  }
+  if (v->kind != ADHOC_PLIST_ARRAY) return 0;
+  size_t used = 0;
+  int count = 0;
+  for (size_t i = 0; i < v->u.arr.count; ++i) {
+    const struct AdhocPlistVal* item = v->u.arr.items[i];
+    if (!item || item->kind != ADHOC_PLIST_STRING) continue;
+    size_t n = strlen(item->u.s);
+    // A short list is not the answer the caller asked for: say so instead of dropping a group.
+    if (used + n + 1 > cap) return -1;
+    memcpy(out + used, item->u.s, n + 1);
+    used += n + 1;
+    ++count;
+  }
+  return count;
+}
+
+// Reads exactly `n` bytes at `off` from `fd`, or false.
+static inline bool adhoc_file_read_at(int fd, uint64_t off, void* buf, size_t n) {
+  uint8_t* p = (uint8_t*)buf;
+  size_t got = 0;
+  while (got < n) {
+    const ssize_t r = pread(fd, p + got, n - got, (off_t)(off + got));
+    if (r <= 0) return false;
+    got += (size_t)r;
+  }
+  return true;
+}
+
+// The strings of `key` in the entitlements of the Mach-O open at `fd`, of `file_size` bytes: 0
+// when it has none, is not a Mach-O, or does not carry that key. Only the headers, the load
+// commands and the signature are read, so the size of the executable costs nothing: the signer
+// takes files up to 1 GiB, and an installed executable of any size the signer accepts is read
+// here. The key is looked up in the XML entitlements and, when they lack it, in the DER ones.
+static inline int adhoc_fd_entitlement_strings(int fd, uint64_t file_size, const char* key,
+                                               char* out, size_t cap) {
+  // A negative answer means the file carries a signature this reader could not read: the caller
+  // must not treat that as "no entitlements", because an update that reads nothing would give the
+  // app a new group and lock it out of the items its old group holds. Zero means the signature was
+  // read and does not name the key.
+  uint8_t head[32];
+  if (file_size < 32u || !adhoc_file_read_at(fd, 0, head, 32)) return -1;
+  uint64_t slice_off = 0, slice_size = file_size;
+  if (adhoc_le32(head) == ADHOC_MH_MAGIC_64) {
+    // Thin: the file is the slice.
+  } else if (adhoc_be32(head) == ADHOC_FAT_MAGIC_BE) {
+    const uint32_t nfat = adhoc_be32(head + 4);
+    if (nfat == 0u || nfat > 32u) return -1;
+    bool found = false;
+    uint8_t arch[20];
+    for (uint32_t i = 0; i < nfat && !found; ++i) {
+      if (!adhoc_file_read_at(fd, 8u + (uint64_t)i * 20u, arch, 20)) return -1;
+      if (adhoc_be32(arch + 0) != ADHOC_CPU_TYPE_ARM64) continue;
+      const uint32_t off = adhoc_be32(arch + 8);
+      const uint32_t size = adhoc_be32(arch + 12);
+      if ((uint64_t)off > file_size || (uint64_t)size > file_size - off) continue;
+      slice_off = off;
+      slice_size = size;
+      found = true;
+    }
+    if (!found) return -1;
+  } else {
+    return -1;
+  }
+  uint8_t mh[32];
+  if (slice_size < 32u || !adhoc_file_read_at(fd, slice_off, mh, 32)) return -1;
+  if (adhoc_le32(mh) != ADHOC_MH_MAGIC_64) return -1;
+  const uint32_t sizeofcmds = adhoc_le32(mh + 20);
+  if (sizeofcmds == 0u || sizeofcmds > (1u << 20) || 32u + (uint64_t)sizeofcmds > slice_size)
+    return -1;
+  // The header and its load commands, so adhoc_slice_cs_range() reads them as it reads a slice.
+  uint8_t* cmds = (uint8_t*)malloc(32u + (size_t)sizeofcmds);
+  if (!cmds) return -1;
+  if (!adhoc_file_read_at(fd, slice_off, cmds, 32u + (size_t)sizeofcmds)) {
+    free(cmds);
+    return -1;
+  }
+  uint32_t cs_off = 0, cs_size = 0;
+  const int cs_state = adhoc_slice_cs_state(cmds, 32u + (size_t)sizeofcmds, &cs_off, &cs_size);
+  free(cmds);
+  // A well formed command list with no signature command declares nothing; one that cannot be
+  // walked says nothing, and an update must not read that as "no entitlements".
+  if (cs_state < 0) return -1;
+  if (cs_state == 0) return 0;
+  if (cs_size < 12u || (uint64_t)cs_off + cs_size > slice_size || cs_size > (64u << 20)) return -1;
+  uint8_t* blob = (uint8_t*)malloc(cs_size);
+  if (!blob) return -1;
+  if (!adhoc_file_read_at(fd, slice_off + cs_off, blob, cs_size)) {
+    free(blob);
+    return -1;
+  }
+  const uint8_t *xml_p = NULL, *der_p = NULL;
+  size_t xml_n = 0, der_n = 0;
+  int count = 0;
+  bool read_one = false;
+  if (!adhoc_ents_payloads(blob, cs_size, 0, cs_size, &xml_p, &xml_n, &der_p, &der_n)) {
+    // A signature in a form this reader does not know: what it declares cannot be told, so an
+    // update must stop rather than replace it with a group the app never had.
+    free(blob);
+    return -1;
+  }
+  bool unreadable = false;
+  if (xml_p) {
+    struct AdhocPlistVal* xml_dict = NULL;
+    adhoc_plist_parse_xml(xml_p, xml_n, &xml_dict);
+    if (xml_dict) {
+      count = adhoc_plist_value_strings(adhoc_plist_dict_find(xml_dict, key), out, cap);
+      adhoc_plist_free(xml_dict);
+    } else {
+      // An XML value this reader does not support says nothing about the key; the DER slot may
+      // still carry it, so it is tried before the file is called unreadable.
+      unreadable = true;
+    }
+  }
+  // A key the XML slot does not carry can still be in the DER slot: both are read.
+  if (count == 0 && der_p) {
+    struct AdhocPlistVal* der_dict = NULL;
+    adhoc_plist_parse_der(der_p, der_n, &der_dict);
+    if (der_dict) {
+      count = adhoc_plist_value_strings(adhoc_plist_dict_find(der_dict, key), out, cap);
+      adhoc_plist_free(der_dict);
+    } else {
+      unreadable = true;
+    }
+  }
+  free(blob);
+  // A list the caller's buffer cannot hold is not a missing key: answering 0 would name no group
+  // at all, and an update would sign with one the app never had.
+  if (count < 0) return -1;
+  if (count > 0) return count;
+  // Nothing named the key. That is an answer only if every representation present was read.
+  if (unreadable) return -1;
+  return 0;
+}
+
+// Whether the Mach-O at `path` carries an arm64 slice. The signer signs arm64 only, so a bundle
+// whose main executable is built for another architecture (a Watch companion is arm64_32) is left
+// exactly as it shipped, and an installer that requires replacement must not demand it there.
+static inline bool adhoc_file_has_arm64(const char* path) {
+  if (!path) return false;
+  const int fd = open(path, O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return false;
+  uint8_t head[32];
+  bool has = false;
+  if (adhoc_file_read_at(fd, 0, head, 32)) {
+    if (adhoc_le32(head) == ADHOC_MH_MAGIC_64) {
+      has = adhoc_le32(head + 4) == ADHOC_CPU_TYPE_ARM64;
+    } else if (adhoc_be32(head) == ADHOC_FAT_MAGIC_BE) {
+      const uint32_t nfat = adhoc_be32(head + 4);
+      uint8_t arch[20];
+      for (uint32_t i = 0; i < nfat && i < 32u && !has; ++i) {
+        if (adhoc_file_read_at(fd, 8u + (uint64_t)i * 20u, arch, 20))
+          has = adhoc_be32(arch) == ADHOC_CPU_TYPE_ARM64;
+      }
+    }
+  }
+  close(fd);
+  return has;
+}
+
+// The strings of `key` in the entitlements of the Mach-O at `path`: 0 when it has none, is not a
+// Mach-O, or does not carry that key. The installer reads an installed app's keychain group from
+// its own executable before it re-signs an update.
+static inline int adhoc_file_entitlement_strings(const char* path, const char* key, char* out,
+                                                 size_t cap) {
+  // -1 when the file could not be read at all, so a caller replacing an installed signature never
+  // mistakes an unreadable file for one that declares nothing.
+  if (!path || !key || !out || cap == 0) return -1;
+  out[0] = 0;
+  struct stat st;
+  if (lstat(path, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 32) return -1;
+  const int fd = open(path, O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return -1;
+  const int count = adhoc_fd_entitlement_strings(fd, (uint64_t)st.st_size, key, out, cap);
+  close(fd);
+  return count;
 }
 
 // Ad-hoc signs `path` in place (via atomic temp file + rename) if it is an unsigned arm64
@@ -1846,7 +2178,12 @@ static inline enum AdhocSignResult adhoc_sign_file_info(const char* path, const 
   size_t out_len = 0;
   enum AdhocSignResult res = adhoc_sign_buffer(raw, fsize, info, &out, &out_len);
   free(raw);
-  if (res != ADHOC_SIGN_SIGNED) return res;
+  if (res != ADHOC_SIGN_SIGNED) {
+    // A replacement that could not finish still rebuilt what it could: the buffer is this
+    // function's to free, and the daemon must not keep an executable-sized allocation per failure.
+    free(out);
+    return res;
+  }
 
   const char* slash = strrchr(path, '/');
   size_t dir_len = slash ? (size_t)(slash - path + 1) : 0u;
@@ -1877,15 +2214,379 @@ static inline enum AdhocSignResult adhoc_sign_file_info(const char* path, const 
   return ok ? ADHOC_SIGN_SIGNED : ADHOC_SIGN_ERROR;
 }
 
+typedef struct AdhocDylibList {
+  char** names;
+  size_t count;
+  size_t cap;
+} AdhocDylibList;
+
+static inline void adhoc_dylib_list_free(AdhocDylibList* list) {
+  if (!list) return;
+  for (size_t i = 0; i < list->count; ++i) free(list->names[i]);
+  free(list->names);
+  list->names = NULL;
+  list->count = 0;
+  list->cap = 0;
+}
+
+static inline bool adhoc_dylib_list_push(AdhocDylibList* list, const char* s, size_t len) {
+  if (!list || !s || len == 0) return true;
+  if (list->count == list->cap) {
+    size_t ncap = list->cap ? list->cap * 2u : 16u;
+    char** nnames = (char**)realloc(list->names, ncap * sizeof(char*));
+    if (!nnames) return false;
+    list->names = nnames;
+    list->cap = ncap;
+  }
+  char* copy = (char*)malloc(len + 1u);
+  if (!copy) return false;
+  memcpy(copy, s, len);
+  copy[len] = '\0';
+  list->names[list->count++] = copy;
+  return true;
+}
+
+static inline bool adhoc_dylib_list_contains(const AdhocDylibList* list, const char* needle) {
+  if (!list || !needle || !needle[0]) return false;
+  for (size_t i = 0; i < list->count; ++i) {
+    if (list->names[i] && strstr(list->names[i], needle) != NULL) return true;
+  }
+  return false;
+}
+
+static inline bool adhoc_slice_collect_dylibs(const uint8_t* hdr, size_t len, AdhocDylibList* out) {
+  if (!hdr || !out || len < 32u) return false;
+  if (adhoc_le32(hdr) != ADHOC_MH_MAGIC_64 || adhoc_le32(hdr + 4) != ADHOC_CPU_TYPE_ARM64) {
+    return false;
+  }
+  uint32_t ncmds = adhoc_le32(hdr + 16);
+  uint32_t sizeofcmds = adhoc_le32(hdr + 20);
+  uint64_t cmds_end = 32u + (uint64_t)sizeofcmds;
+  if (cmds_end > len) return false;
+  uint64_t off = 32u;
+  for (uint32_t i = 0; i < ncmds; ++i) {
+    if (off + 8u > cmds_end) return false;
+    uint32_t cmd = adhoc_le32(hdr + off);
+    uint32_t cmdsize = adhoc_le32(hdr + off + 4);
+    if (cmdsize < 8u || (cmdsize & 3u) != 0 || off + cmdsize > cmds_end) return false;
+    if (cmd == ADHOC_LC_LOAD_DYLIB || cmd == ADHOC_LC_LOAD_WEAK_DYLIB ||
+        cmd == ADHOC_LC_REEXPORT_DYLIB || cmd == ADHOC_LC_LAZY_LOAD_DYLIB ||
+        cmd == ADHOC_LC_LOAD_UPWARD_DYLIB) {
+      if (cmdsize >= 24u) {
+        uint32_t name_off = adhoc_le32(hdr + off + 8);
+        if (name_off >= 24u && name_off < cmdsize) {
+          const char* s = (const char*)(hdr + off + name_off);
+          size_t avail = (size_t)(cmdsize - name_off);
+          const char* nul = (const char*)memchr(s, '\0', avail);
+          size_t slen = nul ? (size_t)(nul - s) : avail;
+          if (slen > 0 && !adhoc_dylib_list_push(out, s, slen)) return false;
+        }
+      }
+    }
+    off += cmdsize;
+  }
+  return true;
+}
+
+static inline bool adhoc_fd_slice_collect_dylibs(int fd, uint64_t slice_off, uint64_t slice_len,
+                                                 AdhocDylibList* out) {
+  if (slice_len < 32u) return false;
+  uint8_t mh[32];
+  if (pread(fd, mh, sizeof mh, (off_t)slice_off) != (ssize_t)sizeof mh) return false;
+  if (adhoc_le32(mh) != ADHOC_MH_MAGIC_64 || adhoc_le32(mh + 4) != ADHOC_CPU_TYPE_ARM64) {
+    return false;
+  }
+  uint32_t sizeofcmds = adhoc_le32(mh + 20);
+  uint64_t total = 32u + (uint64_t)sizeofcmds;
+  if (total > slice_len || total > (4u << 20)) return false;
+  uint8_t* buf = (uint8_t*)malloc((size_t)total);
+  if (!buf) return false;
+  memcpy(buf, mh, sizeof mh);
+  size_t done = 0;
+  while (done < sizeofcmds) {
+    ssize_t n = pread(fd, buf + 32u + done, sizeofcmds - done, (off_t)(slice_off + 32u + done));
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      free(buf);
+      return false;
+    }
+    if (n == 0) {
+      free(buf);
+      return false;
+    }
+    done += (size_t)n;
+  }
+  bool ok = adhoc_slice_collect_dylibs(buf, (size_t)total, out);
+  free(buf);
+  return ok;
+}
+
+// Reads the arm64 load-command dylib install names of `path` (thin or fat) in a single pass.
+// Non-Mach-O files are rejected after inspecting the first 8 bytes and return false.
+static inline bool adhoc_macho_read_dylibs(const char* path, AdhocDylibList* out) {
+  if (!out) return false;
+  out->names = NULL;
+  out->count = 0;
+  out->cap = 0;
+  if (!path) return false;
+  struct stat st;
+  if (lstat(path, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 32) return false;
+  int fd = open(path, O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return false;
+  uint8_t head[8];
+  bool ok = false;
+  if (pread(fd, head, sizeof head, 0) == (ssize_t)sizeof head) {
+    uint64_t fsize = (uint64_t)st.st_size;
+    if (adhoc_le32(head) == ADHOC_MH_MAGIC_64) {
+      ok = adhoc_fd_slice_collect_dylibs(fd, 0, fsize, out);
+    } else if (adhoc_be32(head) == ADHOC_FAT_MAGIC_BE) {
+      uint32_t nfat = adhoc_be32(head + 4);
+      if (nfat > 0 && nfat <= 32u && 8u + (uint64_t)nfat * 20u <= fsize) {
+        uint8_t archs[32 * 20];
+        size_t alen = (size_t)nfat * 20u;
+        if (pread(fd, archs, alen, 8) == (ssize_t)alen) {
+          for (uint32_t i = 0; i < nfat; ++i) {
+            const uint8_t* a = archs + (size_t)i * 20u;
+            uint32_t cputype = adhoc_be32(a + 0);
+            uint32_t soff = adhoc_be32(a + 8);
+            uint32_t ssz = adhoc_be32(a + 12);
+            if (cputype == ADHOC_CPU_TYPE_ARM64 && soff <= fsize && ssz <= fsize - soff) {
+              if (adhoc_fd_slice_collect_dylibs(fd, soff, ssz, out)) ok = true;
+            }
+          }
+        }
+      }
+    }
+  }
+  close(fd);
+  if (!ok) adhoc_dylib_list_free(out);
+  return ok;
+}
+
+// Inspects the Mach-O load commands of `path` (thin or fat arm64) without reading the full
+// binary and returns true if any arm64 slice loads a dylib matching `needle`.
+static inline bool adhoc_macho_links_dylib(const char* path, const char* needle) {
+  if (!path || !needle || !needle[0]) return false;
+  AdhocDylibList dylibs;
+  if (!adhoc_macho_read_dylibs(path, &dylibs)) return false;
+  bool found = adhoc_dylib_list_contains(&dylibs, needle);
+  adhoc_dylib_list_free(&dylibs);
+  return found;
+}
+
+typedef struct AdhocFrameworkEntry {
+  char* needle;
+  AdhocDylibList dylibs;
+  bool links_cloudkit;
+} AdhocFrameworkEntry;
+
+typedef struct AdhocFrameworkScan {
+  AdhocFrameworkEntry* items;
+  size_t count;
+  size_t cap;
+} AdhocFrameworkScan;
+
+static inline void adhoc_fw_scan_free(AdhocFrameworkScan* scan) {
+  if (!scan) return;
+  for (size_t i = 0; i < scan->count; ++i) {
+    free(scan->items[i].needle);
+    adhoc_dylib_list_free(&scan->items[i].dylibs);
+  }
+  free(scan->items);
+  scan->items = NULL;
+  scan->count = 0;
+  scan->cap = 0;
+}
+
+static inline bool adhoc_fw_scan_push(AdhocFrameworkScan* scan, const char* needle,
+                                      AdhocDylibList* dylibs, bool links_cloudkit) {
+  if (!scan) return false;
+  if (scan->count == scan->cap) {
+    size_t ncap = scan->cap ? scan->cap * 2u : 16u;
+    AdhocFrameworkEntry* nitems =
+        (AdhocFrameworkEntry*)realloc(scan->items, ncap * sizeof(AdhocFrameworkEntry));
+    if (!nitems) return false;
+    scan->items = nitems;
+    scan->cap = ncap;
+  }
+  char* ncopy = NULL;
+  if (needle && needle[0]) {
+    size_t nlen = strlen(needle);
+    ncopy = (char*)malloc(nlen + 1u);
+    if (!ncopy) return false;
+    memcpy(ncopy, needle, nlen + 1u);
+  }
+  AdhocFrameworkEntry* e = &scan->items[scan->count++];
+  e->needle = ncopy;
+  e->dylibs = *dylibs;
+  e->links_cloudkit = links_cloudkit;
+  dylibs->names = NULL;
+  dylibs->count = 0;
+  dylibs->cap = 0;
+  return true;
+}
+
+// Reads `path` once and appends it to `scan` if it is an arm64 Mach-O. Non-Mach-O resource
+// files are discarded immediately and return false.
+static inline bool adhoc_fw_scan_add(AdhocFrameworkScan* scan, const char* path,
+                                     const char* needle) {
+  if (!scan || !path) return false;
+  AdhocDylibList dylibs;
+  if (!adhoc_macho_read_dylibs(path, &dylibs)) return false;
+  bool ck = adhoc_dylib_list_contains(&dylibs, "/CloudKit.framework/");
+  if (!adhoc_fw_scan_push(scan, needle, &dylibs, ck)) {
+    adhoc_dylib_list_free(&dylibs);
+    return false;
+  }
+  return true;
+}
+
+static inline bool adhoc_binary_needs_cloudkit_scans(const AdhocDylibList* exe_dylibs,
+                                                     const AdhocFrameworkScan* shared_scan,
+                                                     const AdhocFrameworkScan* local_scan) {
+  size_t shared_n = shared_scan ? shared_scan->count : 0;
+  size_t local_n = local_scan ? local_scan->count : 0;
+  size_t total = shared_n + local_n;
+  if (!exe_dylibs || total == 0) return false;
+  bool* ck = (bool*)calloc(total, sizeof(bool));
+  size_t* queue = (size_t*)malloc(total * sizeof(size_t));
+  if (!ck || !queue) {
+    free(ck);
+    free(queue);
+    return false;
+  }
+  size_t qhead = 0, qtail = 0;
+  bool result = false;
+  for (size_t i = 0; i < total; ++i) {
+    const AdhocFrameworkEntry* e =
+        i < shared_n ? &shared_scan->items[i] : &local_scan->items[i - shared_n];
+    if (!e->links_cloudkit) continue;
+    if (i >= shared_n || (e->needle && adhoc_dylib_list_contains(exe_dylibs, e->needle))) {
+      result = true;
+      break;
+    }
+    ck[i] = true;
+    queue[qtail++] = i;
+  }
+  while (!result && qhead < qtail) {
+    size_t u = queue[qhead++];
+    const AdhocFrameworkEntry* ue =
+        u < shared_n ? &shared_scan->items[u] : &local_scan->items[u - shared_n];
+    if (!ue->needle || !ue->needle[0]) continue;
+    for (size_t v = 0; v < total; ++v) {
+      if (ck[v]) continue;
+      const AdhocFrameworkEntry* ve =
+          v < shared_n ? &shared_scan->items[v] : &local_scan->items[v - shared_n];
+      if (!adhoc_dylib_list_contains(&ve->dylibs, ue->needle)) continue;
+      if (v >= shared_n || (ve->needle && adhoc_dylib_list_contains(exe_dylibs, ve->needle))) {
+        result = true;
+        break;
+      }
+      ck[v] = true;
+      queue[qtail++] = v;
+    }
+  }
+  free(ck);
+  free(queue);
+  return result;
+}
+
+// Cached CloudKit check for an app extension (or app) reusing an already-parsed
+// `shared_scan` of the containing app's Frameworks/ directory.
+static inline bool adhoc_binary_needs_cloudkit_cached(const char* exe_path,
+                                                      const AdhocFrameworkScan* shared_scan,
+                                                      const char* const* local_paths,
+                                                      const char* const* local_needles,
+                                                      size_t local_count) {
+  if (!exe_path) return false;
+  AdhocDylibList exe_dylibs;
+  if (!adhoc_macho_read_dylibs(exe_path, &exe_dylibs)) return false;
+  if (adhoc_dylib_list_contains(&exe_dylibs, "/CloudKit.framework/")) {
+    adhoc_dylib_list_free(&exe_dylibs);
+    return true;
+  }
+  AdhocFrameworkScan local_scan = {NULL, 0, 0};
+  if (local_paths && local_needles) {
+    for (size_t i = 0; i < local_count; ++i) {
+      if (!local_paths[i]) continue;
+      AdhocDylibList dylibs;
+      if (!adhoc_macho_read_dylibs(local_paths[i], &dylibs)) continue;
+      if (adhoc_dylib_list_contains(&dylibs, "/CloudKit.framework/")) {
+        adhoc_dylib_list_free(&dylibs);
+        adhoc_fw_scan_free(&local_scan);
+        adhoc_dylib_list_free(&exe_dylibs);
+        return true;
+      }
+      if (!adhoc_fw_scan_push(&local_scan, local_needles[i], &dylibs, false)) {
+        adhoc_dylib_list_free(&dylibs);
+      }
+    }
+  }
+  bool result = adhoc_binary_needs_cloudkit_scans(&exe_dylibs, shared_scan, &local_scan);
+  adhoc_fw_scan_free(&local_scan);
+  adhoc_dylib_list_free(&exe_dylibs);
+  return result;
+}
+
+// Determines whether an app or extension executable `exe_path` needs CloudKit entitlements,
+// accounting for direct CloudKit linkage, embedded frameworks inside its own bundle
+// (`fw_local[i] == true`), and shared frameworks loaded from the containing app
+// (`fw_local[i] == false`), including transitive framework-to-framework dependencies.
+// Each Mach-O candidate is read at most once, non-Mach-O resources are discarded on their
+// header bytes, and direct local-framework CloudKit linkage returns immediately.
+static inline bool adhoc_binary_needs_cloudkit(const char* exe_path, const char* const* fw_paths,
+                                               const char* const* fw_needles, const bool* fw_local,
+                                               size_t fw_count) {
+  if (!exe_path) return false;
+  AdhocDylibList exe_dylibs;
+  if (!adhoc_macho_read_dylibs(exe_path, &exe_dylibs)) return false;
+  if (adhoc_dylib_list_contains(&exe_dylibs, "/CloudKit.framework/")) {
+    adhoc_dylib_list_free(&exe_dylibs);
+    return true;
+  }
+  if (!fw_paths || !fw_needles || !fw_local || fw_count == 0) {
+    adhoc_dylib_list_free(&exe_dylibs);
+    return false;
+  }
+  AdhocFrameworkScan local_scan = {NULL, 0, 0};
+  for (size_t i = 0; i < fw_count; ++i) {
+    if (!fw_local[i] || !fw_paths[i]) continue;
+    AdhocDylibList dylibs;
+    if (!adhoc_macho_read_dylibs(fw_paths[i], &dylibs)) continue;
+    if (adhoc_dylib_list_contains(&dylibs, "/CloudKit.framework/")) {
+      adhoc_dylib_list_free(&dylibs);
+      adhoc_fw_scan_free(&local_scan);
+      adhoc_dylib_list_free(&exe_dylibs);
+      return true;
+    }
+    if (!adhoc_fw_scan_push(&local_scan, fw_needles[i], &dylibs, false)) {
+      adhoc_dylib_list_free(&dylibs);
+    }
+  }
+  AdhocFrameworkScan shared_scan = {NULL, 0, 0};
+  for (size_t i = 0; i < fw_count; ++i) {
+    if (fw_local[i] || !fw_paths[i]) continue;
+    adhoc_fw_scan_add(&shared_scan, fw_paths[i], fw_needles[i]);
+  }
+  bool result = adhoc_binary_needs_cloudkit_scans(&exe_dylibs, &shared_scan, &local_scan);
+  adhoc_fw_scan_free(&shared_scan);
+  adhoc_fw_scan_free(&local_scan);
+  adhoc_dylib_list_free(&exe_dylibs);
+  return result;
+}
+
 // ---- An app's entitlements ------------------------------------------------------------------
 
 // The entitlements a development signature gives an app whose team is `team`: its
-// application identifier, TEAM.BUNDLE_ID, which is also its one keychain access group,
-// its team identifier and optionally one shared app group. Returns the XML plist and its
-// DER encoding (malloc'd) or false.
-static inline bool adhoc_app_entitlements_with_group(const char* team, const char* bundle_id,
-                                                      const char* group, uint8_t** xml,
-                                                      size_t* xml_len, uint8_t** der, size_t* der_len) {
+// application identifier, TEAM.BUNDLE_ID, which is also its keychain access group unless the
+// caller keeps another one for an app that is already installed,
+// its team identifier, optionally CloudKit entitlements (when the unsigned app links
+// CloudKit.framework, which otherwise traps on launch), and optionally one shared app group.
+// Returns the XML plist and its DER encoding (malloc'd) or false.
+static inline bool adhoc_app_entitlements_full(const char* team, const char* bundle_id,
+                                               const char* group, const char* const* keychain,
+                                               int keychain_count, bool cloudkit, uint8_t** xml,
+                                               size_t* xml_len, uint8_t** der, size_t* der_len) {
   *xml = *der = NULL;
   *xml_len = *der_len = 0;
   if (!team || !team[0] || !bundle_id || !bundle_id[0]) return false;
@@ -1893,6 +2594,21 @@ static inline bool adhoc_app_entitlements_with_group(const char* team, const cha
   char* app = (char*)malloc(app_len);
   if (!app) return false;
   snprintf(app, app_len, "%s.%s", team, bundle_id);
+  // The keychain access groups are the ones an installed app already carries, in order, so its
+  // saved items stay reachable; a new install's is TEAM.BUNDLE_ID alone.
+  const bool has_kc = keychain && keychain_count > 0;
+  const int kc_n = has_kc ? keychain_count : 1;
+
+  char* icloud = NULL;
+  if (cloudkit) {
+    size_t ic_len = 7u + strlen(bundle_id) + 1u;  // "iCloud." + bundle_id
+    icloud = (char*)malloc(ic_len);
+    if (!icloud) {
+      free(app);
+      return false;
+    }
+    snprintf(icloud, ic_len, "iCloud.%s", bundle_id);
+  }
 
   struct AdhocBytes x = {NULL, 0, 0, false};
   adhoc_bytes_str(&x,
@@ -1902,7 +2618,20 @@ static inline bool adhoc_app_entitlements_with_group(const char* team, const cha
                   "<plist version=\"1.0\">\n<dict>\n"
                   "\t<key>application-identifier</key>\n\t<string>");
   adhoc_bytes_xml_text(&x, app);
-  adhoc_bytes_str(&x, "</string>\n\t<key>com.apple.developer.team-identifier</key>\n\t<string>");
+  adhoc_bytes_str(&x, "</string>\n");
+  if (cloudkit) {
+    adhoc_bytes_str(&x,
+                    "\t<key>com.apple.developer.icloud-container-environment</key>\n"
+                    "\t<string>Production</string>\n"
+                    "\t<key>com.apple.developer.icloud-container-identifiers</key>\n"
+                    "\t<array>\n\t\t<string>");
+    adhoc_bytes_xml_text(&x, icloud);
+    adhoc_bytes_str(&x,
+                    "</string>\n\t</array>\n"
+                    "\t<key>com.apple.developer.icloud-services</key>\n"
+                    "\t<array>\n\t\t<string>CloudKit</string>\n\t</array>\n");
+  }
+  adhoc_bytes_str(&x, "\t<key>com.apple.developer.team-identifier</key>\n\t<string>");
   adhoc_bytes_xml_text(&x, team);
   adhoc_bytes_str(&x, "</string>\n");
   if (group) {
@@ -1911,14 +2640,36 @@ static inline bool adhoc_app_entitlements_with_group(const char* team, const cha
     adhoc_bytes_xml_text(&x, group);
     adhoc_bytes_str(&x, "</string>\n\t</array>\n");
   }
-  adhoc_bytes_str(&x, "\t<key>keychain-access-groups</key>\n\t<array>\n\t\t<string>");
-  adhoc_bytes_xml_text(&x, app);
-  adhoc_bytes_str(&x, "</string>\n\t</array>\n</dict>\n</plist>\n");
+  adhoc_bytes_str(&x, "\t<key>keychain-access-groups</key>\n\t<array>\n");
+  for (int i = 0; i < kc_n; ++i) {
+    adhoc_bytes_str(&x, "\t\t<string>");
+    adhoc_bytes_xml_text(&x, has_kc ? keychain[i] : app);
+    adhoc_bytes_str(&x, "</string>\n");
+  }
+  adhoc_bytes_str(&x, "\t</array>\n</dict>\n</plist>\n");
 
   // The dictionary's entries in key order, as CoreEntitlements looks them up.
   struct AdhocBytes v = {NULL, 0, 0, false}, dict = v, groups = v, body = v, d = v;
   adhoc_bytes_der_string(&v, app);
   adhoc_bytes_der_entry(&dict, "application-identifier", &v);
+  if (cloudkit) {
+    v.len = 0;
+    adhoc_bytes_der_string(&v, "Production");
+    adhoc_bytes_der_entry(&dict, "com.apple.developer.icloud-container-environment", &v);
+    v.len = 0;
+    groups.len = 0;
+    adhoc_bytes_der_string(&groups, icloud);
+    adhoc_bytes_der(&v, 0x30u, groups.data, groups.len);
+    if (groups.failed) v.failed = true;
+    adhoc_bytes_der_entry(&dict, "com.apple.developer.icloud-container-identifiers", &v);
+    v.len = 0;
+    groups.len = 0;
+    adhoc_bytes_der_string(&groups, "CloudKit");
+    adhoc_bytes_der(&v, 0x30u, groups.data, groups.len);
+    if (groups.failed) v.failed = true;
+    adhoc_bytes_der_entry(&dict, "com.apple.developer.icloud-services", &v);
+    groups.len = 0;
+  }
   v.len = 0;
   adhoc_bytes_der_string(&v, team);
   adhoc_bytes_der_entry(&dict, "com.apple.developer.team-identifier", &v);
@@ -1931,7 +2682,8 @@ static inline bool adhoc_app_entitlements_with_group(const char* team, const cha
     groups.len = 0;
   }
   v.len = 0;
-  adhoc_bytes_der_string(&groups, app);
+  groups.len = 0;
+  for (int i = 0; i < kc_n; ++i) adhoc_bytes_der_string(&groups, has_kc ? keychain[i] : app);
   adhoc_bytes_der(&v, 0x30u, groups.data, groups.len);  // SEQUENCE of the groups
   if (groups.failed) v.failed = true;
   adhoc_bytes_der_entry(&dict, "keychain-access-groups", &v);
@@ -1942,6 +2694,7 @@ static inline bool adhoc_app_entitlements_with_group(const char* team, const cha
   adhoc_bytes_der(&d, 0x70u, body.data, body.len);     // [APPLICATION 16]
   if (body.failed) d.failed = true;
   free(app);
+  free(icloud);
   free(v.data);
   free(dict.data);
   free(groups.data);
@@ -1958,9 +2711,55 @@ static inline bool adhoc_app_entitlements_with_group(const char* team, const cha
   return true;
 }
 
+static inline bool adhoc_app_entitlements_with_group(const char* team, const char* bundle_id,
+                                                     const char* group, const char* keychain,
+                                                     uint8_t** xml, size_t* xml_len, uint8_t** der,
+                                                     size_t* der_len) {
+  const char* const one = keychain;
+  return adhoc_app_entitlements_full(team, bundle_id, group, keychain ? &one : NULL,
+                                     keychain ? 1 : 0, false, xml, xml_len, der, der_len);
+}
+
 static inline bool adhoc_app_entitlements(const char* team, const char* bundle_id, uint8_t** xml,
                                           size_t* xml_len, uint8_t** der, size_t* der_len) {
-  return adhoc_app_entitlements_with_group(team, bundle_id, NULL, xml, xml_len, der, der_len);
+  return adhoc_app_entitlements_with_group(team, bundle_id, NULL, NULL, xml, xml_len, der,
+                                           der_len);
+}
+
+// The entitlements an update signs an app's main executable with: the installer's set, the
+// keychain access groups the installed copy carries in order, and the shared application group
+// the app was installed with, which the replacement carries over. An installed copy that names no
+// group is read through its application-identifier, which XNU takes as its default keychain group.
+static inline bool adhoc_update_entitlements(const char* team, const char* bundle_id,
+                                             const char* installed_path, const char* group,
+                                             bool cloudkit, uint8_t** xml, size_t* xml_len,
+                                             uint8_t** der, size_t* der_len) {
+  // Every group the installed copy names is kept, however many there are: the list is sized from
+  // what the file carries, and a list that cannot be held whole is an error, not a shorter set.
+  const size_t cap = 1u << 20;
+  char* buf = installed_path ? (char*)malloc(cap) : NULL;
+  if (installed_path && !buf) return false;
+  if (buf) buf[0] = 0;
+  int count = buf ? adhoc_file_entitlement_strings(installed_path, "keychain-access-groups", buf, cap)
+                  : 0;
+  if (count == 0 && buf)
+    count = adhoc_file_entitlement_strings(installed_path, "application-identifier", buf, cap);
+  if (count < 0) {
+    free(buf);
+    return false;
+  }
+  const char** list = count > 0 ? (const char**)calloc((size_t)count, sizeof *list) : NULL;
+  if (count > 0 && !list) {
+    free(buf);
+    return false;
+  }
+  int n = 0;
+  for (const char* g = buf; buf && n < count && *g; g += strlen(g) + 1) list[n++] = g;
+  const bool ok = adhoc_app_entitlements_full(team, bundle_id, group, list, n, cloudkit, xml,
+                                              xml_len, der, der_len);
+  free(list);
+  free(buf);
+  return ok;
 }
 
 // Ad-hoc signs `path` with only an identifier: no team ID, no entitlements.

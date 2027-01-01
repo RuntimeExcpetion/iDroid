@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="vision_gpu_required">visionOS are nevoie de un driver Vulkan care poate desena tot ecranul. Încearcă alt driver GPU în Setări. Randarea pe CPU nu este disponibilă.</string>
+    <string name="vision_intro">Ecran unic experimental la 1920 × 1080. Atinge sau fă clic pentru a selecta, trage pentru a derula și folosește două degete pentru a mări și a deplasa. Butoanele din dreapta deschid Acasă, comută zoomul, rotesc ecranul și arată o tastatură compactă.</string>
+    <string name="vision_prepare_failed">visionOS 27.2.1 (24N124) nu a putut fi pregătit. Verifică firmware-ul și jurnalele de pregătire.</string>
+    <string name="vision_home">Acasă</string>
+    <string name="vision_home_hint">Atinge o aplicație când apar pictogramele ecranului principal. Prima scenă poate dura o clipă până este desenată.</string>
+    <string name="vision_zoom">Mărește sau potrivește ecranul</string>
+    <string name="vision_rotate">Rotește ecranul Android</string>
+    <string name="vision_keys">Arată tastatura compactă</string>
+    <string name="vision_hide_keys">Ascunde tastatura compactă</string>
+    <string name="vision_space">Spațiu</string>
+    <string name="vision_keys_busy">Nu este liber niciun loc pentru tastatură. Încearcă din nou când ecranul este conectat sau deconectează o tastatură externă.</string>
+    <string name="vision_wait">Se așteaptă ecranul visionOS</string>
+    <string name="vision_wait_detail">Prima pornire poate dura câteva minute. Dacă ecranul rămâne gol, verifică jurnalele de pornire și pe cele ale GPU.</string>
+</resources>

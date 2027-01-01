@@ -580,6 +580,76 @@ int main() {
   }
   rm_rf(root2_s);
 
+  // 7b. Every folder right in ~/Library is found, whatever the ones listed before it hold.
+  char root2b[path::kMax];
+  snprintf(root2b, sizeof root2b, "%s/inocachetest2b.XXXXXX", tmp);
+  if (!mkdtemp(root2b)) {
+    perror("mkdtemp");
+    return 2;
+  }
+  const std::string root2b_s(root2b);
+  bool wide_ok = true;
+  for (int i = 0; wide_ok && i < 20; ++i) {
+    const std::string dir = root2b_s + "/private/var/mobile/Library/L" + std::to_string(i);
+    wide_ok = mkdir_p(dir);
+    for (int k = 0; wide_ok && k < 400; ++k) {
+      int fd = open((dir + "/f" + std::to_string(k)).c_str(), O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
+      wide_ok = fd >= 0;
+      if (fd >= 0) close(fd);
+    }
+  }
+  check(wide_ok, "created twenty filled folders in Library");
+  if (wide_ok) {
+    path::set_root(root2b);
+    int found = 0;
+    for (int i = 0; i < 20; ++i) {
+      const std::string want = "/private/var/mobile/Library/L" + std::to_string(i);
+      struct stat st{};
+      if (lstat((root2b_s + want).c_str(), &st) == 0 &&
+          trap::find_inode_path(kVarFsid, static_cast<uint64_t>(st.st_ino), out, sizeof out) && want == out) {
+        ++found;
+      }
+    }
+    check(found == 20, "full siblings do not hide a folder in Library");
+    // A folder met on the way is known from then on, but only for as long as it is there.
+    const std::string lib = root2b_s + "/private/var/mobile/Library";
+    struct stat st{}, other{};
+    const bool there = lstat((lib + "/L3").c_str(), &st) == 0;
+    trap::record_dir_path(kVarFsid, static_cast<uint64_t>(st.st_ino), "/private/var/mobile/Library/L3");
+    const bool moved = there && !rename((lib + "/L3").c_str(), (lib + "/M3").c_str()) &&
+                       mkdir_p(lib + "/L3") && lstat((lib + "/L3").c_str(), &other) == 0;
+    check(moved && trap::find_inode_path(kVarFsid, static_cast<uint64_t>(st.st_ino), out, sizeof out) &&
+              !strcmp(out, "/private/var/mobile/Library/M3"),
+          "a renamed folder is not given its old path");
+    trap::record_dir_path(kVarFsid, static_cast<uint64_t>(other.st_ino), "/private/var/mobile/Library/L3");
+    check(moved && trap::find_inode_path(kVarFsid, static_cast<uint64_t>(other.st_ino), out, sizeof out) &&
+              !strcmp(out, "/private/var/mobile/Library/L3"),
+          "the folder that took its name is told apart");
+    check(moved && !trap::find_inode_path(kDevFsid, static_cast<uint64_t>(other.st_ino), out, sizeof out),
+          "a known folder is not named on another volume");
+    // One outside every place that is walked shows what the table itself holds.
+    const std::string apart = root2b_s + "/private/var/apart/kept";
+    struct stat kept{};
+    const bool made = mkdir_p(apart) && lstat(apart.c_str(), &kept) == 0;
+    const uint64_t kept_ino = static_cast<uint64_t>(kept.st_ino);
+    auto finds = [&] { return trap::find_inode_path(kVarFsid, kept_ino, out, sizeof out); };
+    check(made && !finds(), "a folder outside the searched places is not found by a walk");
+    trap::record_dir_path(kVarFsid, kept_ino, "/private/var/apart/kept");
+    check(finds() && !strcmp(out, "/private/var/apart/kept"), "a folder seen before is found without one");
+    for (uint64_t i = 1; i <= 200000; ++i) trap::record_dir_path(0x1000001, i + 2, "/System/Library/x");
+    for (uint64_t i = 1; i <= 3; ++i) trap::record_dir_path(kVarFsid, kept_ino + i * 4096, "/private/var/other");
+    check(finds(), "folders of the system volume do not push it out");
+    for (uint64_t i = 4; i <= 6; ++i) trap::record_dir_path(kVarFsid, kept_ino + i * 4096, "/private/var/other");
+    check(finds(), "the one used last is not the one to go");
+    check(!rename(apart.c_str(), (apart + "2").c_str()) && !finds(), "nor is it given once it has moved");
+    const std::string far = std::string("/private/var/apart/") + std::string(120, 'n') + "/" + std::string(120, 'm');
+    const bool deep = mkdir_p(root2b_s + far) && lstat((root2b_s + far).c_str(), &kept) == 0;
+    trap::record_dir_path(kVarFsid, static_cast<uint64_t>(kept.st_ino), far.c_str());
+    check(deep && trap::find_inode_path(kVarFsid, static_cast<uint64_t>(kept.st_ino), out, sizeof out) && far == out,
+          "a folder with a long path is kept too");
+  }
+  rm_rf(root2b_s);
+
   // 8. A stale name may belong to a parent none of the fixed roots reaches. Recover
   // only an immediate sibling on the same volume, even if another file took the name.
   char root3[path::kMax];
@@ -667,7 +737,7 @@ int main() {
     save_checks(root3_s + "/Users/darwin/Downloads");
     check(recover(kSystem, download), "cold Mac Downloads bookmark on the device of /");
     // Its physical identity, the Data volume's own fsid (statfs, ATTR_CMNEXT_REALFSID), names
-    // it too, cold and from the cache; a System volume file is not reached that way.
+    // it too, cold and from the cache.
     check(recover(kData, download), "cold Mac Downloads bookmark by the Data volume's fsid");
     {
       struct stat dst{};
@@ -678,18 +748,19 @@ int main() {
             "the cache answers a firmlinked file by either fsid");
       check(trap::identity_matches(kData, (root3_s + download).c_str()) &&
                 trap::identity_matches(kSystem, (root3_s + download).c_str()) &&
-                !trap::identity_matches(kData, (root3_s + "/System/Library").c_str()),
-            "Data's fsid matches firmlinked files only");
+                trap::identity_matches(kData, (root3_s + "/System/Library").c_str()) &&
+                !trap::identity_matches(kPreboot, (root3_s + "/System/Library").c_str()),
+            "the joined volumes match either fsid, and no other volume's");
     }
     {
-      // A stale shared hint under the device of "/" (another process cached and dropped a
-      // second name) leaves this process's own entry reachable by the Data volume's fsid.
+      // A stale shared hint under the device of the joined volumes (another process cached and dropped a
+      // second name) leaves this process's own entry reachable by the fsid of Data.
       constexpr uint64_t kLibIno = 860001;
       const char* lib = "/Users/darwin/Library/Containers/a/b/deep-note.txt";
-      trap::record_inode_path(kSystem, kLibIno, lib);
+      trap::record_inode_path(kData, kLibIno, lib);
       pid_t hint = fork();
       if (hint == 0) {
-        trap::note_inode_path(kSystem, kLibIno, "/Users/darwin/Library/gone-second-link");
+        trap::note_inode_path(kData, kLibIno, "/Users/darwin/Library/gone-second-link");
         _exit(0);
       }
       int hint_status = 0;
@@ -697,45 +768,55 @@ int main() {
                 WEXITSTATUS(hint_status) == 0,
             "stale Mac hint child exited cleanly");
       char local[512];
-      check(trap::lookup_local_inode_path(kData, kLibIno, local, sizeof local) && strcmp(local, lib) == 0,
-            "the local fallback answers the Data volume's fsid beside a stale shared hint");
-      trap::record_inode_path(kSystem, kLibIno + 1, "/System/Library/not-firmlinked");
-      check(!trap::lookup_local_inode_path(kData, kLibIno + 1, local, sizeof local),
-            "the local fallback keeps Data's fsid to firmlinked paths");
+      check(trap::lookup_local_inode_path(kSystem, kLibIno, local, sizeof local) && strcmp(local, lib) == 0,
+            "the local fallback answers the fsid of / beside a stale shared hint");
       // Another process moves the file within ~/Library and records the new name: a lookup by
-      // Data's fsid takes that shared entry over this process's own older one.
+      // the fsid of "/" takes that shared entry over this process's own older one.
       constexpr uint64_t kMovedIno = 860101;
       const char* before = "/Users/darwin/Library/Containers/a/before.txt";
       const char* after = "/Users/darwin/Library/Containers/b/after.txt";
-      trap::record_inode_path(kSystem, kMovedIno, before);
+      trap::record_inode_path(kData, kMovedIno, before);
       pid_t mover = fork();
       if (mover == 0) {
-        trap::record_inode_path(kSystem, kMovedIno, after);
+        trap::record_inode_path(kData, kMovedIno, after);
         _exit(0);
       }
       int mover_status = 0;
       check(mover > 0 && waitpid(mover, &mover_status, 0) == mover && WIFEXITED(mover_status) &&
                 WEXITSTATUS(mover_status) == 0,
             "moving child exited cleanly");
-      check(trap::lookup_inode_path(kData, kMovedIno, local, sizeof local) && strcmp(local, after) == 0,
-            "a lookup by Data's fsid takes the shared moved name over the local older one");
+      check(trap::lookup_inode_path(kSystem, kMovedIno, local, sizeof local) && strcmp(local, after) == 0,
+            "a lookup by the fsid of / takes the shared moved name over the local older one");
     }
-    // macOS joins the System and Data volumes into one tree: "/" and the firmlinked trees on
-    // Data report one device, and /Users has its parent at that device's object 2, "/".
-    // Finder walks up to it from the home folder; on Data's own device, object 2 would be
-    // /System/Volumes/Data, which has no darwin in it. statfs still names Data (mount_of).
-    check(trap::volume_dev((root3_s + "/private/var/folders").c_str()) == kSystem &&
-              trap::volume_dev((root3_s + "/Users/darwin").c_str()) == kSystem &&
-              trap::volume_dev((root3_s + "/Users").c_str()) == trap::volume_dev(root3_s.c_str()),
-          "the Mac home folder shares the device of /");
-    check(trap::volume_dev((root3_s + "/System/Volumes/Data").c_str()) == kData &&
-              trap::volume_dev((root3_s + "/Users2").c_str()) == kSystem &&
-              trap::volume_dev((root3_s + "/System/Library").c_str()) == kSystem,
-          "the Data mount stays its own volume, lookalikes and system paths stay on /");
+    // macOS joins the System and Data volumes into one tree, which reports one device: "/" is
+    // its object 2, the parent of /Users, to which Finder walks up from the home folder, and the
+    // root of Data has a number of its own (all measured on a Mac). statfs still tells them apart.
+    constexpr uint64_t kDataRoot = 0xfffffff00000002;
+    const char* data = "/System/Volumes/Data";
+    uint64_t root_id = 0, data_id = 0, home_id = 1;
+    check(trap::volume_dev(root3_s.c_str(), &root_id) == kData && root_id == 2 &&
+              trap::volume_dev((root3_s + data).c_str(), &data_id) == kData && data_id == kDataRoot &&
+              trap::volume_dev((root3_s + "/Users/darwin").c_str(), &home_id) == kData && !home_id &&
+              trap::volume_dev((root3_s + "/System/Library").c_str()) == kData &&
+              trap::volume_dev((root3_s + preboot).c_str(), &root_id) == kPreboot && root_id == 2,
+          "/, the home folder and Data share one device, each root under its own number");
+    // fstatat's AT_REALDEV: the volume itself, whose root is 2 (mds compares it with statfs's).
+    check(trap::volume_dev(root3_s.c_str(), &root_id, true) == kSystem && root_id == 2 &&
+              trap::volume_dev((root3_s + data).c_str(), &data_id, true) == kData && data_id == 2 &&
+              trap::volume_dev((root3_s + "/Users/darwin").c_str(), &home_id, true) == kData && !home_id &&
+              trap::volume_dev((root3_s + "/System/Library").c_str(), nullptr, true) == kSystem,
+          "the real device of /, the home folder and Data is each one's own");
+    auto root_is = [](int32_t fsid, uint64_t id, const char* want) {
+      const char* got = trap::volume_root_path(fsid, id);
+      return want ? got && !strcmp(got, want) : !got;
+    };
+    check(root_is(kSystem, 2, "/") && root_is(kData, 2, "/") && root_is(kData, kDataRoot, data) &&
+              root_is(kSystem, kDataRoot, data) && root_is(kPreboot, 2, preboot) && root_is(kPreboot, kDataRoot, nullptr),
+          "the roots of the joined volumes by number");
     check(recover(kSystem, editor) && recover(kSystem, std::string(editor) + "/Contents/MacOS/Editor"),
           "cold references to a Mac utility and its executable");
-    check(!recover(kData, std::string(editor) + "/Contents/MacOS/Editor"),
-          "a System volume file is not found by the Data volume's fsid");
+    check(recover(kData, std::string(editor) + "/Contents/MacOS/Editor"),
+          "a System volume file is found by the fsid of the volume joined to it");
     // Allow the root directory to open, but not its children. An interrupted
     // scan must not poison the shared index for a caller with more descriptors.
     auto limited_child = [&](bool expected) {
@@ -793,7 +874,7 @@ int main() {
       }
       check(trap::set_casefold_volume(mount.c_str()), "configure folded directory");
       const auto dev = trap::volume_dev(folder.c_str());
-      check(dev != kSystem && touch(root3_s + doc) && recover(dev, doc) && !recover(kSystem, doc),
+      check(dev != kSystem && dev != kData && touch(root3_s + doc) && recover(dev, doc) && !recover(kSystem, doc),
             "cold bookmark on a folded volume nested under Documents");
       int fd = open((root3_s + doc).c_str(), O_RDWR);
       check(fd >= 0 && !darwin::set_guest_flags(nullptr, fd, darwin::UF_TRACKED_) && touch(temp),

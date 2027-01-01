@@ -190,6 +190,21 @@ class MainTest(unittest.TestCase):
         proc = self.run_cli("--kernel", "ikernel", self.root / "expected", self.root / "got", "t")
         self.assertIn("records of ikernel are not XNU's", proc.stdout)
 
+    def test_malformed_records_fail_validation_and_comparison(self):
+        for line in ("name", "name:value", ": value"):
+            with self.subTest(line=line):
+                bad = self.write("got/t.txt", f"a: 1\n{line}\nend: reached\n")
+                proc = self.run_cli("--check-record", bad)
+                self.assertEqual(proc.returncode, 1)
+                self.assertIn(f"{bad}:2:", proc.stderr)
+                proc = self.run_cli(self.root / "expected", self.root / "got", "t")
+                self.assertEqual(proc.returncode, 1)
+                self.assertIn(f"{bad}:2:", proc.stdout)
+
+    def test_empty_value_is_a_record(self):
+        path = self.write("empty.txt", "name: \nend: reached\n")
+        self.assertEqual(self.run_cli("--check-record", path).returncode, 0)
+
     def test_check_record_command(self):
         good = self.write("good.txt", "a: 1\nend: reached\n")
         bad = self.write("bad.txt", "a: 1\n")

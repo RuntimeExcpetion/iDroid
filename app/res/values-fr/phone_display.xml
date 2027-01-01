@@ -1,12 +1,11 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="phone_display">Affichage</string>
-    <string name="display_next_boot">S’applique au prochain démarrage de l’iPhone.</string>
     <string name="phone_zoom">Taille de l’interface</string>
     <string name="phone_quality">Qualité de rendu</string>
     <string name="phone_pixel_perfect">Affichage pixel perfect</string>
     <string name="phone_pixel_perfect_detail">Centre l’affichage de l’iPhone à l’échelle 1:1 avec des bandes noires quand il tient. Le réduit pour s’adapter aux fenêtres plus petites.</string>
-    <string name="phone_points">%1$d pt de large · moins de points agrandissent l’interface</string>
+    <string name="phone_zoom_detail">Moins de points agrandissent l’interface</string>
     <string name="phone_points_native">%1$d pt de large · correspond à la résolution de cet écran en 3×</string>
     <string name="phone_points_auto">Auto · %1$d pt (%2$s en %3$d×, tient à l’écran)</string>
     <string name="phone_points_auto_native">Auto · %1$d pt (%2$s en %3$d×, natif 1:1)</string>
@@ -17,5 +16,9 @@
     <string name="settings_dynamic_island_off">Désactivé</string>
     <string name="settings_dynamic_island_activities">Avec les activités en direct</string>
     <string name="settings_dynamic_island_always">Toujours</string>
-    <string name="settings_dynamic_island_detail">iOS affiche sa propre Dynamic Island là où l’iPhone 14 a son encoche, dimensionnée pour l’interface. Avec les activités en direct, l’îlot n’apparaît que pendant qu’une activité est en cours ; Toujours affiche aussi sa pilule au repos, comme sur un iPhone. S’applique au prochain démarrage de l’iPhone.</string>
+    <string name="phone_immersive">Immersif</string>
+    <string name="phone_immersive_detail">Remplit les téléphones plus hauts que 21:9 (jusqu’à 22.5:9) au lieu de laisser des bandes noires au-dessus et au-dessous de l’image.</string>
+    <string name="phone_points_iphone14">iPhone 14 · 390 × 844 pt pour les apps recouvertes par le clavier</string>
+    <string name="settings_lock_screen">Écran verrouillé</string>
+    <string name="settings_lock_screen_detail">Verrouille iOS quand tu quittes iDroid ou que l’écran d’Android s’éteint. Il n’y a pas de code, ce n’est donc pas une protection ; le verrouillage d’Android l’est.</string>
 </resources>

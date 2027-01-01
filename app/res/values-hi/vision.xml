@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="vision_gpu_required">visionOS को ऐसा Vulkan ड्राइवर चाहिए जो पूरी स्क्रीन ड्रॉ कर सके। सेटिंग्स में दूसरा GPU ड्राइवर आज़माएं। CPU रेंडरिंग उपलब्ध नहीं है।</string>
+    <string name="vision_intro">1920 × 1080 पर प्रयोगात्मक एकल डिस्प्ले। चुनने के लिए टैप या क्लिक करें, स्क्रॉल के लिए ड्रैग करें, और ज़ूम व पैन के लिए दो उंगलियां इस्तेमाल करें। दाईं ओर के बटन होम खोलते हैं, ज़ूम बदलते हैं, डिस्प्ले घुमाते हैं और कॉम्पैक्ट कीबोर्ड दिखाते हैं।</string>
+    <string name="vision_prepare_failed">visionOS 27.2.1 (24N124) तैयार नहीं हो सका। फ़र्मवेयर और तैयारी के लॉग जांचें।</string>
+    <string name="vision_home">होम</string>
+    <string name="vision_home_hint">होम आइकन दिखने पर किसी ऐप पर टैप करें। पहला दृश्य ड्रॉ होने में थोड़ा समय ले सकता है।</string>
+    <string name="vision_zoom">डिस्प्ले ज़ूम करें या फ़िट करें</string>
+    <string name="vision_rotate">Android डिस्प्ले घुमाएं</string>
+    <string name="vision_keys">कॉम्पैक्ट कीबोर्ड दिखाएं</string>
+    <string name="vision_hide_keys">कॉम्पैक्ट कीबोर्ड छिपाएं</string>
+    <string name="vision_space">स्पेस</string>
+    <string name="vision_keys_busy">कीबोर्ड के लिए कोई स्लॉट खाली नहीं है। डिस्प्ले कनेक्ट होने पर फिर से प्रयास करें या बाहरी कीबोर्ड निकालें।</string>
+    <string name="vision_wait">visionOS डिस्प्ले की प्रतीक्षा हो रही है</string>
+    <string name="vision_wait_detail">पहला बूट कई मिनट ले सकता है। अगर डिस्प्ले खाली रहे, तो बूट और GPU लॉग जांचें।</string>
+</resources>

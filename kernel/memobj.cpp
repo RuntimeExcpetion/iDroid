@@ -31,6 +31,7 @@
 #include "fileport.h"
 #include "ipc.h"
 #include "isa_compat.h"
+#include "loader.h"
 #include "lock.h"
 #include "log.h"
 #include "maps_reader.h"
@@ -1228,8 +1229,9 @@ int write_guest_bytes(uint64_t dst, const void* from, uint64_t size) {
     }
     if (got < 0 && errno == ENOMEM) return kKernResourceShortage;
     // Where a guest store would have faulted into on_write_fault or make_shareable's wait:
-    // a CoW guard taken since prepare_write, or a range make_shareable holds read-only.
-    if (retries++ < 3 && (prepare_write(dst + off, size - off) || vm::write_held(dst + off))) continue;
+    // a range make_shareable holds read-only, or a CoW guard taken since prepare_write. The wait
+    // first: prepare_write also says yes for a writable pool page further on.
+    if (retries++ < 3 && (vm::write_held(dst + off) || prepare_write(dst + off, size - off))) continue;
     return write_fault_reason(dst + off);
   }
   return 0;
@@ -1283,7 +1285,7 @@ int zero_refusal(uint64_t addr, int prot, bool shared, const char* path) {
   // What is a file on the host only: shared anonymous memory, memory mapped twice, surfaces,
   // shared memory objects and memory entries (a copy too, once it is written to).
   if (!strncmp(path, "/dev/", 5) || !strncmp(path, "/memfd:", 7) || !strncmp(path, "/dmabuf", 7) ||
-      strstr(path, "/.ikernel-shm/"))
+      (strstr(path, "/.ikernel-shm/") && !strstr(path, loader::kDyldTextName)))
     return 0;
   return shared ? kKernProtectionFailure : kKernNoAccess;
 }
@@ -1380,6 +1382,7 @@ bool begin_cow_guard(uint64_t addr, uint64_t len, int orig_prot) {
   for (int i = 0; i < g_local_used; ++i) {
     if (g_local[i].cow_ro && g_local[i].lo < end && g_local[i].hi > addr) return false;
   }
+  vm::note_cache_data_change(addr, len);  // (commit_cow_guard maps the snapshot in its place)
   remove_overlap_locked(addr, end);
   LocalMap m{addr, end, 0, 0, orig_prot, true, false, true};
   if (!insert_slot_locked(m)) return false;
@@ -1740,7 +1743,7 @@ bool host_region(uint64_t at, Region* out) {
     return true;
   };
 
-  const uint64_t glo = vm::kGuestLo;
+  const uint64_t glo = vm::guest_lo();
   const uint64_t ghi = vm::guest_hi();
   const uint64_t gen = g_maps_gen.load(std::memory_order_acquire);
   const pid_t pid = getpid();
@@ -1851,7 +1854,8 @@ void coalesce_subpage_tails(std::vector<Region>& regs) {
 }
 
 bool region_from_maps_fd(int fd, uint64_t at, Region* out) {
-  const uint64_t glo = vm::kGuestLo;
+  // The other process can use more of the reservation. Skip its PROT_NONE pages as usual.
+  const uint64_t glo = vm::reserved_lo();
   const uint64_t ghi = vm::guest_hi();
   const uint64_t start = at > glo ? at : glo;
   bool found = false, need_snapshot = false;
@@ -1973,6 +1977,7 @@ bool prepare_write(uint64_t addr, uint64_t len) {
   if (g_cow_count.load(std::memory_order_relaxed) == 0) return changed;
   uint64_t hi = addr + len;
   if (hi < addr) return changed;
+  bool unguarded = false;
   LocalGuard lg;
   for (int i = g_local_used - 1; i >= 0; --i) {
     LocalMap& m = g_local[i];
@@ -1982,11 +1987,12 @@ bool prepare_write(uint64_t addr, uint64_t len) {
       if (mprotect(reinterpret_cast<void*>(mlo), mhi - mlo, prot) != 0) continue;
       record_completed_mapping(mlo, mhi, PROT_WRITE);
       erase_slot_locked(i);
-      changed = true;
+      unguarded = true;
     }
   }
-  if (changed) bump_maps_gen();
-  return changed;
+  // The pool's own watch never advances it, and its pages can be writable already.
+  if (unguarded) bump_maps_gen();
+  return changed || unguarded;
 }
 
 void note_region(uint64_t addr, uint64_t len) { g_regions.add(addr, addr + vm::round_up(len)); }
@@ -2078,6 +2084,7 @@ void on_unmap(uint64_t addr, uint64_t len) {
 void on_protect(uint64_t addr, uint64_t len, int new_prot) {
   if (!len) return;
   gpu::on_protect(addr, len, new_prot);
+  vm::note_cache_data_change(addr, len);
   bump_maps_gen();
   g_regions.forget(addr, addr + len);  // (the host may yet refuse it: its map answers from now on)
   g_fresh.forget(addr, addr + len);
@@ -2200,6 +2207,15 @@ bool uniform_logical_prot(uint64_t lo, uint64_t hi, int host_prot, int* out_prot
   if (seen_cow && prot != host_prot) return false;
   *out_prot = host_prot;
   return true;
+}
+
+uint64_t first_protected(uint64_t addr, uint64_t len) {
+  const uint64_t hi = addr + len;
+  return hi <= addr ? hi : unwritten_copy(addr, gpu::first_protected(addr, hi));
+}
+
+uint32_t ranges_to_search() {
+  return g_cow_count.load(std::memory_order_relaxed) ? g_local_count.load(std::memory_order_relaxed) : 0;
 }
 
 int zero(uint64_t addr, uint64_t size) {
@@ -2589,6 +2605,8 @@ int make_entry(uint64_t* size, uint64_t offset, uint32_t permission, uint32_t pa
         // replacement, and publish the new records under the same lookup lock.
         // No guest bytes are read or written in this critical section.
         LocalGuard lg;
+        // Also where only some of the slices get mapped.
+        vm::note_ro_cache_write(addr, len);
         remove_overlap_locked(addr, addr + len);
         for (const auto& s : slices) {
           void* sr = mmap(reinterpret_cast<void*>(s.lo), s.hi - s.lo, s.prot,
@@ -2618,7 +2636,6 @@ int make_entry(uint64_t* size, uint64_t offset, uint32_t permission, uint32_t pa
         }
         return exec_denied(map_error) ? 2 : 1;
       }
-      vm::note_ro_cache_write(addr, len);
     }
   }
 

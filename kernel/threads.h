@@ -73,6 +73,8 @@ int allow_worker_signals(uint32_t mask);
 extern bool g_qos_nice;
 void qos_nice_init();
 void qos_nice_reset_self(uint32_t initial_qos = 0);
+// The niceness of every thread that runs the program's code again, after start_order::goes_first() changed.
+void qos_nice_apply_again();
 void qos_nice_apply(uint32_t qos);
 void qos_nice_background(bool background);
 // Run first on each new host thread (create_host_thread), once qos_nice_init found niceness

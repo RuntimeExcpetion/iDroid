@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <plurals name="settings_waiting">
+        <item quantity="one">%1$d changement en attente</item>
+        <item quantity="many">%1$d de changements en attente</item>
+        <item quantity="other">%1$d changements en attente</item>
+    </plurals>
+    <string name="settings_waiting_detail">Prend effet au redémarrage d’iOS</string>
+    <string name="settings_waiting_restart">Redémarrer</string>
+    <string name="settings_waiting_restart_detail">Les apps ouvertes dans %1$s seront fermées et le travail non enregistré sera perdu.</string>
+    <string name="phone_points_short">%1$d pt</string>
+</resources>

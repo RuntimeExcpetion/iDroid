@@ -7,8 +7,8 @@ How to build iDroid from source, package the Android APK, deploy from a computer
 
 - **macOS with Xcode:** the iOS SDK builds the components that run inside iOS
   (`guest/airdrop`, `guest/airplay`, `guest/audio`, `guest/camera`, `guest/cellular`, `guest/clipboard`, `guest/dns`, `guest/gamepad`, `guest/installer`, `guest/location`, `guest/maps`, `guest/panel`, `guest/share`, `guest/stopwatch`, `tests/guest`, and the Metal bundle).
-- **Android SDK & NDK:** Android SDK (platform 37, build-tools) and NDK 29.
-- **Build tools:** CMake, Ninja, a JDK, Go (see `tools/fwprep/go.mod`), and Python 3
+- **Android SDK & NDK:** Android SDK (platform 37, build-tools) and NDK 30.
+- **Build tools:** CMake, Ninja, a JDK (17 or newer), Go (see `tools/fwprep/go.mod`), and Python 3
   ([`uv`](https://github.com/astral-sh/uv) for `fw/isa_census.py`).
 - **Firmware preparation:** `patch` and zlib headers (`patch zlib1g-dev` on Debian
   and Ubuntu). Xcode and the Android NDK ship zlib for their respective targets.
@@ -22,7 +22,7 @@ Environment variables used by the scripts:
 | Variable | Purpose |
 | --- | --- |
 | `ANDROID_HOME` | Path to the Android SDK |
-| `ANDROID_NDK` | Path to Android NDK 29 |
+| `ANDROID_NDK` | Path to Android NDK 30 |
 | `ANDROID_SERIAL` | Target `adb` device serial (default: `emulator-5554`) |
 
 ## Checking out on Windows
@@ -59,6 +59,28 @@ scripts/build-apk.sh        # the Android app           -> build/apk/idroid.apk
 `scripts/build-apk.sh` also compiles `tools/fwprep` for Android (with Go) and packs whatever
 has been built of the other components; if a piece is missing, it prints what the APK will
 lack.
+
+The app's own code and resources are built by Gradle (`app/build.gradle.kts`), which the script
+runs through `./gradlew`. The first run downloads Gradle and the Android Gradle plugin, some
+700 MB in `~/.gradle`, and any part of the Android SDK that is missing and whose license you
+have accepted.
+
+You can open the repository in Android Studio. Run `scripts/build-apk.sh` once before: it puts
+the native libraries, iOS's files and the version into `build/apk/`, and Studio's builds pack
+what is there. Run it again after changing anything outside `app/src` and `app/res`. The
+"release" variant is the one the script builds and CI publishes; "debug" is quicker to pack and
+some 3 MB larger. Both are debuggable, for `run-as`, and signed with `build/debug.keystore`.
+
+The "release" build runs one lint check: a call of one of Java's own classes that Android 8 does
+not have (`InputStream.readAllBytes()`) fails it, as it would fail on a phone (`app/lint.xml`).
+
+It also runs R8, which leaves out what the app does not use of its libraries (Compose is ten times
+the app's own code without it) and keeps every class and name of the app's own
+(`app/proguard.pro`), so a stack trace reads as the source does. Code that finds a class by its
+name in a library needs a rule there.
+
+The app's Java stays at the level of Java 8, which the tests that compile single files of it take.
+Kotlin and Java are both compiled to the class files of Java 11.
 
 The APK carries `ikernel` without its debug information. The symbols left in it name the
 functions of the host frames in a log (`host frame 0 0x…`); for their source lines, run

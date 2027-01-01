@@ -1,10 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="net_lan">Yerel ağ</string>
-    <string name="net_lan_on">İzin verildi · Erişimi Android ayarlarından yönetin</string>
-    <string name="net_lan_off">Konuk uygulamaların yerel ağınızdaki aygıtlara bağlanmasına izin verin</string>
     <string name="net_check">Ağ tanılama</string>
-    <string name="net_check_detail">Android bağlantısını, konuk DNS\'ini ve HTTPS\'yi denetle</string>
     <string name="net_host">Android · %s</string>
     <string name="net_validated">İnternet doğrulandı</string>
     <string name="net_unverified">İnternet doğrulanmadı</string>

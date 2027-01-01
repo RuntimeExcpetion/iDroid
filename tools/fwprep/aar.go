@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"sync"
 
 	"idroid/tools/fwprep/lzraven"
 )
@@ -297,6 +298,7 @@ type pbzReader struct {
 	blocks chan chan pbzBlock
 	held   chan struct{} // a place for each block from its reading until the next one's turn
 	stop   chan struct{}
+	wg     sync.WaitGroup
 	last   bool // a block is out: its place is given back with the next
 	cur    []byte
 	err    error
@@ -346,14 +348,14 @@ func newPBZReader(r io.Reader, decode blockDecoder, atOnce int) (*pbzReader, err
 				out <- pbzBlock{data: src}
 				continue
 			}
-			go func() {
+			p.wg.Go(func() {
 				dst := make([]byte, size)
 				err := decode(head[3], dst, src)
 				if err != nil {
 					err = fmt.Errorf("pbz%c: %w", head[3], err)
 				}
 				out <- pbzBlock{dst, err}
-			}()
+			})
 		}
 	}()
 	return p, nil
@@ -404,9 +406,11 @@ func (p *pbzReader) Read(b []byte) (int, error) {
 	return n, nil
 }
 
-// Close ends the reading ahead. What it reads from is not to be used until it has ended.
+// Close ends the reading ahead and waits for in-flight block decoders. What it reads from is not
+// to be used until it has ended.
 func (p *pbzReader) Close() {
 	close(p.stop)
 	for range p.blocks {
 	}
+	p.wg.Wait()
 }

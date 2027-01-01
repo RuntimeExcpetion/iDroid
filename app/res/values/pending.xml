@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="phone_points_short">%1$d pt</string>
+    <plurals name="settings_waiting">
+        <item quantity="one">%1$d change waiting</item>
+        <item quantity="other">%1$d changes waiting</item>
+    </plurals>
+    <string name="settings_waiting_detail">Takes effect after iOS restarts</string>
+    <string name="settings_waiting_restart">Restart</string>
+    <string name="settings_waiting_restart_detail">Apps running in %1$s will close, and unsaved work in them is lost.</string>
+</resources>

@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 #include "../../kernel/bsd_aio.h"
 #include "../../kernel/darwin.h"
@@ -100,6 +101,15 @@ static bool test_prepare_write(uint64_t addr, size_t n) {
          0;
 }
 
+// Lets go of a protected page that begins inside the buffer; one at its start is left to EFAULT.
+static off_t g_read_offset = -1;
+static void test_prepare_read(int, const iovec* iov, int, const off_t* offset) {
+  g_read_offset = *offset;
+  const uint64_t buf = reinterpret_cast<uint64_t>(iov->iov_base);
+  if (g_prep_addr > buf && g_prep_addr < buf + iov->iov_len)
+    test_prepare_write(g_prep_addr, 1);
+}
+
 static void test_deliver_signal(int dsig) {
   g_last_signal = dsig;
   if (g_signal_count < static_cast<int>(sizeof g_signals / sizeof g_signals[0])) {
@@ -118,6 +128,7 @@ static const Ops kOps{
     test_copy_in,
     test_range_in_guest,
     test_prepare_write,
+    test_prepare_read,
     test_deliver_signal,
     1000,
 };
@@ -559,6 +570,28 @@ int main() {
     g_prep_addr = 0;
     munmap(ro_page, static_cast<size_t>(pg));
   }
+  // The protected page follows one that the read fills: the host's read ends short there.
+  const size_t page = static_cast<size_t>(pg);
+  auto* two = static_cast<char*>(
+      mmap(nullptr, page * 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+  const int long_file = memfd_create("aiotest", MFD_CLOEXEC);
+  check(two != MAP_FAILED && long_file >= 0, "two pages and a file");
+  if (two != MAP_FAILED && long_file >= 0) {
+    std::vector<char> want(page * 2 + 8);
+    for (size_t i = 0; i < want.size(); ++i) want[i] = static_cast<char>(i * 7 + (i >> 8));
+    check(pwrite(long_file, want.data(), want.size(), 0) == static_cast<ssize_t>(want.size()), "write the file");
+    mprotect(two + page, page, PROT_READ);
+    g_prep_addr = ptr(two + page);
+    DarwinAiocb hcb = make_cb(long_file, 8, two, page * 2);
+    check(run(B_aio_read, ptr(&hcb)).err == 0, "aio_read into a protected page");
+    r = run(B_aio_return, ptr(&hcb));
+    check(r.err == 0 && r.v0 == page * 2 && memcmp(two, want.data() + 8, page * 2) == 0,
+          "aio_read reads past the protected page");
+    check(g_read_offset == 8, "aio_read prepares for its own offset");
+    g_prep_addr = 0;
+  }
+  if (long_file >= 0) close(long_file);
+  if (two != MAP_FAILED) munmap(two, page * 2);
   int pfd[2];
   check(pipe(pfd) == 0, "create pipe");
   DarwinAiocb pcb = make_cb(pfd[0], 0, rbuf, 4);

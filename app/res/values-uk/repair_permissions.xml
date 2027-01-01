@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="repair_perms">Виправити дозволи</string>
+    <string name="repair_perms_detail">Відновлює відсутнє володіння базами Keychain і trustd, якщо вхід зависає або застосунки не можуть зберегти облікові дані.</string>
+    <string name="repair_perms_confirm_message">Відновлює відсутні метадані володіння гостьової системи для перевірених файлів баз Keychain і trustd та перевіряє режими стандартних системних каталогів. Наявні перевизначення володіння, застосунки й дані користувача зберігаються. Під час виправлення iOS буде зупинено; після цього її можна запустити.</string>
+    <string name="repair_perms_action">Виправити</string>
+    <string name="repair_perms_running">Виправлення дозволів…</string>
+    <string name="repair_perms_done_updated">Дозволи виправлено (оновлено елементів: %1$d).</string>
+    <string name="repair_perms_done_updated_skipped">Дозволи виправлено (оновлено: %1$d, збережено наявних або власних: %2$d).</string>
+    <string name="repair_perms_done_skipped">Відповідних змін не внесено (збережено наявних або власних елементів: %1$d).</string>
+    <string name="repair_perms_done_clean">Відповідних змін дозволів не потрібно.</string>
+    <string name="repair_perms_failed">Не вдалося виправити дозволи: %1$s</string>
+    <string name="repair_perms_restart">Перезапустити зараз</string>
+    <string name="repair_perms_later">Пізніше</string>
+</resources>

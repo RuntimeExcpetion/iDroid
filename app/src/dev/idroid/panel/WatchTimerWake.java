@@ -7,6 +7,7 @@ import android.os.Handler;
 import android.os.Looper;
 
 import java.io.BufferedReader;
+import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -18,6 +19,8 @@ import java.util.concurrent.TimeUnit;
 final class WatchTimerWake {
     private static final String DOMAIN = "com.apple.mobiletimerd.plist";
     private static final int GENERIC_DESKTOP = 1, SYSTEM_WAKE_UP = 0x83;
+    private static final long CHECK_TIMEOUT_MS = 2000;
+    private static final long REAP_TIMEOUT_MS = 500;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final FileObserver observer;
@@ -62,23 +65,55 @@ final class WatchTimerWake {
     }
 
     private void check(File tool, File file) {
-        if (!file.isFile() || file.length() > 1024 * 1024) return;
+        Long fired = readFired(command(tool), file, CHECK_TIMEOUT_MS);
+        if (fired != null) main.post(() -> wake(fired));
+    }
+
+    static Long readFired(String[] cmd, File file, long timeoutMs) {
+        if (!file.isFile() || file.length() > 1024 * 1024) return null;
         Process process = null;
         try {
-            process = new ProcessBuilder(command(tool)).redirectInput(file).start();
-            if (!process.waitFor(2, TimeUnit.SECONDS) || process.exitValue() != 0) return;
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+            process = new ProcessBuilder(cmd)
+                    .redirectInput(file)
+                    .redirectError(new File("/dev/null"))
+                    .start();
+            if (!process.waitFor(timeoutMs, TimeUnit.MILLISECONDS) || process.exitValue() != 0) return null;
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(process.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
                 String value = reader.readLine();
-                if (value == null) return;
-                long fired = Long.parseLong(value);
-                main.post(() -> wake(fired));
+                if (value == null) return null;
+                return Long.parseLong(value);
             }
         } catch (IOException | NumberFormatException ignored) {
             // A preferences replacement can race the read.
+            return null;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            return null;
         } finally {
-            if (process != null) process.destroy();
+            if (process != null) {
+                closeQuietly(process.getInputStream());
+                closeQuietly(process.getOutputStream());
+                closeQuietly(process.getErrorStream());
+                if (process.isAlive()) {
+                    process.destroyForcibly();
+                    try {
+                        process.waitFor(REAP_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                } else {
+                    process.destroy();
+                }
+            }
+        }
+    }
+
+    private static void closeQuietly(Closeable c) {
+        if (c == null) return;
+        try {
+            c.close();
+        } catch (IOException ignored) {
         }
     }
 

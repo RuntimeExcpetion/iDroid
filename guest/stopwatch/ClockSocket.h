@@ -1,24 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #import <Foundation/Foundation.h>
+#include "clock_socket_io.h"
 #include <errno.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 
+enum { kClockSocketTimeoutMs = 8000 };
+
 static BOOL transfer(int fd, void *msg, size_t size, BOOL sending) {
-  char *p = (char *)msg;
-  for (size_t left = size; left;) {
-    ssize_t n = sending ? send(fd, p, left, 0) : read(fd, p, left);
-    if (n < 0 && errno == EINTR)
-      continue;
-    if (n <= 0)
-      return NO;
-    p += n;
-    left -= n;
-  }
-  return YES;
+  return clock_socket_transfer_all(fd, msg, size, sending != NO,
+                                   kClockSocketTimeoutMs)
+             ? YES
+             : NO;
 }
 
 static void serve(const char *path, void (^session)(int)) {
@@ -42,7 +38,7 @@ static void serve(const char *path, void (^session)(int)) {
     }
     @autoreleasepool {
       int one = 1;
-      struct timeval tv = {.tv_sec = 8};
+      struct timeval tv = {.tv_sec = kClockSocketTimeoutMs / 1000};
       @try {
         if (!setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one)) &&
             !setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) &&

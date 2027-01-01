@@ -85,8 +85,10 @@ void request_from(uint64_t controller_id, int32_t host_pid, bool on, float level
     g_shared->owner_id = want_on ? controller_id : 0;
     g_shared->owner_host_pid = want_on ? host_pid : 0;
     g_shared->cmd_generation.fetch_add(1, std::memory_order_release);
+    g_shared->status_generation.fetch_add(1, std::memory_order_release);
   }
   shm::futex_wake_all(&g_shared->cmd_generation);
+  shm::futex_wake_all(&g_shared->status_generation);
 }
 
 void release_owner(uint64_t controller_id) {
@@ -101,10 +103,14 @@ void release_owner(uint64_t controller_id) {
       g_shared->owner_id = 0;
       g_shared->owner_host_pid = 0;
       g_shared->cmd_generation.fetch_add(1, std::memory_order_release);
+      g_shared->status_generation.fetch_add(1, std::memory_order_release);
       released = true;
     }
   }
-  if (released) shm::futex_wake_all(&g_shared->cmd_generation);
+  if (released) {
+    shm::futex_wake_all(&g_shared->cmd_generation);
+    shm::futex_wake_all(&g_shared->status_generation);
+  }
 }
 
 void* status_watch_main(void* arg) {
@@ -123,8 +129,20 @@ void* status_watch_main(void* arg) {
 }
 
 bool send_status_if_newer(Device* d) {
-  uint32_t gen = 0;
-  Status st = current_status(&gen);
+  uint32_t gen;
+  Status st;
+  {
+    // Snapshot physical state and this controller's command ownership together. A
+    // later owner change increments the same generation even if hardware stays ON.
+    shm::Hold hold(g_shared->lock);
+    gen = g_shared->status_generation.load(std::memory_order_acquire);
+    st = g_shared->status;
+    if (d->accmode == O_RDWR) {
+      st.flags |= kFlagOwnershipKnown;
+      if (g_shared->desired_op == kRequestOn && g_shared->owner_id == d->id)
+        st.flags |= kFlagRequestOwned;
+    }
+  }
   if (gen == d->sent_gen) {
     d->status_pending = false;
     return true;
@@ -395,10 +413,14 @@ void release_process(int32_t host_pid) {
       g_shared->owner_id = 0;
       g_shared->owner_host_pid = 0;
       g_shared->cmd_generation.fetch_add(1, std::memory_order_release);
+      g_shared->status_generation.fetch_add(1, std::memory_order_release);
       released = true;
     }
   }
-  if (released) shm::futex_wake_all(&g_shared->cmd_generation);
+  if (released) {
+    shm::futex_wake_all(&g_shared->cmd_generation);
+    shm::futex_wake_all(&g_shared->status_generation);
+  }
 }
 
 bool desired(uint32_t* op, float* level, uint32_t* generation, int32_t* owner_pid) {
@@ -503,6 +525,8 @@ int open_device(int accmode, bool cloexec, bool nonblock) {
     }
     // Deliver the initial status immediately so a nonblocking read right after open() succeeds.
     Status initial = current_status(&initial_gen);
+    // A newly opened controller cannot yet own a request; it has not accepted a write.
+    if (accmode == O_RDWR) initial.flags |= kFlagOwnershipKnown;
     ssize_t w = (accmode == O_RDWR)
                     ? send(worker_fd, &initial, sizeof initial, MSG_DONTWAIT | MSG_NOSIGNAL)
                     : write(worker_fd, &initial, sizeof initial);

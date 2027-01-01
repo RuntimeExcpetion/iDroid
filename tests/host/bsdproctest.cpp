@@ -24,6 +24,7 @@
 #include "../../kernel/kevent.h"
 #include "../../kernel/loader.h"
 #include "../../kernel/log.h"
+#include "../../kernel/open_guard.h"
 #include "../../kernel/path.h"
 #include "../../kernel/proc.h"
 #include "../../kernel/shm.h"
@@ -54,7 +55,7 @@ static uint32_t g_dirty_arg = 0;
 static uint64_t g_dyld_addr = 0;
 static uint32_t g_dyld_len = 0;
 static int g_dyld_calls = 0;
-static char g_root[128] = "/tmp";
+static char g_root[128] = "/";  // a directory every host has
 static char g_cwd[128] = "/var/mobile";
 
 namespace identity {
@@ -72,7 +73,11 @@ const char* cache_region_path(const char* name, uint64_t, uint64_t, uint64_t&) {
 
 namespace darwin {
 bool g_macos_ssv = false;
-void sealed_volume_times(const char*, struct stat&) {}
+int err(int linux_errno) { return linux_errno; }
+void stat_from_linux(const struct stat& in, stat64_* out) {
+  *out = {};
+  out->ino = in.st_ino;
+}
 }  // namespace darwin
 
 namespace gpu {
@@ -102,6 +107,9 @@ int resolve(const char* p, bool, char* out, char*, const char*, bool) {
   snprintf(out, path::kMax, "%s%s", g_root, p);
   return 0;
 }
+int resolve_real(const char* p, bool follow, char* out, char*) { return resolve(p, follow, out, nullptr, nullptr, false); }
+bool to_process_name(char*) { return true; }
+const char* process_root() { return "/"; }
 }  // namespace path
 
 namespace proc {
@@ -167,6 +175,10 @@ bool cwd_of(int32_t, char* out, size_t cap) {
   snprintf(out, cap, "/");
   return true;
 }
+bool root_of(int32_t, char* out, size_t cap) {
+  snprintf(out, cap, "/");
+  return true;
+}
 bool memory(int, Memory& m, bool) {
   m.locked = 4096;
   m.resident = 8192;
@@ -227,7 +239,14 @@ namespace trap {
 Sys proc_info(Ctx&, const uint64_t* a);
 Sys proc_info_extended_id(Ctx& c, const uint64_t* a);
 
-int32_t volume_dev(const char*, bool*) { return -1; }
+int32_t volume_dev(const char*, uint64_t*, bool) { return -1; }
+constexpr int32_t kVolume = 0x1000004;  // no device of the host's
+darwin::stat64_ stat_of_file(const char*, struct stat st, int, bool) {
+  darwin::stat64_ s{};
+  s.dev = kVolume;
+  s.ino = st.st_ino;
+  return s;
+}
 bool is_open_receiver(int) { return false; }
 bool net_is_internal_fd(int) { return false; }
 bool entitlement(const char* path, const char* key, char*, size_t) {
@@ -400,6 +419,9 @@ void test_pidinfo() {
   check(!vr.err && strcmp(reinterpret_cast<const char*>(vnp + 152), "/var/mobile") == 0 &&
             strcmp(reinterpret_cast<const char*>(vnp + 1176 + 152), "/") == 0,
         "PROC_PIDVNODEPATHINFO populates cwd and root");
+  int32_t dev = 0;
+  memcpy(&dev, vnp + 1176, sizeof dev);
+  check(dev == trap::kVolume, "PROC_PIDVNODEPATHINFO gives the device the guest's stat gives");
 
   // EFAULT handling.
   g_fail_copy_out = true;
@@ -429,6 +451,22 @@ void test_fdinfo() {
   check(call_proc(3, 100, 6, pfd[0], pipe_info, sizeof pipe_info).err == d::EBADF_,
         "PIDFDINFO hides open internal fd");
   g_internal_fd = -1;
+
+  // Another process's file is held by a descriptor of ikernel's own, which is gone afterwards.
+  const int file = open("/dev/null", O_RDONLY);  // an app may not read "/"
+  const int next = dup(file);
+  check(file >= 0 && next >= 0, "open() and dup() succeed for PIDFDINFO tests");
+  close(next);
+  g_caller_cred = {0, 0, 0, 0, 0, 0};
+  uint8_t vnode_info[24 + 152] = {};
+  r = call_proc(3, 200, 1, file, vnode_info, sizeof vnode_info);
+  int32_t dev = 0;
+  memcpy(&dev, vnode_info + 24, sizeof dev);
+  check(!r.err && r.v0 == sizeof vnode_info && dev == trap::kVolume, "vnode flavor of another process");
+  check(call_proc(3, 200, 1, pfd[0], nullptr, 0).err == d::EBADF_, "vnode flavor on another's pipe returns EBADF");
+  check(fcntl(next, F_GETFD) < 0 && trap::g_pending_opens.empty(), "vnode flavor leaves no descriptor open");
+  g_caller_cred = {501, 501, 501, 501, 501, 501};
+  close(file);
 
   close(pfd[0]);
   close(pfd[1]);

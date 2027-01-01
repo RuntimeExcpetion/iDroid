@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.idroid.panel;
 
-// Run with the built app classes and the platform android.jar on the classpath.
+// Run with the built app classes, the platform android.jar and kotlin-stdlib.jar on the classpath.
 public final class InstallHistoryTest {
     private static void check(String receipt, int expected) {
         if (InstallHistory.executableProblem(receipt) != expected) throw new AssertionError(receipt);

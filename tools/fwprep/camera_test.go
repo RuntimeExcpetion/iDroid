@@ -166,8 +166,10 @@ func TestCameraUltraWide(t *testing.T) {
 		}
 		return b
 	}
-	lens := cameraLens{Width: 4080, Height: 3060}
-	three := map[string]cameraLens{"Back Camera": lens, "Front Camera": lens, ultraWideCamera: lens}
+	lens := cameraLens{Width: 4080, Height: 3060, OpticalZoomMax: 3.2}
+	ultra := lens
+	ultra.OpticalZoomMax = 4.8
+	three := map[string]cameraLens{"Back Camera": lens, "Front Camera": lens, ultraWideCamera: ultra}
 	out, err := configureCameraProfile(profile("Back Camera", "Back Dual Wide Camera", "Back Ultra Wide Camera", "Front Camera"), three, false)
 	if err != nil {
 		t.Fatal(err)
@@ -178,10 +180,26 @@ func TestCameraUltraWide(t *testing.T) {
 	}
 	streams := map[string]uint64{}
 	for _, d := range got.AVCaptureDevices {
-		streams[d["uniqueName"].(string)] = d["iDroidStream"].(uint64)
+		name := d["uniqueName"].(string)
+		streams[name] = d["iDroidStream"].(uint64)
+		expected := map[string]any{"Back Camera": 3.2, ultraWideCamera: 4.8}
+		if got := d["iDroidOpticalZoomMax"]; got != expected[name] {
+			t.Errorf("%s optical limit = %v, want %v", name, got, expected[name])
+		}
 	}
 	if len(streams) != 3 || streams["Back Camera"] != 5 || streams["Back Ultra Wide Camera"] != 6 || streams["Front Camera"] != 7 {
 		t.Fatalf("streams = %v", streams)
+	}
+	legacy, err := configureCameraProfile(out, map[string]cameraLens{
+		"Back Camera": {Width: 4080, Height: 3060},
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old struct{ AVCaptureDevices []map[string]any }
+	if _, err := plist.Unmarshal(legacy, &old); err != nil || len(old.AVCaptureDevices) != 1 ||
+		old.AVCaptureDevices[0]["iDroidOpticalZoomMax"] != nil {
+		t.Fatalf("legacy inventory left optical control enabled: %v", err)
 	}
 	// A profile without an ultra wide device keeps the other two.
 	if out, err = configureCameraProfile(profile("Back Camera", "Front Camera"), three, false); err != nil {

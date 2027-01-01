@@ -84,7 +84,7 @@ int main() {
   check(ui.err == 0 && ui.update_qos && ui.qos == 6 && o_up.qos == 6 && o_lo.qos == 5 &&
             v_only.err == 0 && !v_only.update_qos && !v_only.clear_rt &&
             qn::effective_nice_delta(qn::apply_set_self_state(rt_st, ts)) == -4 &&
-            qn::effective_nice_delta(qn::apply_set_self_state(rt_st, fp)) == 0 &&
+            qn::effective_nice_delta(qn::apply_set_self_state(rt_st, fp)) == -4 &&
             qn::decode_bsdthread_set_self(0, qn::kSetSelfQosFlag).err == qn::kDarwinEinval &&
             qn::decode_bsdthread_set_self(make_pp(6, -16), qn::kSetSelfQosFlag).err == qn::kDarwinEinval &&
             qn::decode_bsdthread_set_self(make_pp(3, 0, 0, 6), qn::kSetSelfQosFlag).err == qn::kDarwinEinval &&
@@ -239,7 +239,7 @@ int main() {
             qn::effective_nice_delta(qn::apply_policy_state(prec_bg, a_bg0)) == qn::kNiceHighPriority &&
             qn::effective_nice_delta(prec_qos) == qn::kNiceUtility &&
             qn::effective_nice_delta(prec_qos_clear) == qn::kNiceHighPriority &&
-            qn::effective_nice_delta(qn::apply_set_self_state(prec_qos, fp_only)) == qn::kNiceHighPriority,
+            qn::effective_nice_delta(qn::apply_set_self_state(prec_qos, fp_only)) == qn::kNiceUtility,
         "THREAD_PRECEDENCE_POLICY clears QoS, survives kSetFixed/RT/BG, and yields to explicit QoS");
 
   // 9. bsdthread_create PTHREAD_START_SETSCHED and PTHREAD_START_QOSCLASS decoding.

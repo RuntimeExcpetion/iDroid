@@ -12,7 +12,8 @@ def startup():
     return r"""
 #include <assert.h>
 #include <stddef.h>
-static int busy, attempts, published, listeners;
+#include <stdio.h>  // the daemon says on stderr when it cannot publish its name
+static int busy, attempts, published, listeners, no_listener, entered_main;
 static void (*retry)(void *);
 #define NSEC_PER_SEC 1000000000ull
 static void schedule(unsigned long long delay, void (*f)(void *)) {
@@ -22,10 +23,10 @@ static void schedule(unsigned long long delay, void (*f)(void *)) {
 #define dispatch_time(now, delay) (delay)
 #define dispatch_after_f(when, queue, arg, func) schedule(when, func)
 #define xpc_connection_t int
-#define mach_listener(...) (++listeners)
-#define xpc_connection_set_event_handler(...) ((void)0)
+#define mach_listener(...) (no_listener ? 0 : ++listeners)
+#define xpc_connection_set_event_handler(peer, handler) assert((peer) != 0)
 #define xpc_connection_resume(peer) assert((peer) == 1)
-#define dispatch_main() return 0
+#define dispatch_main() do { ++entered_main; return 0; } while (0)
 #define main dns_main
 """ + boot + r"""
 #undef main
@@ -43,6 +44,15 @@ int main(void) {
         }
         assert(!retry && listeners == 1 && published == 1 && attempts == busy + 1);
     }
+    // No DNS-SD listener: the daemon keeps the UDP resolver that is already up rather than
+    // handing a NULL connection to XPC.
+    busy = 0;
+    attempts = published = listeners = entered_main = 0;
+    no_listener = 1;
+    assert(dns_main() == 0);
+    // The resolver is up and published before the listener is asked for, no connection is handed
+    // to XPC, and the process is in its run loop rather than returning out of it.
+    assert(attempts == 1 && published == 1 && listeners == 0 && entered_main == 1);
 }
 """
 

@@ -1,0 +1,513 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Developer024 <50961469+Developer024@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 19:59:20 +0800
+Subject: [PATCH] Runtime: avoid capture replay on Samsung drivers
+
+On a Galaxy Z Flip7 (Xclipse 950, Samsung 24.0.555), HomeView boots
+to a black screen. Clearing a 256x256 image and copying it back is
+enough to get VK_ERROR_DEVICE_LOST at vkQueueWaitIdle. Both buffer
+controls pass. Without capture/replay the image tests pass too, and
+HomeView draws the clock and launcher.
+
+Use DriverBug::CaptureReplay on Samsung's proprietary Vulkan driver.
+Keep the range open until a working driver is known. Only 24.0.555
+was tested on hardware. Include the standalone repro and test that
+the rule leaves RADV alone.
+
+Advance RUNTIME_VERSION to 2750.
+
+Upstream-Status: Pending
+Signed-off-by: Developer024 <50961469+Developer024@users.noreply.github.com>
+---
+ .../examples/capture_replay_repro/xclipse.cpp | 303 ++++++++++++++++++
+ .../examples/capture_replay_repro/xclipse.md  |  48 +++
+ .../metal2vulkan-runtime/src/driver_bugs.rs   |  12 +
+ crates/metal2vulkan-runtime/src/floor.rs      |   3 +
+ .../src/tests/driver_bugs.rs                  |  30 +-
+ crates/metal2vulkan/src/cache/mod.rs          |   2 +-
+ 6 files changed, 396 insertions(+), 2 deletions(-)
+ create mode 100644 crates/metal2vulkan-devtools/examples/capture_replay_repro/xclipse.cpp
+ create mode 100644 crates/metal2vulkan-devtools/examples/capture_replay_repro/xclipse.md
+
+diff --git a/crates/metal2vulkan-devtools/examples/capture_replay_repro/xclipse.cpp b/crates/metal2vulkan-devtools/examples/capture_replay_repro/xclipse.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..76faa70cb06b24181cc289e44457349cfcb06eed
+--- /dev/null
++++ b/crates/metal2vulkan-devtools/examples/capture_replay_repro/xclipse.cpp
+@@ -0,0 +1,303 @@
++// SPDX-License-Identifier: GPL-2.0-or-later OR LGPL-3.0-or-later
++// A one-shot Android Vulkan reproducer. No window, firmware, or iDroid required.
++// Build with the NDK's aarch64-linux-android33-clang++ -std=c++17 -O2
++//   -static-libstdc++ xclipse.cpp -lvulkan -o xclipse-repro
++// Run each case in a new process. For example, compare "render off" with
++// "render on". The latter may lose the Vulkan device on an affected driver.
++// Exit status: 0 correct readback, 1 device lost or mismatch, 2 missing
++// capability, 3 invalid arguments or other Vulkan error.
++#include <vulkan/vulkan.h>
++
++#include <algorithm>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <ctime>
++#include <vector>
++
++static int fail(const char* call, VkResult result) {
++  fprintf(stderr, "%s failed: %s (%d)\n", call,
++          result == VK_ERROR_DEVICE_LOST ? "VK_ERROR_DEVICE_LOST" : "Vulkan error", int(result));
++  return result == VK_ERROR_DEVICE_LOST ? 1 : 3;
++}
++#define CHECK(call)             \
++  do {                          \
++    const VkResult r_ = (call); \
++    if (r_ != VK_SUCCESS)       \
++      return fail(#call, r_);   \
++  } while (0)
++static double ms() {
++  timespec t;
++  clock_gettime(CLOCK_MONOTONIC, &t);
++  return t.tv_sec * 1000. + t.tv_nsec / 1e6;
++}
++static int skip(const char* s) {
++  fprintf(stderr, "SKIP: %s\n", s);
++  return 2;
++}
++int main(int argc, char** argv) {
++  setbuf(stdout, nullptr);
++  const char* mode = argc >= 2 ? argv[1] : "";
++  const bool fill = !strcmp(mode, "fill"), copy = !strcmp(mode, "copy"),
++             clear = !strcmp(mode, "clear"), render = !strcmp(mode, "render");
++  if (argc != 3 || (!fill && !copy && !clear && !render) ||
++      (strcmp(argv[2], "on") && strcmp(argv[2], "off"))) {
++    fprintf(stderr, "usage: %s fill|copy|clear|render off|on\n", argv[0]);
++    return 3;
++  }
++  const bool replay = !strcmp(argv[2], "on");
++  VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
++  app.apiVersion = VK_API_VERSION_1_3;
++  VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
++  ci.pApplicationInfo = &app;
++  VkInstance ins;
++  CHECK(vkCreateInstance(&ci, nullptr, &ins));
++  uint32_t n = 0;
++  CHECK(vkEnumeratePhysicalDevices(ins, &n, nullptr));
++  if (!n)
++    return skip("no GPU");
++  std::vector<VkPhysicalDevice> gpus(n);
++  CHECK(vkEnumeratePhysicalDevices(ins, &n, gpus.data()));
++  const auto gpu = gpus.front();
++  VkPhysicalDeviceDriverProperties driver{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
++  VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &driver};
++  vkGetPhysicalDeviceProperties2(gpu, &props);
++  printf("%s id=%d driver=%#x %s\n", props.properties.deviceName, driver.driverID,
++         props.properties.driverVersion, driver.driverInfo);
++  if (props.properties.apiVersion < VK_API_VERSION_1_3)
++    return skip("requires Vulkan 1.3");
++  VkPhysicalDeviceVulkan13Features avail13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
++  VkPhysicalDeviceVulkan12Features avail{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
++                                         &avail13};
++  VkPhysicalDeviceFeatures2 f{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &avail};
++  vkGetPhysicalDeviceFeatures2(gpu, &f);
++  if (!avail.bufferDeviceAddress || !avail.bufferDeviceAddressCaptureReplay ||
++      (render && !avail13.dynamicRendering))
++    return skip("missing required Vulkan features");
++  vkGetPhysicalDeviceQueueFamilyProperties(gpu, &n, nullptr);
++  std::vector<VkQueueFamilyProperties> families(n);
++  vkGetPhysicalDeviceQueueFamilyProperties(gpu, &n, families.data());
++  uint32_t family = 0;
++  while (family < n && !(families[family].queueFlags & VK_QUEUE_GRAPHICS_BIT)) ++family;
++  if (family == n)
++    return skip("no graphics queue");
++  VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
++  float priority = 1;
++  qci.queueFamilyIndex = family;
++  qci.queueCount = 1;
++  qci.pQueuePriorities = &priority;
++  VkPhysicalDeviceVulkan13Features v13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
++  v13.dynamicRendering = render;
++  VkPhysicalDeviceVulkan12Features v12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, &v13};
++  v12.bufferDeviceAddress = VK_TRUE;
++  v12.bufferDeviceAddressCaptureReplay = replay;
++  VkDeviceCreateInfo dc{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &v12};
++  dc.queueCreateInfoCount = 1;
++  dc.pQueueCreateInfos = &qci;
++  VkDevice d;
++  CHECK(vkCreateDevice(gpu, &dc, nullptr, &d));
++  VkQueue q;
++  vkGetDeviceQueue(d, family, 0, &q);
++  VkPhysicalDeviceMemoryProperties mp;
++  vkGetPhysicalDeviceMemoryProperties(gpu, &mp);
++  auto type = [&](uint32_t bits, VkMemoryPropertyFlags need) {
++    for (uint32_t i = 0; i < mp.memoryTypeCount; i++)
++      if ((bits & (1u << i)) && ((mp.memoryTypes[i].propertyFlags & need) == need))
++        return i;
++    return UINT32_MAX;
++  };
++  constexpr uint32_t side = 256, bytes = side * side * 4;
++  // For image cases only the image is used by commands. The buffer models
++  // the pool allocation and gives us its device address for comparison.
++  VkImage image = VK_NULL_HANDLE;
++  VkImageView view = VK_NULL_HANDLE;
++  VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
++  VkMemoryRequirements ir{};
++  if (clear || render) {
++    VkImageCreateInfo ic{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
++    ic.imageType = VK_IMAGE_TYPE_2D;
++    ic.format = VK_FORMAT_R8G8B8A8_UNORM;
++    ic.extent = {side, side, 1};
++    ic.mipLevels = 1;
++    ic.arrayLayers = 1;
++    ic.samples = VK_SAMPLE_COUNT_1_BIT;
++    ic.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
++               VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
++    CHECK(vkCreateImage(d, &ic, nullptr, &image));
++    VkImageMemoryRequirementsInfo2 ii{VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2};
++    ii.image = image;
++    VkMemoryDedicatedRequirements dedicated{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS};
++    VkMemoryRequirements2 req{VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2, &dedicated};
++    vkGetImageMemoryRequirements2(d, &ii, &req);
++    if (dedicated.requiresDedicatedAllocation)
++      return skip("image requires a dedicated allocation");
++    ir = req.memoryRequirements;
++  }
++  VkBufferCreateInfo bc{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
++  bc.size = 16u << 20;
++  bc.flags = replay ? VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT : 0;
++  bc.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
++             VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
++  VkBuffer buf;
++  CHECK(vkCreateBuffer(d, &bc, nullptr, &buf));
++  VkMemoryRequirements br;
++  VkBufferMemoryRequirementsInfo2 bi{VK_STRUCTURE_TYPE_BUFFER_MEMORY_REQUIREMENTS_INFO_2};
++  bi.buffer = buf;
++  VkMemoryDedicatedRequirements bd{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS};
++  VkMemoryRequirements2 bq{VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2, &bd};
++  vkGetBufferMemoryRequirements2(d, &bi, &bq);
++  if (bd.requiresDedicatedAllocation)
++    return skip("buffer requires a dedicated allocation");
++  br = bq.memoryRequirements;
++  VkMemoryAllocateFlagsInfo af{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO};
++  af.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT |
++             (replay ? VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT : 0);
++  VkMemoryAllocateInfo ma{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, &af};
++  ma.memoryTypeIndex = type(image ? br.memoryTypeBits & ir.memoryTypeBits : br.memoryTypeBits,
++                            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
++  if (ma.memoryTypeIndex == UINT32_MAX)
++    return skip("no compatible memory");
++  const VkDeviceSize at = std::max<VkDeviceSize>(ir.alignment, 4096);
++  ma.allocationSize = std::max(br.size, at + ir.size);
++  VkDeviceMemory mem;
++  CHECK(vkAllocateMemory(d, &ma, nullptr, &mem));
++  CHECK(vkBindBufferMemory(d, buf, mem, 0));
++  VkBufferDeviceAddressInfo ai{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO};
++  ai.buffer = buf;
++  printf("mode=%s replay=%s address=%#llx offset=%#llx\n", mode, argv[2],
++         (unsigned long long)vkGetBufferDeviceAddress(d, &ai), (unsigned long long)at);
++  if (image) {
++    CHECK(vkBindImageMemory(d, image, mem, at));
++    VkImageViewCreateInfo iv{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
++    iv.image = image;
++    iv.viewType = VK_IMAGE_VIEW_TYPE_2D;
++    iv.format = VK_FORMAT_R8G8B8A8_UNORM;
++    iv.subresourceRange = range;
++    CHECK(vkCreateImageView(d, &iv, nullptr, &view));
++  }
++  // The first half receives the output. The second holds the input for copy.
++  // Both halves stay in ordinary host-coherent memory in both runs.
++  VkBuffer read;
++  bc.flags = 0;
++  bc.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
++  bc.size = 2 * bytes;
++  CHECK(vkCreateBuffer(d, &bc, nullptr, &read));
++  bi.buffer = read;
++  vkGetBufferMemoryRequirements2(d, &bi, &bq);
++  if (bd.requiresDedicatedAllocation)
++    return skip("readback buffer requires a dedicated allocation");
++  br = bq.memoryRequirements;
++  ma.pNext = nullptr;
++  ma.allocationSize = br.size;
++  ma.memoryTypeIndex = type(br.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
++                                                   VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
++  if (ma.memoryTypeIndex == UINT32_MAX)
++    return skip("no host-coherent memory");
++  VkDeviceMemory host;
++  CHECK(vkAllocateMemory(d, &ma, nullptr, &host));
++  CHECK(vkBindBufferMemory(d, read, host, 0));
++  void* ptr;
++  CHECK(vkMapMemory(d, host, 0, VK_WHOLE_SIZE, 0, &ptr));
++  memset(ptr, 0, bytes);
++  memset((char*)ptr + bytes, 255, bytes);
++  VkCommandPoolCreateInfo pc{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
++  pc.queueFamilyIndex = family;
++  VkCommandPool pool;
++  CHECK(vkCreateCommandPool(d, &pc, nullptr, &pool));
++  VkCommandBufferAllocateInfo ac{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
++  ac.commandPool = pool;
++  ac.commandBufferCount = 1;
++  VkCommandBuffer cmd;
++  CHECK(vkAllocateCommandBuffers(d, &ac, &cmd));
++  VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
++  CHECK(vkBeginCommandBuffer(cmd, &begin));
++  auto sync = [&](VkAccessFlags dst, VkPipelineStageFlags stage) {
++    VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
++    b.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
++    b.dstAccessMask = dst;
++    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, stage, 0, 1, &b, 0, nullptr, 0,
++                         nullptr);
++  };
++  if (image) {
++    VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
++    b.image = image;
++    b.subresourceRange = range;
++    b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++    b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
++    b.dstAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
++    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
++                         0, 0, nullptr, 0, nullptr, 1, &b);
++    VkClearColorValue white = {{1, 1, 1, 1}};
++    if (clear)
++      vkCmdClearColorImage(cmd, image, VK_IMAGE_LAYOUT_GENERAL, &white, 1, &range);
++    else {
++      VkRenderingAttachmentInfo att{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
++      att.imageView = view;
++      att.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
++      att.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
++      att.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
++      att.clearValue.color = white;
++      VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
++      ri.layerCount = 1;
++      ri.renderArea.extent = {side, side};
++      ri.colorAttachmentCount = 1;
++      ri.pColorAttachments = &att;
++      vkCmdBeginRendering(cmd, &ri);
++      vkCmdEndRendering(cmd);
++    }
++    sync(VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
++    VkBufferImageCopy region{};
++    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
++    region.imageExtent = {side, side, 1};
++    vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_GENERAL, read, 1, &region);
++  } else {
++    if (fill)
++      vkCmdFillBuffer(cmd, buf, at, bytes, 0xffffffff);
++    else {
++      VkBufferCopy from{bytes, at, bytes};
++      vkCmdCopyBuffer(cmd, read, buf, 1, &from);
++    }
++    sync(VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
++    VkBufferCopy to{at, 0, bytes};
++    vkCmdCopyBuffer(cmd, buf, read, 1, &to);
++  }
++  sync(VK_ACCESS_HOST_READ_BIT, VK_PIPELINE_STAGE_HOST_BIT);
++  CHECK(vkEndCommandBuffer(cmd));
++  VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
++  si.commandBufferCount = 1;
++  si.pCommandBuffers = &cmd;
++  const double start = ms();
++  VkResult result = vkQueueSubmit(q, 1, &si, VK_NULL_HANDLE);
++  const bool submitted = result == VK_SUCCESS;
++  if (submitted)
++    result = vkQueueWaitIdle(q);
++  const double elapsed = ms() - start;
++  bool ok = result == VK_SUCCESS;
++  if (ok)
++    for (unsigned i = 0; i < bytes; i++)
++      if (((unsigned char*)ptr)[i] != 255) {
++        printf("mismatch at %u\n", i);
++        ok = false;
++        break;
++      }
++  printf("queue %.3f ms, %s\n", elapsed,
++         result != VK_SUCCESS ? "FAILED" : (ok ? "PASS" : "WRONG DATA"));
++  if (submitted && result != VK_SUCCESS && result != VK_ERROR_DEVICE_LOST)
++    return fail("vkQueueWaitIdle", result);
++  vkUnmapMemory(d, host);
++  vkDestroyCommandPool(d, pool, nullptr);
++  if (view)
++    vkDestroyImageView(d, view, nullptr);
++  if (image)
++    vkDestroyImage(d, image, nullptr);
++  vkDestroyBuffer(d, buf, nullptr);
++  vkDestroyBuffer(d, read, nullptr);
++  vkFreeMemory(d, host, nullptr);
++  vkFreeMemory(d, mem, nullptr);
++  vkDestroyDevice(d, nullptr);
++  vkDestroyInstance(ins, nullptr);
++  if (result != VK_SUCCESS)
++    return fail(submitted ? "vkQueueWaitIdle" : "vkQueueSubmit", result);
++  return ok ? 0 : 1;
++}
+diff --git a/crates/metal2vulkan-devtools/examples/capture_replay_repro/xclipse.md b/crates/metal2vulkan-devtools/examples/capture_replay_repro/xclipse.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..560086b0556c63974febe456126faf83e8ed23f1
+--- /dev/null
++++ b/crates/metal2vulkan-devtools/examples/capture_replay_repro/xclipse.md
+@@ -0,0 +1,48 @@
++<!-- SPDX-License-Identifier: GPL-2.0-or-later OR LGPL-3.0-or-later -->
++# Vulkan capture/replay on Samsung Xclipse
++
++The standalone `xclipse.cpp` runs one comparison case per process using
++Android's Vulkan loader. It needs no Apple software, iDroid or window.
++It uses a 16 MiB buffer with a normal device address in both cases. The
++`on` case also requests buffer and allocation capture/replay flags, without
++requesting any particular address. For the image cases it binds a 256 by
++256 RGBA8 image at an aligned offset in that memory. Only the image is
++used by commands on the overlapping range. Readback always uses separate
++host-coherent memory. All cases check the returned bytes.
++
++## Run
++
++Use Android NDK r29 and a Vulkan 1.3 Android arm64 device. A failing case
++can lose the Vulkan device or briefly stall the display. Save other work
++first. Run the two cases separately so a lost device cannot affect the next
++case. With ANDROID_NDK set and one phone connected by USB, run in this folder:
++
++```sh
++cxx=$(echo "$ANDROID_NDK"/toolchains/llvm/prebuilt/*/bin/aarch64-linux-android33-clang++)
++"$cxx" -std=c++17 -O2 -static-libstdc++ xclipse.cpp -lvulkan -o xclipse-repro
++adb -d push xclipse-repro /data/local/tmp/idroid-xclipse-repro
++adb -d shell chmod 700 /data/local/tmp/idroid-xclipse-repro
++adb -d shell timeout 8 /data/local/tmp/idroid-xclipse-repro render off
++adb -d shell timeout 8 /data/local/tmp/idroid-xclipse-repro render on
++```
++
++Replace `render` with `clear` for a transfer clear, or `fill` and `copy`
++for buffer-only controls. Exit 0 means the data matched. Exit 1 means
++device loss or a mismatch, 2 means missing capabilities, and 3 means
++invalid arguments or another Vulkan error. A shell timeout is inconclusive.
++
++## Observed result
++
++Galaxy Z Flip7, Android 16, Xclipse 950, Samsung proprietary driver
++24.0.555 (f23b0cfde), driver ID 21. Buffer fill and copy passed both
++ways. Both `clear` and `render` passed with capture/replay off and returned
++`VK_ERROR_DEVICE_LOST` at `vkQueueWaitIdle` with it on. Neither image
++case uses a shader. This test does not distinguish a fault during clear
++from a fault during readback.
++
++The iDroid HomeView 27.3 compositor on this device stalled on the first
++frames with capture/replay enabled. Disabling only the optional feature
++restored the clock and app grid. Other Samsung driver versions have not
++been tested. There is no known fixed version. When verifying a future
++driver, run the standalone comparison on that driver before narrowing the
++workaround.
+diff --git a/crates/metal2vulkan-runtime/src/driver_bugs.rs b/crates/metal2vulkan-runtime/src/driver_bugs.rs
+index 37f9667402b87e7b76f4503edf83fbcbb011cd0b..53f166ee29dfa8e06f38ce88a37f667dd3ae7d6f 100644
+--- a/crates/metal2vulkan-runtime/src/driver_bugs.rs
++++ b/crates/metal2vulkan-runtime/src/driver_bugs.rs
+@@ -463,6 +463,18 @@ const ROWS: &[Row] = rows! {
+         repro: "https://github.com/steelbrain/metal2vulkan/issues/154",
+         dies: "each_row_applies_to_its_own_driver_alone",
+     },
++    // Samsung's proprietary driver: on Xclipse 950 (24.0.555) a GPU image backed
++    // by a capture/replay allocation can lose the device on clear and readback.
++    // The same test passes with ordinary buffer device addresses. In HomeView
++    // the compositor stalls on its first frames and the driver reports a GPU
++    // fault. No fixed driver version is known. Keep the range open until one
++    // is verified. This entry does not cover RADV on the same hardware.
++    DriverBug {
++        bug: DriverBug::CaptureReplay,
++        driver: vk::DriverId::SAMSUNG_PROPRIETARY,
++        versions: 0..,
++        repro: "crates/metal2vulkan-devtools/examples/capture_replay_repro/xclipse.cpp",
++    },
+     // Qualcomm's proprietary driver: pool allocations made with
+     // `VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` fail with
+     // `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS` after sustained texture/buffer churn (suspected
+diff --git a/crates/metal2vulkan-runtime/src/floor.rs b/crates/metal2vulkan-runtime/src/floor.rs
+index 1aaafa0d76ccab2153749d8d35f56d7f5a960744..0975cd020bbf6ccd8e5a59c9be2058e156162bc9 100644
+--- a/crates/metal2vulkan-runtime/src/floor.rs
++++ b/crates/metal2vulkan-runtime/src/floor.rs
+@@ -1628,6 +1628,9 @@ pub enum DriverBug {
+     /// fault with the same answer: devices are reported lost there, reading an address with the low
+     /// 40 bits of ordinary memory's and the upper bits of the range that memory made with the flag
+     /// has to itself. No minimal repro shows it, and that the flag causes it is inferred.
++    ///
++    /// Samsung's proprietary driver at all versions, measured on Xclipse 950 at
++    /// 24.0.555: image operations on a capture/replay allocation lose the device.
+     CaptureReplay,
+     /// Intel's driver for Windows (`VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS`), from 101.2140, where
+     /// it was measured on a UHD Graphics 630, with no fixed version known: a `vkCmdCopyImage` of a
+diff --git a/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs b/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs
+index 423fe5f55a693a849c0c1417ad63fe57343ed8a9..19b60b92f5cf88265928bae162b71b98e6672eb2 100644
+--- a/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs
++++ b/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs
+@@ -9,6 +9,29 @@ use crate::driver_bugs::{applying, applying_to};
+ use crate::floor::DriverBug;
+ use crate::texture::{misread_pitch, SLICE_BYTES, SLICE_TEXELS};
+ 
++const SAMSUNG_24_0_555: u32 = vk::make_api_version(0, 24, 0, 555);
++
++#[test]
++fn samsung_capture_replay_covers_every_version_of_the_proprietary_driver() {
++    for version in [
++        0,
++        SAMSUNG_24_0_555 - 1,
++        SAMSUNG_24_0_555,
++        SAMSUNG_24_0_555 + 1,
++        u32::MAX,
++    ] {
++        for info in [b"".as_slice(), b"another driver build"] {
++            assert_eq!(
++                applying_to(vk::DriverId::SAMSUNG_PROPRIETARY, version, info),
++                [DriverBug::CaptureReplay]
++            );
++            for driver in [vk::DriverId::MESA_RADV, vk::DriverId::ARM_PROPRIETARY] {
++                assert!(!applying_to(driver, version, info).contains(&DriverBug::CaptureReplay));
++            }
++        }
++    }
++}
++
+ #[test]
+ fn secondary_in_dynamic_rendering_bug_range() {
+     let driver = vk::DriverId::IMAGINATION_PROPRIETARY;
+@@ -96,7 +119,7 @@ const NVIDIA_580: u32 = nvidia(580, 0, 0);
+ 
+ /// The rows a driver of ID `driver` holds at `version`: the pipeline-library row on AMD's
+ /// open-source (AMDVLK) and proprietary drivers, the linear plane pitch row on RADV and the
+-/// capture-replay rows on NVIDIA's and AMD's proprietary drivers and Intel's for Windows, each at
++/// capture-replay rows on NVIDIA's, AMD's and Samsung's proprietary drivers and Intel's for Windows, each at
+ /// every version; the opaque surface compression row on NVIDIA's in [`NVIDIA_COMPRESSED`] and the
+ /// alias compression row from [`NVIDIA_580`] on, and the quantize row below [`NVIDIA_581_29`]; the
+ /// multisample stencil and format copy rows and the plane resolve row on Intel's for Windows from
+@@ -151,6 +174,7 @@ fn rows_of(driver: vk::DriverId, version: u32, info: &[u8]) -> &'static [DriverB
+                 ],
+             }
+         }
++        vk::DriverId::SAMSUNG_PROPRIETARY => &[DriverBug::CaptureReplay],
+         vk::DriverId::AMD_OPEN_SOURCE => &[DriverBug::PipelineLibraries],
+         vk::DriverId::AMD_PROPRIETARY => &[DriverBug::PipelineLibraries, DriverBug::CaptureReplay],
+         vk::DriverId::MESA_RADV => &[DriverBug::LinearPlanePitch],
+@@ -237,6 +261,9 @@ fn rows_of(driver: vk::DriverId, version: u32, info: &[u8]) -> &'static [DriverB
+ fn each_row_applies_to_its_own_driver_alone() {
+     let versions = [
+         0,
++        SAMSUNG_24_0_555 - 1,
++        SAMSUNG_24_0_555,
++        SAMSUNG_24_0_555 + 1,
+         AMDVLK_2025_Q2_1 - 1,
+         AMDVLK_2025_Q2_1,
+         AMDVLK_2025_Q2_1 + 1,
+@@ -289,6 +316,7 @@ fn each_row_applies_to_its_own_driver_alone() {
+     let named = [
+         vk::DriverId::AMD_OPEN_SOURCE,
+         vk::DriverId::MESA_RADV,
++        vk::DriverId::SAMSUNG_PROPRIETARY,
+         vk::DriverId::AMD_PROPRIETARY,
+         vk::DriverId::NVIDIA_PROPRIETARY,
+         vk::DriverId::ARM_PROPRIETARY,
+diff --git a/crates/metal2vulkan/src/cache/mod.rs b/crates/metal2vulkan/src/cache/mod.rs
+index a75b50f0d4893592201937a6ffa89ffa1cfec7fa..4ff0a2423aec66403fd9785687c9e6e036486387 100644
+--- a/crates/metal2vulkan/src/cache/mod.rs
++++ b/crates/metal2vulkan/src/cache/mod.rs
+@@ -90,7 +90,7 @@ pub const ARTIFACT_FORMAT_VERSION: u32 = 669;
+ /// changes no behaviour, and then updates that hash alone with the commit saying why, or changes
+ /// behaviour and also bumps this version. The commit that bumps it says what changed; this comment
+ /// keeps no history.
+-pub const RUNTIME_VERSION: u32 = 2749;
++pub const RUNTIME_VERSION: u32 = 2750;
+ 
+ /// Writes a digest as lowercase hex.
+ pub(crate) fn write_hex(f: &mut fmt::Formatter<'_>, name: &str, hash: &Hash256) -> fmt::Result {

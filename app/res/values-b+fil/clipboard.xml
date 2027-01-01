@@ -9,5 +9,4 @@
     <string name="clip_long">Lumampas ang text sa 4087 UTF-8 byte</string>
     <string name="clip_long_mac">Lumampas ang text sa 65,534 UTF-8 byte</string>
     <string name="clip_title">Clipboard</string>
-    <string name="clip_detail">Maglipat ng plain text sa pamamagitan ng iDroid Assistant</string>
 </resources>

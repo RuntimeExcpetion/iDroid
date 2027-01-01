@@ -10,13 +10,11 @@
     <string name="status_failed_phantom">Kemungkinan dihentikan oleh had 32 proses anak Android. Angkat had tersebut dalam Pilihan pembangun atau dengan ADB.</string>
 
     <!-- The first-run guide (SetupActivity). -->
-    <string name="setup_step">Langkah %1$d daripada %2$d</string>
     <string name="next">Seterusnya</string>
     <string name="back">Kembali</string>
     <string name="retry">Semak semula</string>
 
     <string name="welcome_title">Selamat datang ke iDroid</string>
-    <string name="welcome_body">iDroid menjalankan iOS, sistem pengendalian untuk iPhone, di dalam aplikasi ini.</string>
     <string name="welcome_note">Perisian tegar dimuat turun dari pelayan Apple dan disediakan sekali; anda boleh meninggalkan aplikasi buat sementara waktu. Ia adalah perisian Apple: dengan memuat turunnya anda bersetuju untuk menggunakannya di bawah lesen Apple.</string>
     <string name="welcome_start">Mula</string>
     <string name="welcome_choose">Pilih apa yang hendak dijalankan. Yang lain boleh ditambah kemudian, dalam Tetapan.</string>
@@ -36,17 +34,14 @@
     <string name="device_kernel_bad_pac">Kernel dengan ciri PAC yang diperlukan tidak ditemui.</string>
     <string name="device_memory">Memori</string>
     <string name="device_memory_supported">%1$s disokong. Kami mengesyorkan 8 GB.</string>
-    <string name="device_memory_experimental">Sokongan untuk %1$s adalah eksperimental. Aktifkan pengembangan memori jika tersedia. Android mungkin menghentikan iOS apabila memori berkurangan.</string>
     <string name="device_memory_low">%1$s: 8 GB disyorkan. iOS mungkin menjadi perlahan, atau Android mungkin menghentikannya.</string>
     <string name="device_storage">Storan kosong</string>
     <string name="device_storage_ok">%1$s kosong</string>
     <string name="device_storage_low">%1$s kosong: %2$s diperlukan. Kosongkan sedikit ruang, kemudian semak semula.</string>
     <string name="device_storage_local">%1$s kosong: mencukupi untuk memasang daripada IPSW pada telefon. Memuat turunnya memerlukan %2$s.</string>
     <string name="device_storage_installed">%1$s kosong (perisian tegar telah dipasang)</string>
-    <string name="device_unsupported">Peranti ini tidak boleh menjalankan iOS.</string>
 
     <string name="gpu_title">Grafik</string>
-    <string name="gpu_body">iOS melukis menggunakan GPU peranti ini. Peranti yang GPU-nya tidak boleh melukis untuk iOS tidak disokong.</string>
     <string name="gpu_checking">Menyemak GPU…</string>
     <string name="gpu_ok">GPU boleh melukis untuk iOS.</string>
     <string name="gpu_experimental">Sokongan GPU eksperimental (PanVK): GPU boleh melukis untuk iOS.</string>
@@ -70,12 +65,9 @@
     <string name="phantom_on">Had belum disahkan</string>
     <string name="phantom_adb_verify">Sudah menggunakan ADB? Semak had dengan arahan di bawah. Jika ia memaparkan max_phantom_processes=2147483647, ketik “%1$s”, walaupun amaran masih ada.</string>
     <string name="phantom_not_needed">Versi Android ini tidak mempunyai had sedemikian.</string>
-    <string name="phantom_steps">Dua langkah dalam tetapan Android mengangkat had tersebut, tanpa komputer. Langkah pertama sahaja tidak mencukupi.</string>
     <string name="phantom_step1">Langkah 1 daripada 2: paparkan Pilihan pembangun</string>
     <string name="phantom_step2">Langkah 2 daripada 2: hidupkan suis</string>
-    <string name="phantom_step_next">Lakukan sekarang</string>
     <string name="phantom_step_skip">Langkau jika sudah kelihatan</string>
-    <string name="phantom_step_done">Selesai</string>
     <string name="phantom_other_way">Tiada suis sedemikian, atau sudah dilakukan dari komputer?</string>
     <string name="phantom_how_settings">Ketik butang di bawah. Jauh di bawah senarai, hidupkan <b>Lumpuhkan sekatan proses anak</b>. Kemudian kembali ke sini.</string>
     <string name="phantom_how_devoptions">Ketik butang di bawah. Dalam <b>Perihal telefon</b>, cari <b>Nombor binaan</b> (selalunya di bahagian bawah, pada Samsung di bawah Maklumat perisian, pada sesetengah telefon: versi OS) dan ketiknya tujuh kali. Android mungkin meminta PIN anda. Kemudian kembali ke sini untuk langkah 2.</string>
@@ -96,7 +88,6 @@
 
     <string name="firmware_title">Perisian tegar iOS</string>
     <string name="firmware_body">%5$s %1$s (%2$s) untuk %3$s, dari pelayan Apple: %4$s untuk dimuat turun, hanya bahagian yang digunakan oleh iDroid.</string>
-    <string name="firmware_installed">Perisian tegar telah dipasang.</string>
     <string name="firmware_metered">Ini ialah sambungan bermeter (data mudah alih?). Saiz muat turun ialah %1$s.</string>
     <string name="firmware_download">Muat turun</string>
     <string name="firmware_pause">Jeda</string>
@@ -105,6 +96,7 @@
     <string name="firmware_speed">%1$s/s · kira-kira %2$s lagi</string>
     <string name="firmware_connecting">Menyambung ke Apple…</string>
     <string name="firmware_waiting">Sambungan terputus. Mencuba lagi dalam %1$d s…</string>
+    <string name="firmware_waiting_wifi">Menunggu Wi-Fi: sambungan ini bermeter. Untuk tetap menggunakannya, ketik “Jeda”, kemudian “%1$s”.</string>
     <string name="firmware_verifying">Menyemak muat turun…</string>
     <string name="firmware_paused">Dijeda</string>
     <string name="firmware_cancel">Batalkan muat turun</string>
@@ -113,7 +105,8 @@
     <string name="firmware_error">Muat turun gagal: %1$s</string>
     <string name="firmware_no_space">Storan kosong tidak mencukupi</string>
     <string name="firmware_downloaded">Perisian tegar telah dimuat turun dan disemak.</string>
-    <string name="install_body">Kini ia dinyahpadatkan dan disediakan pada peranti ini: beberapa minit. Anda boleh meninggalkan aplikasi; pastikan peranti dicas.</string>
+    <string name="install_body">Kini ia dinyahpadatkan dan disediakan pada peranti ini: beberapa minit.</string>
+    <string name="install_leave">Anda boleh meninggalkan aplikasi; pastikan peranti dicas.</string>
     <string name="install_starting">Memulakan…</string>
     <string name="install_system">Menyahpadatkan sistem</string>
     <string name="install_cryptex">Menyahpadatkan cache kongsi</string>
@@ -136,22 +129,26 @@
     <string name="staging_changed">Peranti yang dipilih atau pemasangannya telah berubah. Tiada apa yang dipadamkan.</string>
     <string name="staging_failed">Sesetengah fail sementara masih tinggal. Cuba kosongkannya semula.</string>
 
-
     <string name="first_boot_title">Permulaan pertama</string>
-    <string name="first_boot_body">Permulaan pertama iOS membina pendaftaran aplikasi dan Skrin Utamanya. Ia mengambil masa <b>kira-kira seminit</b>. Permulaan seterusnya lebih pantas.\n\n• Biarkan iDroid terbuka dan skrin menyala. Jangan leretkannya keluar dari aplikasi terkini: ia boleh mengganggu persediaan.\n• Lebih baik sambil dicas: ia menggunakan pemproses dengan intensif.\n• Gerak isyarat kembali Android dari tepi kiri ialah kembali iOS. Kekunci kelantangan ialah milik iPhone.</string>
-    <string name="first_boot_body_mac">Permulaan pertama macOS but ke LoginWindow dan membina sesi desktop. Ia mengambil masa <b>kira-kira seminit</b>. Permulaan seterusnya lebih pantas.\n\n• Log masuk di LoginWindow dengan akaun <b>darwin</b> dan kata laluan awal <b>darwin</b>.\n• Sentuhan berfungsi terus pada skrin secara lalai. Tarik ke bawah (atau ketik) tab takuk kecil di tengah atas untuk membuka bar Mac dan bertukar secara langsung antara sentuhan asli dan mod <b>Pad jejak</b> (satu jari menggerakkan penuding, ketik untuk klik, tahan setengah saat kemudian luncur untuk seret, dua jari untuk klik kanan atau tatal).\n• Buka papan kekunci Android dan kekunci pengubah Mac dari bar atas atau butang terapung <b>⌨</b> di penjuru kanan bawah (yang boleh disembunyikan dalam Tetapan).\n• Biarkan iDroid terbuka dan skrin menyala. Lebih baik sambil dicas: ia menggunakan pemproses dengan intensif.</string>
+    <string name="first_boot_body">Permulaan pertama iOS membina pendaftaran aplikasi dan Skrin Utamanya. Ia mengambil masa <b>kira-kira seminit</b>. Permulaan seterusnya lebih pantas.</string>
+    <string name="first_boot_keep_open">Biarkan iDroid terbuka dan skrin menyala. Jangan leretkannya keluar dari aplikasi terkini: ia boleh mengganggu persediaan.</string>
+    <string name="first_boot_power">Lebih baik sambil dicas: ia menggunakan pemproses dengan intensif.</string>
+    <string name="first_boot_back">Gerak isyarat kembali Android dari tepi kiri ialah kembali iOS. Kekunci kelantangan ialah milik iPhone.</string>
+    <string name="first_boot_body_mac">Permulaan pertama macOS but ke LoginWindow dan membina sesi desktop. Ia mengambil masa <b>kira-kira seminit</b>. Permulaan seterusnya lebih pantas.</string>
+    <string name="first_boot_mac_login">Log masuk di LoginWindow dengan akaun <b>darwin</b> dan kata laluan awal <b>darwin</b>.</string>
+    <string name="first_boot_mac_touch">Sentuhan berfungsi terus pada skrin secara lalai. Tarik ke bawah (atau ketik) tab takuk kecil di tengah atas untuk membuka bar Mac dan bertukar secara langsung antara sentuhan asli dan mod <b>Pad jejak</b> (satu jari menggerakkan penuding, ketik untuk klik, tahan setengah saat kemudian luncur untuk seret, dua jari untuk klik kanan atau tatal).</string>
+    <string name="first_boot_mac_keyboard">Buka papan kekunci Android dan kekunci pengubah Mac dari bar atas atau butang terapung <b>⌨</b> di penjuru kanan bawah (yang boleh disembunyikan dalam Tetapan).</string>
+    <string name="first_boot_mac_open">Biarkan iDroid terbuka dan skrin menyala. Lebih baik sambil dicas: ia menggunakan pemproses dengan intensif.</string>
     <string name="first_boot_start">Mulakan iOS</string>
     <string name="first_boot_no_firmware">Perisian tegar belum dipasang lagi.</string>
 
     <string name="minutes">%1$d min</string>
     <string name="hours_minutes">%1$d j %2$d min</string>
-    <string name="seconds">kurang daripada seminit</string>
 
     <string name="notification_channel">Muat turun perisian tegar</string>
     <string name="notification_title">Memuat turun perisian tegar iOS</string>
     <!-- Installing an IPA file shared to iDroid or opened with it (InstallActivity, Installer). -->
     <string name="ipa_pick">Pasang IPA</string>
-    <string name="ipa_pick_detail">Pilih fail .ipa atau .tipa tempatan untuk dipasang dalam %1$s</string>
     <string name="share_install">iDroid Assistant</string>
     <string name="folder_title">Folder Android yang dikongsi</string>
     <string name="folder_detail">Pilih folder untuk akses baca sahaja oleh aplikasi iOS, kemudian sambung dalam iDroid Assistant. Salinan yang dimuat turun kekal dalam iOS.</string>
@@ -198,7 +195,6 @@
     <string name="local_cancel">Batalkan penyediaan</string>
     <string name="local_hint">Pilih IPSW asal iPhone 14 daripada storan tempatan. Permintaan kunci Apple yang kecil mungkin masih diperlukan.</string>
 
-
     <!-- The settings (SettingsActivity), from a long press on the app's icon. -->
     <string name="settings_title">Tetapan</string>
 <string name="settings_search_hint">Cari tetapan</string>
@@ -206,22 +202,17 @@
     <string name="settings_version">Versi %1$s</string>
     <string name="settings_update">Semak kemas kini</string>
     <string name="settings_beta">Binaan beta</string>
-    <string name="settings_beta_detail">Turut tawarkan binaan kod terkini, dibuat pada setiap perubahan</string>
     <string name="settings_beta_note">Binaan beta diterbitkan tanpa diuji. Apabila dimatikan, versi yang dipasang kekal sehingga keluaran seterusnya: Android tidak memasang versi lebih lama di atas versi lebih baharu.</string>
     <string name="settings_language">Bahasa</string>
     <string name="settings_language_app">Bahasa aplikasi</string>
     <string name="settings_language_system">Lalai sistem</string>
-    <string name="settings_language_note">Antara muka iDroid menggunakan bahasa ini.</string>
     <string name="settings_language_guest">Bahasa sistem tetamu</string>
     <string name="settings_language_guest_system">Ikut Android</string>
-    <string name="settings_language_guest_note">Sistem tetamu menggunakan bahasa ini pada but seterusnya.</string>
     <string name="settings_appearance">Penampilan</string>
     <string name="settings_theme">Tema</string>
     <string name="theme_system">Ikut sistem</string>
     <string name="theme_light">Cerah</string>
     <string name="theme_dark">Gelap</string>
-    <string name="settings_color_style">Warna dinamik</string>
-    <string name="settings_color_style_detail">Gunakan warna kertas dinding (Monet) dan bukannya hijau lalai</string>
     <string name="settings_device">Peranti</string>
     <string name="settings_cat_display">Paparan dan grafik</string>
     <string name="settings_cat_controls">Navigasi dan input</string>
@@ -231,60 +222,38 @@
     <string name="settings_cat_about">Perihal dan kemas kini</string>
     <string name="settings_advanced">Lanjutan</string>
     <string name="settings_download_connections">Sambungan muat turun perisian tegar</string>
-    <string name="settings_download_connections_help">Pelayan Apple hanya memberikan kelajuan tertentu bagi setiap sambungan, jadi perisian tegar diambil melalui beberapa julat serentak. Gunakan satu sambungan jika rangkaian menyekat atau memperlahankan muat turun selari. Lebih sedikit sambungan menggunakan kurang CPU, memori dan bateri tetapi mungkin memuat turun lebih perlahan. Perubahan berkuat kuasa apabila muat turun seterusnya bermula; jika ada yang sedang berjalan, jeda dan teruskan.</string>
+    <string name="firmware_connections_hint">Gunakan satu sambungan jika rangkaian menyekat atau memperlahankan muat turun selari.</string>
     <string name="settings_download_connections_one">1 sambungan</string>
     <string name="settings_download_connections_many">%1$d sambungan</string>
-    <string name="settings_device_current">sedang berjalan</string>
     <string name="settings_device_switch">Tukar kepada %1$s?</string>
     <string name="settings_device_switch_detail">%1$s dimatikan; apa yang ada padanya tetap disimpan. Peranti yang belum mempunyai perisian tegar akan memuat turunnya sendiri dahulu.</string>
     <string name="settings_nav_bar">Bar navigasi Android</string>
     <string name="settings_nav_bar_on">Kekal dipaparkan di bawah skrin, supaya leretan ke atas dari tepi bawah sentiasa sampai ke iOS</string>
-    <string name="settings_nav_bar_off">Disembunyikan; leretan dari tepi bawah boleh memaparkannya semula</string>
     <string name="settings_status_room">Ruang untuk leretan bar status Android</string>
-    <string name="settings_status_room_on">Jalur di bahagian atas dibiarkan untuk Android, supaya leretan dan ketikan di tepi atas iOS kurang berkemungkinan diambil oleh Android</string>
-    <string name="settings_status_room_off">Gambar sampai ke tepi atas; leretan bar status Android boleh mengambil leretan dan ketikan di sana</string>
     <string name="settings_bottom_room">Ruang untuk gerak isyarat bawah Android</string>
-    <string name="settings_bottom_room_on">Jalur hitam di bahagian bawah dibiarkan untuk Android semasa barnya disembunyikan, supaya leretan ke atas dari tepi bawah iOS mengelakkan Skrin Utama Android</string>
-    <string name="settings_bottom_room_off">Gambar sampai ke tepi bawah; leretan Skrin Utama Android boleh mengambil leretan ke atas di sana</string>
     <string name="settings_right_edge_home">Gerak isyarat kembali tepi kanan ke Skrin Utama</string>
-    <string name="settings_right_edge_home_on">Meleret masuk dari tepi kanan Android menekan Skrin Utama iOS dan bukannya sampai ke iOS</string>
-    <string name="settings_right_edge_home_off">Leretan tepi kanan dikecualikan daripada Kembali Android dan dimajukan ke iOS</string>
     <string name="settings_pin_screen">Sematkan skrin untuk menyekat gerak isyarat Android</string>
-    <string name="settings_pin_screen_on">Meminta Penyematan Skrin Android apabila dibuka, menyekat leretan Utama, Terkini dan lorek pemberitahuan Android</string>
-    <string name="settings_pin_screen_off">Gerak isyarat sistem Android kekal aktif di tepi atas dan bawah</string>
     <string name="location_access">Kebenaran lokasi Android</string>
-    <string name="location_allowed">Dibenarkan. Setiap aplikasi juga memerlukan kebenaran dalam tetamu.</string>
-    <string name="location_denied">Mati. Untuk menggunakan lokasi anda dalam Peta, buka Kebenaran → Lokasi dan benarkan akses semasa menggunakan iDroid.</string>
     <string name="settings_audio_effects">Kesan audio sistem</string>
-    <string name="settings_audio_effects_on">Halakan audio tetamu melalui pengadun biasa supaya peranti boleh menggunakan kesan sistem (cth. Dolby Atmos / audio ruang, jika disokong oleh peranti dan fon kepala anda), yang mungkin meningkatkan kualiti bunyi. Matikan jika anda perasan masalah penyegerakan haptik.</string>
-    <string name="settings_audio_effects_off">Laluan kependaman rendah (lalai), mengekalkan nada dering dan getaran dalam segerak</string>
     <string name="settings_camera">Kamera iPhone</string>
-    <string name="settings_camera_detail">Matikan untuk mengurangkan penggunaan memori dan GPU apabila anda tidak memerlukan kamera. Berkuat kuasa apabila iOS dimulakan semula nanti.</string>
+    <string name="settings_camera_detail">Matikan untuk mengurangkan penggunaan memori dan GPU apabila anda tidak memerlukan kamera.</string>
     <string name="bluetooth_permission_off">Untuk menemui peranti Bluetooth dalam iOS, benarkan Peranti berdekatan dalam kebenaran aplikasi Android untuk iDroid, kemudian hidupkan semula Bluetooth dalam iOS.</string>
     <string name="camera_permission_off">Benarkan akses kamera dalam tetapan aplikasi Android iDroid.</string>
     <string name="camera_wide">Utamakan ultra lebar</string>
-    <string name="camera_wide_detail">Gunakan paparan terluas apabila kamera belakang iPhone dibuka nanti. Label zum dalam iOS kekal sama.</string>
     <string name="settings_pip">Gambar dalam gambar</string>
     <string name="settings_pip_on">Paparkan %1$s dalam tetingkap kecil apabila anda kembali ke Skrin Utama Android</string>
     <string name="stop_on_remove">Matikan iOS apabila dileret</string>
     <string name="stop_on_remove_detail">Meleret iPhone keluar dari Aplikasi Terkini Android menamatkan sesi ini. Kerja yang belum disimpan mungkin hilang. Kembali ke Skrin Utama mengekalkannya berjalan.</string>
-    <string name="settings_pip_off">Hantar %1$s ke latar belakang apabila anda kembali ke Skrin Utama Android</string>
     <string name="settings_watch_charger">Jam pada pengecasnya</string>
     <string name="settings_watch_charger_on">Mengecas dengan telefon ini, dan memaparkan mod Meja Malam apabila dibiarkan</string>
-    <string name="settings_watch_charger_off">Pada pergelangan tangan, berjalan dengan baterinya</string>
     <string name="settings_serial">Nombor siri</string>
-    <string name="settings_serial_default">%1$s (lalai)</string>
-    <string name="settings_serial_detail">Dilaporkan kepada %1$s (Tetapan › Umum › Perihal). Huruf dan digit sahaja; biarkan kosong untuk lalai (%2$s). Berkuat kuasa selepas memulakan semula %1$s.</string>
+    <string name="settings_serial_detail">Dilaporkan kepada %1$s (Tetapan › Umum › Perihal). Huruf dan digit sahaja; biarkan kosong untuk lalai (%2$s).</string>
     <string name="settings_serial_random">Rawak</string>
     <string name="settings_serial_invalid">Gunakan 1–32 huruf atau digit ASCII.</string>
-    <string name="settings_serial_saved">Nombor siri disimpan. Mulakan semula %1$s untuk digunakan.</string>
     <string name="settings_serial_failed">Tidak dapat menyimpan nombor siri: %1$s</string>
     <string name="settings_serial_restart">Mulakan semula %1$s sekarang?</string>
-    <string name="settings_serial_restart_detail">Nombor siri baharu berkuat kuasa pada but seterusnya. Memulakan semula %1$s akan mematikan sesi yang sedang berjalan.</string>
-    <string name="settings_serial_restart_now">Mulakan semula</string>
     <string name="settings_device_busy">Perisian tegar sedang dimuat turun atau dipasang. Jedakannya atau biarkan ia selesai dahulu.</string>
     <string name="settings_delete_system">Padam sistem</string>
-    <string name="settings_delete_system_detail">Kosongkan storan yang digunakan oleh sistem yang dipasang</string>
     <string name="settings_delete_system_choose">Padam sistem yang mana?</string>
     <string name="settings_delete_system_confirm">Padam %1$s milik %2$s?</string>
     <string name="settings_delete_system_confirm_detail">Aplikasi dan datanya akan dipadamkan bersamanya. Untuk menggunakan %1$s semula, perisian tegarnya dimuat turun dan disediakan semula.</string>
@@ -294,54 +263,47 @@
     <string name="settings_delete_system_failed">Tidak semua bahagian sistem dapat dipadamkan.</string>
     <string name="settings_delete_system_installing">Aplikasi sedang dipasang. Cuba lagi apabila selesai.</string>
     <string name="settings_shutdown_all">Matikan semua contoh</string>
-    <string name="settings_shutdown_all_detail">Hentikan setiap sistem iDroid yang sedang berjalan dan tutup aplikasi untuk mengosongkan memorinya</string>
     <string name="settings_shutdown_all_confirm">Matikan semua contoh?</string>
     <string name="settings_shutdown_all_confirm_detail">Setiap sistem iDroid yang sedang berjalan berhenti dan aplikasi ditutup. Aplikasi dan data yang dipasang tetap disimpan.</string>
     <string name="settings_shutdown_all_action">Matikan</string>
     <string name="settings_mac_touch">Input sentuhan macOS</string>
     <string name="settings_mac_touchscreen">Skrin sentuh asli</string>
     <string name="settings_mac_trackpad">Pad jejak</string>
+    <string name="settings_mac_trackpad_hint">1 jari gerak · Ketuk untuk klik · 2 jari klik kanan &amp; skrol</string>
     <string name="settings_mac_touch_external">Apabila macOS dipaparkan pada skrin luaran, peranti ini bertindak sebagai pad jejak.</string>
     <string name="settings_mac_keyboard_button">Butang papan kekunci terapung</string>
-    <string name="settings_mac_keyboard_button_detail">Paparkan butang ⌨ di penjuru kanan bawah. Anda masih boleh membuka papan kekunci dari bar atas apabila pemegangnya diaktifkan; menyembunyikan kedua-duanya memerlukan pengaktifan semula satu daripadanya dalam Tetapan.</string>
     <string name="settings_mac_top_handle">Pemegang tarik turun pintasan atas</string>
-    <string name="settings_mac_top_handle_detail">Paparkan pemegang bar pintasan tarik turun di tengah atas bar menu. Menyembunyikan kedua-dua pemegang ini dan butang papan kekunci terapung memerlukan pengaktifan semula satu daripadanya dalam Tetapan untuk membuka papan kekunci atas skrin.</string>
     <string name="mac_bar_handle_desc">Buka bar kawalan Mac</string>
     <string name="settings_mac_resolution">Resolusi paparan</string>
     <string name="settings_mac_resolution_auto_detail">Auto (%1$s)</string>
     <string name="settings_mac_resolution_desktop_override">Diganti oleh Desktop pada komputer</string>
     <string name="settings_refresh">Kadar segar semula</string>
     <string name="settings_refresh_auto">Auto</string>
-    <string name="settings_refresh_auto_detail">Auto: melukis sepantas skrin ini menyegar semula</string>
+    <string name="settings_refresh_auto_detail">Melukis sepantas skrin ini menyegar semula</string>
     <string name="settings_refresh_60">60 Hz</string>
-    <string name="settings_refresh_60_detail">60 Hz: pergerakan lebih stabil dan penggunaan bateri lebih rendah</string>
+    <string name="settings_refresh_60_detail">Pergerakan lebih stabil dan penggunaan bateri lebih rendah</string>
     <string name="settings_refresh_30">30 Hz (peranti kelas rendah)</string>
-    <string name="settings_refresh_30_detail">30 Hz: beban paling ringan untuk pemproses yang perlahan</string>
+    <string name="settings_refresh_30_detail">Beban paling ringan untuk pemproses yang perlahan</string>
     <string name="settings_gpu_driver">Pemacu GPU</string>
     <string name="settings_gpu_driver_auto">Auto</string>
     <string name="settings_gpu_driver_turnip">Turnip</string>
     <string name="settings_gpu_driver_panvk">PanVK</string>
     <string name="settings_gpu_driver_system">Sistem</string>
     <string name="settings_turnip_mode">Mod GPU Turnip</string>
-    <string name="settings_turnip_detail">%1$s</string>
     <string name="settings_turnip_safe">Selamat (Tanpa UBWC)</string>
     <string name="settings_turnip_ubwc_hint">UBWC Hidup + Petunjuk Bendera</string>
     <string name="settings_turnip_ubwc">UBWC Hidup</string>
     <string name="settings_turnip_sysmem">Sandaran Sysmem</string>
     <string name="settings_performance">Tindanan prestasi</string>
-    <string name="settings_performance_detail">Kadar bingkai dihantar, segar semula skrin dan sasaran tetamu</string>
     <string name="settings_feedback">Laporkan masalah</string>
-    <string name="settings_feedback_detail">Di GitHub: laporan pepijat, soalan atau cadangan</string>
     <string name="feedback_prefill">Buka laporan pepijat dengan butiran ini</string>
     <string name="feedback_chooser">Pilih di GitHub tanpa berkongsi butiran</string>
     <string name="settings_logs">Kongsi log</string>
-    <string name="settings_logs_detail">Log iOS, GPU dan persediaan, dalam fail ZIP</string>
     <string name="logs_text">Log sebagai teks</string>
     <string name="logs_text_detail">Jika muat naik ZIP gagal, semak butiran peranti dan petikan log. Alih keluar maklumat peribadi sebelum berkongsi.</string>
     <string name="logs_collecting">Mengumpul log…</string>
     <string name="logs_failed">Tidak dapat mengumpul log: %1$s</string>
     <string name="settings_licenses">Lesen</string>
-    <string name="about_body">iDroid menjalankan sistem sebuah iPhone, iOS, di dalam aplikasi Android, terus pada pemproses peranti ini.</string>
     <string name="about_site">Laman web</string>
     <string name="about_source">Kod sumber</string>
     <string name="about_releases">Semua keluaran</string>
@@ -386,14 +348,12 @@
 
     <string name="exit_title">Kegagalan tetamu terakhir</string>
     <string name="crashes_title">Ranap aplikasi dan sambungan</string>
-    <string name="crashes_detail">Lihat nama proses, isyarat dan kiraan pada peranti ini</string>
     <string name="crashes_reading">Membaca laporan terkini…</string>
     <string name="crashes_scope">Sehingga %1$d kumpulan daripada %2$d KiB terakhir log tetamu, terbaru dahulu. Hanya nama yang dikenali yang sepadan dengan himpunannya disertakan. Kiraan mengumpulkan laporan mengikut nama proses, jenis dan isyarat. Ranap di sini boleh berlaku semasa sistem terus berjalan.</string>
     <string name="crashes_empty">Tiada laporan ranap yang sepadan ditemui.</string>
     <string name="crashes_failed">Tidak dapat membaca log ini. Cuba lagi nanti.</string>
     <string name="crashes_app">Aplikasi · %1$s\n%2$s × %3$d</string>
     <string name="crashes_extension">Sambungan · %1$s\n%2$s × %3$d</string>
-    <string name="exit_detail">Pratonton ringkasan tempatan tanpa log atau tangkapan skrin</string>
     <string name="exit_empty">Tiada kegagalan direkodkan.</string>
     <string name="exit_share">Kongsi ringkasan</string>
     <string name="exit_clear">Padam</string>
@@ -403,16 +363,8 @@
     <string name="running_channel">Sistem berjalan</string>
     <string name="running_title">iOS sedang berjalan</string>
     <string name="running_text">Dikekalkan berjalan di latar belakang, supaya pemberitahuan dan pemasa diteruskan.</string>
-    <string name="settings_packages">Irisin dan bootstrap tanpa root</string>
-    <string name="settings_packages_detail">Muat turun dan pasang alat CLI Procursus, dpkg/apt, dan Irisin di bawah /var/jb</string>
-    <string name="settings_packages_confirm">Aktifkan Irisin?</string>
-    <string name="settings_packages_enable">Aktifkan</string>
-    <string name="settings_packages_warning">Untuk kegunaan pendidikan sahaja. Irisin dimatikan secara lalai. Irisin dan bootstrap Procursus bukan sebahagian daripada iDroid: mengaktifkannya akan memuat turunnya (kira-kira 26 MB) daripada projek masing-masing (github.com/Lakr233 dan apt.procurs.us), di bawah lesen mereka sendiri, dan but seterusnya akan memasangnya. Mengaktifkan semula menggunakan persekitaran sedia ada tanpa memulihkan pakej yang dialih keluar. Hanya pasang pakej yang dipercayai. Ia boleh menjalankan skrip dan mengubah fail tetamu.\n\nSuntikan tweak memerlukan suis pilih masuk berasingan dan penyuntik yang dipasang. Mematikan Irisin mengekalkan pakej dan ikon yang dipasang.</string>
-    <string name="settings_packages_replace">Persekitaran yang dipasang oleh versi iDroid terdahulu (Sileo) akan dipadamkan, bersama semua pakej dan tetapannya.</string>
-    <string name="settings_packages_downloading">Memuat turun Irisin dan bootstrap Procursus… %1$d%%</string>
-    <string name="settings_packages_download_failed">Tidak dapat memuat turun Irisin dan bootstrap Procursus. Irisin kekal dimatikan.\n\n%1$s</string>
     <string name="settings_tweaks">Aktifkan suntikan tweak</string>
-    <string name="settings_tweaks_detail">Muatkan tweak yang dipasang ke dalam SpringBoard, aplikasi tetamu dan daemon sistem yang dinamakan pada but seterusnya</string>
+    <string name="settings_tweaks_detail">Memuatkan tweak yang dipasang ke dalam SpringBoard, aplikasi tetamu dan daemon sistem yang dinamakan.</string>
     <string name="settings_tweaks_confirm">Aktifkan suntikan tweak?</string>
     <string name="settings_tweaks_enable">Aktifkan suntikan</string>
     <string name="settings_tweaks_warning">Dimatikan secara lalai. Tetapan ini berkuat kuasa pada but seterusnya dan hanya memuatkan tweak jika penyuntik yang serasi dan tweak telah dipasang. Tweak berjalan di dalam SpringBoard, aplikasi tetamu dan daemon sistem yang dinamakan. Ia boleh membaca atau menukar data tetamu, menyebabkan ranap, atau menghalang sistem tetamu daripada bermula. Hanya pasang tweak yang anda percayai dan menyokong versi iOS ini.\n\nSelepas ranap SpringBoard berulang kali, iDroid cuba memulakannya tanpa tweak dan memaparkan notis mod selamat; ini mungkin tidak memulihkan setiap kegagalan. Untuk memulihkan, matikan suis ini dan mulakan semula sistem tetamu, kemudian alih keluar tweak yang bermasalah dalam Irisin. Mematikan suis tidak menyahpasang pakej atau membuat asal perubahannya.</string>
@@ -421,21 +373,90 @@
     <string name="safemode_body_culprit">SpringBoard ranap berulang kali dengan tweak diaktifkan, jadi tweak telah dilumpuhkan buat sementara waktu.\n\nTweak yang disyaki: %1$s\n\nBuka Irisin untuk mengalih keluar tweak ini.</string>
     <string name="safemode_body_loaded">SpringBoard ranap berulang kali dengan tweak diaktifkan, jadi tweak telah dilumpuhkan buat sementara waktu.\n\nTweak yang dimuatkan: %1$s\n\nBuka Irisin untuk mengalih keluar tweak yang tidak serasi.</string>
     <string name="safemode_body_unknown">SpringBoard ranap berulang kali dengan tweak diaktifkan, jadi tweak telah dilumpuhkan buat sementara waktu.\n\nBuka Irisin untuk mengalih keluar tweak yang baru dipasang.</string>
-    <string name="settings_privilege">Jambatan keistimewaan (Shizuku / Root)</string>
-    <string name="settings_privilege_help">Bahagian belakang pilihan untuk pengimbasan Wi-Fi tanpa had dan pertanyaan status Wi-Fi berkeistimewaan melalui Shizuku atau Root Terus. API SDK Android standard kekal aktif apabila dimatikan atau tidak tersedia.</string>
-    <string name="settings_priv_mode_off">Mati (SDK Android standard)</string>
-    <string name="settings_priv_mode_auto">Auto (Shizuku atau Root Terus)</string>
+    <string name="settings_priv_mode_off">Mati</string>
+    <string name="settings_priv_mode_auto">Auto</string>
     <string name="settings_priv_mode_shizuku">Shizuku sahaja</string>
     <string name="settings_priv_mode_root">Root Terus sahaja</string>
-    <string name="settings_priv_status_off">Mati · SDK Android standard</string>
     <string name="settings_priv_status_root">Aktif (Root Terus)</string>
     <string name="settings_priv_status_shizuku_root">Aktif (Shizuku Root)</string>
     <string name="settings_priv_status_shizuku_adb">Aktif (Shizuku ADB)</string>
-    <string name="settings_priv_status_waiting">%1$s · Ketik untuk menyambung atau menukar mod</string>
+    <string name="settings_priv_status_waiting">%1$s · Tidak bersambung</string>
     <string name="media_next">Seterusnya</string>
     <string name="media_pause">Jeda</string>
     <string name="media_play">Main</string>
     <string name="media_previous">Sebelumnya</string>
     <string name="settings_background_audio">Main di latar belakang</string>
     <string name="settings_background_audio_detail">iOS terus bermain selepas anda meninggalkan iDroid atau mengunci skrin, dengan kawalan pada pemberitahuan dan set kepala anda.</string>
+
+    <string name="welcome_more">Lebih banyak sistem</string>
+    <string name="device_memory_bad">%1$s: sekurang-kurangnya 6 GB diperlukan. iOS tidak boleh berjalan dengan kurang.</string>
+    <string name="device_supported_list">Lihat peranti yang disokong</string>
+    <string name="battery_warn_title">Pengoptimuman bateri boleh menyebabkan ketinggalan</string>
+    <string name="battery_warn_body">Pengoptimuman bateri masih hidup untuk iDroid. Android mungkin memperlahankan prestasi, menyebabkan ketinggalan teruk apabila anda kembali, membeku atau memulakan semula iOS (kehilangan aplikasi yang terbuka), atau mengganggu muat turun perisian tegar.</string>
+    <string name="battery_skip_confirm">Teruskan juga</string>
+    <string name="battery_dont_ask">Jangan ingatkan saya</string>
+    <string name="battery_settings_banner_detail">Ketik untuk mematikan pengoptimuman bateri supaya tiada ketinggalan, permulaan semula yang perlahan atau iOS dimulakan semula secara tiba-tiba.</string>
+    <string name="settings_mac_capture_keys">Hantar semua kekunci ke macOS</string>
+    <string name="settings_mac_capture_keys_on">Semasa iDroid di hadapan, papan kekunci fizikal milik macOS sahaja: Win/Command, Ctrl, Alt dan pintasannya (Command-Tab, Control-Space…) sampai ke Mac dan bukan Android.</string>
+    <string name="settings_mac_capture_keys_needs_bridge">Memerlukan jambatan istimewa (Shizuku atau Root) di bawah. Sehingga itu Android menyimpan Win/Command, Alt-Tab, Ctrl-Space dan pintasan sistem lain untuk dirinya.</string>
+    <string name="settings_mac_orientation">Orientasi paparan</string>
+    <string name="settings_mac_orientation_landscape">Landskap</string>
+    <string name="settings_mac_orientation_portrait">Potret</string>
+    <string name="settings_bootstrap_section">Persekitaran pakej</string>
+    <string name="settings_bootstrap_status">Bootstrap</string>
+    <string name="settings_bootstrap_layout_roothide">RootHide</string>
+    <string name="settings_bootstrap_layout_roothide_recommended">RootHide (Disyorkan)</string>
+    <string name="settings_bootstrap_layout_rootless">Rootless</string>
+    <string name="settings_bootstrap_layout_rootless_deprecated">Rootless (Usang)</string>
+    <string name="settings_bootstrap_rootless_warning">Bootstrap Rootless mempunyai keserasian yang tidak lengkap dengan versi iOS yang lebih baharu dan mungkin menyebabkan masalah. Memasang RootHide amat disyorkan.</string>
+    <string name="settings_bootstrap_install">Pasang Bootstrap…</string>
+    <string name="settings_bootstrap_install_title">Pasang Bootstrap</string>
+    <string name="settings_bootstrap_install_message">Pilih susun atur bootstrap. Ini memasang keluaran Irisin terkini dalam tetamu.</string>
+    <string name="settings_bootstrap_install_message_tv">Ini memasang keluaran Irisin terkini untuk tvOS menggunakan susun atur RootHide.</string>
+    <string name="settings_bootstrap_also_owngoal">Pasang juga OwnGoal Bootstrap</string>
+    <string name="settings_bootstrap_not_running_title">Sistem tidak berjalan</string>
+    <string name="settings_bootstrap_not_running_message">Mulakan iOS dahulu dan tunggu sehingga ia selesai but, kemudian cuba lagi.</string>
+    <string name="settings_bootstrap_phase_preparing">Menyediakan bootstrap…</string>
+    <string name="settings_bootstrap_phase_downloading">Memuat turun Irisin…</string>
+    <string name="settings_bootstrap_phase_downloading_progress">Memuat turun Irisin: %1$s daripada %2$s</string>
+    <string name="settings_bootstrap_phase_extracting">Mengekstrak Irisin…</string>
+    <string name="settings_bootstrap_phase_installing">Mendaftar Irisin…</string>
+    <string name="settings_bootstrap_phase_firmware">Merekod versi perisian tegar…</string>
+    <string name="settings_bootstrap_phase_packages">Memasang OwnGoal Bootstrap…</string>
+    <string name="settings_bootstrap_installed_title">Bootstrap Dipasang</string>
+    <string name="settings_bootstrap_installed_summary">Memasang Irisin %1$s dalam %2$s.</string>
+    <string name="settings_bootstrap_installed_summary_no_version">Memasang Irisin dalam %1$s.</string>
+    <string name="settings_bootstrap_service_warning">Sesetengah perkhidmatan tidak bermula, tetapi bootstrap sudah sedia digunakan.</string>
+    <string name="settings_bootstrap_packages_installed">Memasang %1$s.</string>
+    <string name="settings_bootstrap_packages_skipped">Tiada pakej awal dipasang: %1$s.</string>
+    <string name="settings_bootstrap_packages_failed">Pakej awal tidak dipasang.
+
+%1$s
+
+Buka Irisin dalam tetamu dan jalankan Pasang Bootstrap untuk menyelesaikannya.</string>
+    <string name="settings_bootstrap_already_installed">Bootstrap sudah dipasang. Nyahpasangnya dahulu sebelum memasang semula.</string>
+    <string name="settings_bootstrap_install_failed_title">Pemasangan Bootstrap Gagal</string>
+    <string name="settings_bootstrap_install_failed">Tidak dapat memasang bootstrap.
+
+%1$s</string>
+    <string name="settings_bootstrap_uninstall">Nyahpasang Bootstrap…</string>
+    <string name="settings_bootstrap_uninstall_title">Nyahpasang Bootstrap</string>
+    <string name="settings_bootstrap_uninstall_confirm">Padamkan persekitaran bootstrap ini secara kekal?
+
+%1$s</string>
+    <string name="settings_bootstrap_uninstall_restart">Padam dan Mulakan Semula</string>
+    <string name="settings_bootstrap_uninstall_only">Padam Sahaja</string>
+    <string name="settings_bootstrap_uninstalling">Mengalih keluar bootstrap…</string>
+    <string name="settings_bootstrap_uninstall_none">Tiada persekitaran bootstrap ditemui.</string>
+    <string name="settings_bootstrap_uninstalled_restarting">Bootstrap dialih keluar. Tetamu sedang dimulakan semula.</string>
+    <string name="settings_bootstrap_uninstalled">Bootstrap dialih keluar. Tetamu tidak dimulakan semula.</string>
+    <string name="settings_bootstrap_uninstall_failed">Tidak dapat mengalih keluar bootstrap.
+
+%1$s</string>
+    <string name="settings_bootstrap_legacy_title">Alih keluar persekitaran /var/jb lama</string>
+    <string name="settings_bootstrap_legacy_detail">Bootstrap iDroid yang lebih lama ditemui di bawah /var/jb. Padamkannya sebelum memasang bootstrap baharu.</string>
+    <string name="settings_bootstrap_legacy_confirm">Padamkan bootstrap /var/jb lama dan semua pakej yang dipasang di dalamnya secara kekal?</string>
+    <string name="settings_bootstrap_legacy_delete">Padam</string>
+    <string name="settings_bootstrap_legacy_deleting">Memadamkan persekitaran /var/jb lama…</string>
+    <string name="settings_bootstrap_legacy_failed">Tidak dapat memadamkan persekitaran /var/jb lama.</string>
 </resources>

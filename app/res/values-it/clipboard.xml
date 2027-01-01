@@ -9,5 +9,4 @@
     <string name="clip_long">Il testo supera 4087 byte UTF-8</string>
     <string name="clip_long_mac">Il testo supera 65.534 byte UTF-8</string>
     <string name="clip_title">Appunti</string>
-    <string name="clip_detail">Trasferisce testo semplice tramite iDroid Assistant</string>
 </resources>

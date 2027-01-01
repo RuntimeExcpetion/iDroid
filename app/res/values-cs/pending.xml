@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <plurals name="settings_waiting">
+        <item quantity="one">%1$d změna čeká</item>
+        <item quantity="few">%1$d změny čekají</item>
+        <item quantity="many">%1$d změny čeká</item>
+        <item quantity="other">%1$d změn čeká</item>
+    </plurals>
+    <string name="settings_waiting_detail">Projeví se po restartu iOS</string>
+    <string name="settings_waiting_restart">Restartovat</string>
+    <string name="settings_waiting_restart_detail">Aplikace spuštěné v %1$s se zavřou a neuložená práce v nich se ztratí.</string>
+    <string name="phone_points_short">%1$d pt</string>
+</resources>

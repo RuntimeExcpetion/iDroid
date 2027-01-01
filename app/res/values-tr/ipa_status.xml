@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="ipa_history">IPA yükleme geçmişi</string>
-    <string name="ipa_history_detail">İlerleme, kayıt ve geri alma sonuçları</string>
     <string name="ipa_status_error">Yükleme durumu kaydedilemedi.</string>
     <string name="ipa_none">Bu ortamda henüz yükleme yok.</string>
     <string name="ipa_note">Kayıt ilk açılışı doğrulamaz. Yükleme sürerken bu paneli kapatabilirsiniz.</string>

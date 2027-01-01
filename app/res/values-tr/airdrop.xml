@@ -1,0 +1,7 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="airdrop_looking">Yakındaki cihazlar aranıyor…</string>
+    <string name="airdrop_not_opened">Quick Share açılamadı.</string>
+    <string name="airdrop_cannot_send">Bu içerik gönderilemiyor.</string>
+    <string name="airdrop_partial">Bunun bir kısmı gönderilemiyor. Hiçbir şey gönderilmedi.</string>
+</resources>

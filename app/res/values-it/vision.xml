@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="vision_gpu_required">visionOS richiede un driver Vulkan in grado di disegnare l’intero schermo. Prova un altro driver GPU nelle Impostazioni. Il rendering su CPU non è disponibile.</string>
+    <string name="vision_intro">Schermo singolo sperimentale a 1920 × 1080. Tocca o fai clic per selezionare, trascina per scorrere e usa due dita per ingrandire e spostare. I pulsanti a destra aprono Home, attivano lo zoom, ruotano lo schermo e mostrano una tastiera compatta.</string>
+    <string name="vision_prepare_failed">Impossibile preparare visionOS 27.2.1 (24N124). Controlla il firmware e i log di preparazione.</string>
+    <string name="vision_home">Home</string>
+    <string name="vision_home_hint">Tocca un’app quando compaiono le icone Home. La prima scena può richiedere qualche istante per essere disegnata.</string>
+    <string name="vision_zoom">Ingrandisci o adatta lo schermo</string>
+    <string name="vision_rotate">Ruota lo schermo di Android</string>
+    <string name="vision_keys">Mostra la tastiera compatta</string>
+    <string name="vision_hide_keys">Nascondi la tastiera compatta</string>
+    <string name="vision_space">Spazio</string>
+    <string name="vision_keys_busy">Nessuno slot per la tastiera disponibile. Riprova quando lo schermo è connesso oppure scollega una tastiera esterna.</string>
+    <string name="vision_wait">In attesa dello schermo visionOS</string>
+    <string name="vision_wait_detail">Il primo avvio può richiedere diversi minuti. Se lo schermo resta vuoto, controlla i log di avvio e della GPU.</string>
+</resources>

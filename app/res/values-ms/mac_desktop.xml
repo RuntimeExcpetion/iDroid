@@ -15,8 +15,6 @@
     <string name="mac_unicode_retry">Teks tidak dihantar. Tunggu sehingga menaip selesai, kemudian cuba sehingga 256 aksara pada satu masa.</string>
     <string name="mac_desktop_title">Desktop pada komputer</string>
     <string name="mac_desktop_summary_off">Gunakan macOS skrin penuh pada komputer melalui scrcpy atau paparan luaran</string>
-    <string name="mac_desktop_summary_on">Sedia · %1$s</string>
-    <string name="mac_desktop_summary_connected">Paparan bersambung · %1$s</string>
 
     <string name="mac_desktop_status_heading">Semakan persekitaran</string>
     <string name="mac_desktop_check_android">Input Android &amp; UHID</string>
@@ -25,23 +23,18 @@
     <string name="mac_desktop_check_android_sdk">Android %1$s (API %2$d): paparan maya SDK atau mod Paparan Luaran (Android 11+ diperlukan untuk UHID &amp; audio)</string>
     <string name="mac_desktop_check_android_mirror_sdk">Android %1$s (API %2$d): Cermin (SDK) atau mod Paparan Luaran (Android 10+ diperlukan untuk paparan maya, Android 11+ untuk UHID &amp; audio)</string>
     <string name="mac_desktop_check_dev">Pilihan pembangun</string>
-    <string name="mac_desktop_check_dev_on">Diaktifkan</string>
     <string name="mac_desktop_check_dev_off">Mati: aktifkan dalam Perihal telefon (ketik Nombor binaan 7 kali) untuk menggunakan ADB dan scrcpy</string>
     <string name="mac_desktop_check_adb">Penyahpepijatan USB</string>
-    <string name="mac_desktop_check_adb_on">Diaktifkan</string>
     <string name="mac_desktop_check_adb_off">Mati: hidupkan Penyahpepijatan USB dalam Pilihan pembangun supaya scrcpy boleh bersambung dari komputer</string>
     <string name="mac_desktop_check_display">Paparan luaran</string>
     <string name="mac_desktop_check_display_found">Bersambung: %1$s</string>
     <string name="mac_desktop_check_display_none">Belum ada yang bersambung — palamkan USB-C HDMI/DP atau jalankan scrcpy pada komputer anda</string>
 
-    <string name="mac_desktop_setup_heading">Persediaan komputer (scrcpy)</string>
-    <string name="mac_desktop_setup_body">Pasang scrcpy (v3.3 atau lebih baharu disyorkan) dan ADB pada komputer anda, kemudian sambungkan telefon anda melalui USB atau ADB wayarles. Aktifkan Desktop pada komputer atau ketik Mula sebelum menjalankan arahan resolusi tersuai. Pilih OS komputer anda di penjuru kanan atas kotak arahan:</string>
+    <string name="mac_desktop_setup_body">Pasang scrcpy (v3.3 atau lebih baharu disyorkan) dan ADB pada komputer anda, kemudian sambungkan telefon anda melalui USB atau ADB wayarles. Aktifkan Desktop pada komputer atau ketik Mula sebelum menjalankan arahan resolusi tersuai.</string>
     <string name="mac_desktop_setup_install_label">Pasang scrcpy</string>
     <string name="mac_desktop_setup_linux_note">Jika pengedaran Linux anda menyertakan scrcpy yang lebih lama (&lt; 3.3), muat turun keluaran terkini dari GitHub.</string>
     <string name="mac_desktop_setup_releases">Buka Keluaran scrcpy</string>
-    <string name="mac_desktop_setup_done">Saya telah memasang scrcpy</string>
     <string name="mac_desktop_setup_reopen">Panduan persediaan komputer</string>
-    <string name="mac_desktop_setup_reopen_detail">Arahan pemasangan scrcpy &amp; ADB (ketik untuk lihat semula)</string>
 
     <string name="mac_desktop_launch_heading">Pelancaran &amp; arahan</string>
     <string name="mac_desktop_launch_cmd_label">Arahan pelancaran</string>
@@ -57,8 +50,6 @@
 
     <string name="mac_desktop_options_heading">Paparan &amp; input</string>
     <string name="mac_desktop_enable">Aktifkan Desktop pada komputer</string>
-    <string name="mac_desktop_enable_on">Menggunakan keutamaan resolusi dan input di bawah semasa macOS but</string>
-    <string name="mac_desktop_enable_off">Mati: menggunakan skrin lalai atau geometri paparan luaran</string>
     <string name="mac_desktop_resolution">Resolusi &amp; nisbah aspek</string>
     <string name="mac_desktop_resolution_auto_detail">Auto · sepadan dengan paparan sasaran (%1$s)</string>
     <string name="mac_desktop_resolution_custom_detail">Tersuai · %1$s</string>
@@ -98,29 +89,20 @@
     <string name="mac_desktop_video_bitrate_80_desc">Ketepatan maksimum melalui USB</string>
 
     <string name="mac_desktop_full_range_color">Warna BT.709 julat penuh</string>
-    <string name="mac_desktop_full_range_color_on">Meminta output BT.709 0–255 penuh untuk mengurangkan warna pudar (color-range=1, color-standard=1)</string>
-    <string name="mac_desktop_full_range_color_off">Menggunakan julat warna dan matriks lalai pengekod</string>
 
     <string name="mac_desktop_swap_alt_cmd">Tukar Alt ↔ Cmd</string>
     <string name="mac_desktop_swap_alt_cmd_on">Alt bertindak sebagai Command (⌘) dan Meta/Win bertindak sebagai Option (⌥) — berguna pada papan kekunci Windows/Linux</string>
-    <string name="mac_desktop_swap_alt_cmd_off">Pemetaan standard: Alt → Option (⌥), Meta/Win/Cmd → Command (⌘)</string>
     <string name="mac_desktop_natural_scroll">Tatal semula jadi</string>
-    <string name="mac_desktop_natural_scroll_on">Arah tatal sepadan dengan pergerakan jari pada pad jejak</string>
-    <string name="mac_desktop_natural_scroll_off">Arah tatal roda tetikus komputer standard</string>
     <string name="mac_desktop_hide_overlay">Sembunyikan butang papan kekunci atas skrin</string>
-    <string name="mac_desktop_hide_overlay_on">Menyembunyikan butang terapung ⌨ semasa papan kekunci fizikal disambungkan</string>
-    <string name="mac_desktop_hide_overlay_off">Mengekalkan butang terapung ⌨ pada skrin apabila diaktifkan dalam Tetapan</string>
     <string name="mac_desktop_forward_audio">Majukan audio ke komputer</string>
-    <string name="mac_desktop_forward_audio_on">Menstrim bunyi macOS melalui scrcpy ke pembesar suara komputer anda</string>
-    <string name="mac_desktop_forward_audio_off">Mengekalkan bunyi pada telefon (--no-audio)</string>
     <string name="mac_desktop_turn_screen_off">Matikan skrin telefon</string>
-    <string name="mac_desktop_turn_screen_off_on">Mematikan skrin telefon semasa mencerminkan (--turn-screen-off)</string>
-    <string name="mac_desktop_turn_screen_off_off">Mengekalkan skrin telefon menyala semasa mencerminkan</string>
-    <string name="mac_desktop_footer">Resolusi dan nisbah aspek berkuat kuasa apabila macOS dimulakan atau dimulakan semula.</string>
 
     <string name="mac_desktop_restart_title">Mulakan semula macOS pada %1$s?</string>
     <string name="mac_desktop_restart_body">macOS kini berjalan pada %1$s. Mulakan semula sekarang supaya resolusi dan nisbah aspek baharu berkuat kuasa?</string>
     <string name="mac_desktop_restart_body_unknown">macOS sudah berjalan dari sesi terdahulu. Mulakan semula sekarang supaya %1$s berkuat kuasa?</string>
     <string name="mac_desktop_restart_now">Mulakan Semula &amp; Mula</string>
     <string name="mac_desktop_open_without_restart">Buka sesi semasa</string>
+
+    <string name="mac_external_display">Luaran</string>
+    <string name="mac_use_external_display">Guna luaran</string>
 </resources>

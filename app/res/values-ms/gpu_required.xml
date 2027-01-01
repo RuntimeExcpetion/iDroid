@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="gpu_required">iOS memerlukan GPU yang boleh melukis untuknya, dan GPU peranti ini tidak boleh. Apa yang telah dipasang tetap disimpan.</string>
-    <string name="gpu_unsupported">GPU tidak boleh melukis untuk iOS: peranti ini tidak disokong.</string>
+    <string name="gpu_unsupported">GPU tidak boleh melukis untuk iOS.</string>
+    <string name="device_unsupported_title">Peranti ini tidak disokong</string>
     <string name="gpu_start_failed">Pemaparan GPU gagal dimulakan untuk iOS. Aplikasi dan data yang dipasang tetap disimpan.</string>
     <string name="gpu_check_failed">Semakan GPU tidak dapat diselesaikan. Cuba semak semula.</string>
     <string name="gpu_required_before">Versi terdahulu melukis iOS pada pemproses di sini tanpa bertanya. Kini pilihan itu terpulang kepada anda, di bahagian bawah halaman ini. Apa yang telah dipasang tetap disimpan.</string>
@@ -15,5 +16,5 @@
     <string name="gpu_cpu_wait">Guna juga (%1$d)</string>
     <string name="settings_cpu_rendering">Benarkan sandaran CPU (tidak disokong)</string>
     <string name="settings_cpu_rendering_detail">Jika pemaparan GPU tidak tersedia, iOS boleh dimulakan menggunakan CPU. Pemaparan CPU adalah perlahan dan mungkin menyebabkan masalah paparan.</string>
-    <string name="settings_cpu_rendering_lighter">Apabila CPU memaparkan skrin iPhone, iOS menggunakan resolusi 2× dan menghidupkan Kurangkan Ketelusan. Perubahan berkuat kuasa pada but iPhone seterusnya.</string>
+    <string name="settings_cpu_rendering_lighter">Apabila CPU memaparkan skrin iPhone, iOS menggunakan resolusi 2× dan menghidupkan Kurangkan Ketelusan.</string>
 </resources>

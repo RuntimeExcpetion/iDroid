@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="vision_gpu_required">visionOS heeft een Vulkan-stuurprogramma nodig dat het hele scherm kan tekenen. Probeer een ander GPU-stuurprogramma in Instellingen. Tekenen op de CPU is niet beschikbaar.</string>
+    <string name="vision_intro">Experimenteel enkel scherm op 1920 × 1080. Tik of klik om te selecteren, sleep om te scrollen en gebruik twee vingers om te zoomen en te verschuiven. De knoppen rechts openen het beginscherm, schakelen de zoomfunctie in of uit, draaien het scherm en tonen een compact toetsenbord.</string>
+    <string name="vision_prepare_failed">Kan visionOS 27.2.1 (24N124) niet voorbereiden. Controleer de firmware en de voorbereidingslogboeken.</string>
+    <string name="vision_home">Beginscherm</string>
+    <string name="vision_home_hint">Tik op een app wanneer de beginschermpictogrammen verschijnen. Het eerste beeld kan even duren.</string>
+    <string name="vision_zoom">Inzoomen of het scherm passend maken</string>
+    <string name="vision_rotate">Android-scherm draaien</string>
+    <string name="vision_keys">Compact toetsenbord tonen</string>
+    <string name="vision_hide_keys">Compact toetsenbord verbergen</string>
+    <string name="vision_space">Spatie</string>
+    <string name="vision_keys_busy">Er is geen toetsenbordplaats vrij. Probeer het opnieuw wanneer het scherm is verbonden of koppel een extern toetsenbord los.</string>
+    <string name="vision_wait">Wachten op het visionOS-scherm</string>
+    <string name="vision_wait_detail">De eerste keer opstarten kan enkele minuten duren. Als het scherm leeg blijft, controleer de opstart- en GPU-logboeken.</string>
+</resources>

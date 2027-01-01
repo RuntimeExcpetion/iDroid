@@ -1,15 +1,14 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="phone_display">Layar</string>
-    <string name="display_next_boot">Berlaku saat iPhone dimulai lagi.</string>
     <string name="phone_zoom">Ukuran antarmuka</string>
     <string name="phone_quality">Kualitas rendering</string>
     <string name="phone_immersive">Imersif</string>
-    <string name="phone_immersive_detail">Memberi ruang vertikal ekstra untuk tata letak iPhone di ponsel yang lebih tinggi dari 21:9 (hingga 22,5:9) agar tampilan tetap proporsional dan memenuhi layar tanpa bilah hitam. Preset iPhone 14 tetap 390 × 844 pt sehingga masih bisa menyisakan bilah hitam, begitu juga opsi Tampilan presisi piksel (skala 1:1 di tengah). Berlaku saat iPhone dimulai lagi.</string>
+    <string name="phone_immersive_detail">Memenuhi layar ponsel yang lebih tinggi dari 21:9 (hingga 22,5:9) agar tidak menyisakan bilah hitam di atas dan bawah.</string>
     <string name="phone_pixel_perfect">Tampilan presisi piksel</string>
-    <string name="phone_pixel_perfect_detail">Memosisikan layar iPhone di tengah dengan skala 1:1 dan bilah hitam jika muat. Memperkecilnya agar pas di jendela yang lebih kecil.</string>
+    <string name="phone_pixel_perfect_detail">Menampilkan layar iPhone pada skala 1:1 jika muat, dengan bilah hitam di sekelilingnya.</string>
     <string name="phone_points_iphone14">iPhone 14 · 390 × 844 pt untuk aplikasi yang tertutup keyboard</string>
-    <string name="phone_points">Lebar %1$d pt · makin kecil angkanya, makin besar antarmuka</string>
+    <string name="phone_zoom_detail">Makin kecil angkanya, makin besar antarmuka</string>
     <string name="phone_points_native">Lebar %1$d pt · sesuai resolusi layar ini pada 3×</string>
     <string name="phone_points_auto">Otomatis · %1$d pt (%2$s pada %3$d×, pas di layar)</string>
     <string name="phone_points_auto_native">Otomatis · %1$d pt (%2$s pada %3$d×, native 1:1)</string>
@@ -20,7 +19,6 @@
     <string name="settings_dynamic_island_off">Nonaktif</string>
     <string name="settings_dynamic_island_activities">Dengan Aktivitas Langsung</string>
     <string name="settings_dynamic_island_always">Selalu</string>
-    <string name="settings_dynamic_island_detail">iOS menampilkan Dynamic Island-nya sendiri di posisi notch iPhone 14, dengan ukuran menyesuaikan antarmuka. Dengan Aktivitas Langsung, Dynamic Island hanya muncul saat ada aktivitas berjalan; Selalu juga menampilkan bentuk pilnya saat tidak ada aktivitas, seperti di iPhone. Berlaku saat iPhone dimulai lagi.</string>
     <string name="settings_lock_screen">Layar Terkunci</string>
-    <string name="settings_lock_screen_detail">Mengunci iOS saat Anda keluar dari iDroid atau layar Android mati, lalu menampilkan Layar Terkunci iOS saat kembali (geser ke atas untuk membuka). Sistem tamu tidak memiliki kode sandi, jadi fitur ini bukan pengaman; perlindungan tetap bergantung pada kunci layar Android. Mulai ulang iOS setelah mengubah opsi ini.</string>
+    <string name="settings_lock_screen_detail">Mengunci iOS saat Anda keluar dari iDroid atau layar Android mati. Tidak ada kode sandi, jadi fitur ini bukan pengaman; perlindungan tetap bergantung pada kunci layar Android.</string>
 </resources>

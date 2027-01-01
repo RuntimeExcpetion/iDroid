@@ -396,7 +396,7 @@ test('rejects a modified review snapshot', async t => {
 
 test('prompt JSON examples satisfy the publisher contract', () => {
     const prompt = fs.readFileSync(path.resolve(__dirname, '../prompts/codex-pr-review.md'), 'utf8');
-    const examples = [...prompt.matchAll(/```json\n([\s\S]*?)\n```/g)].map(match => JSON.parse(match[1]));
+    const examples = [...prompt.matchAll(/```json\r?\n([\s\S]*?)\r?\n```/g)].map(match => JSON.parse(match[1]));
     assert.equal(examples.length, 2);
     validateResult(JSON.stringify(examples[0]));
     examples[0].code.findings = [examples[1]];

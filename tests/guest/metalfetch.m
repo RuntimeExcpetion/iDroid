@@ -2,7 +2,7 @@
 
 // A fragment function that reads the attachment it draws into (framebuffer fetch), as Core
 // Animation's do, checked pixel by pixel.
-//   metalfetch [WIDTH HEIGHT [FORMAT [CELLS [ROUNDS [HEAP [THREE [SURFACE]]]]]]]
+//   metalfetch [WIDTH HEIGHT [FORMAT [CELLS [ROUNDS [HEAP [THREE [SURFACE ...]]]]]]]
 //       FORMAT  the target's MTLPixelFormat (115, RGBA16Float, Core Animation's; 80, BGRA8Unorm)
 //       CELLS   the target is CELLS by CELLS cells; in each, one after another, a rectangle is
 //               filled with a colour of its own and then drawn again by the function that
@@ -45,6 +45,9 @@
 //               its curved boundary through framebuffer fetch (one attachment, no overlap/blend).
 //       SMALL   1: with NOSEED and READ0, draw in one eighth of each cell on each axis.
 //               Check both the accumulated colour and the untouched pixels around it.
+//       TIME    N: after the checked rounds, N more of the pass by itself: no copy, no check, one
+//               straight after another. Prints how long the later half took, on the GPU and from
+//               commit to completion (the first half is a GPU asleep, and a clock yet to rise)
 // One render pass (cleared, stored), the scissor set for each draw. Then the target is copied
 // to a texture the CPU reads. Prints the pixels that are not what Metal leaves; "done" where
 // none is.
@@ -54,6 +57,8 @@
 #import <Metal/Metal.h>
 #include <mach-o/getsect.h>
 #include <mach-o/ldsyms.h>
+#include <mach/mach_time.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,6 +66,22 @@
 static int fail(const char* what, NSError* error) {
   printf("metalfetch: %s%s%s\n", what, error ? ": " : "", error ? error.localizedDescription.UTF8String : "");
   return 1;
+}
+
+static int ascending(const void* a, const void* b) {
+  const double x = *(const double*)a, y = *(const double*)b;
+  return (x > y) - (x < y);
+}
+
+// The nearest rank: a time one of the rounds took.
+static double percentile(const double* sorted, int count, double share) {
+  return sorted[(int)ceil(share * count) - 1];
+}
+
+static void print_times(const char* what, double* ms, int count) {
+  qsort(ms, count, sizeof *ms, ascending);
+  printf("metalfetch: %s: p50 %.3f ms, p95 %.3f ms, least %.3f ms, most %.3f ms (%d rounds)\n", what,
+         percentile(ms, count, 0.5), percentile(ms, count, 0.95), ms[0], ms[count - 1], count);
 }
 
 int main(int argc, char** argv) {
@@ -101,6 +122,8 @@ int main(int argc, char** argv) {
     const int draws_each = three && argc > 17 ? atoi(argv[17]) : 0;
     const BOOL rounded = argc > 18 && atoi(argv[18]);
     const BOOL small = argc > 19 && atoi(argv[19]);
+    // TIME: how many rounds of the pass alone follow the checked ones, to be timed.
+    const int timed = argc > 20 ? MAX(atoi(argv[20]), 0) : 0;
     if (small && (!noseed || !read0 || cells <= 0 || width / cells < 8 || height / cells < 8))
       return fail("SMALL requires NOSEED, READ0 and cells at least 8x8", nil);
     if (rounded && (three || overlap || blended)) return fail("ROUNDED takes one attachment, no overlap or blend", nil);
@@ -217,8 +240,13 @@ int main(int argc, char** argv) {
            noseed ? ", nothing written first" : "", blended ? ", the reading draws blend" : "",
            read0 ? (tiles ? ", colour 0 read and loaded, in small tiles" : ", colour 0 read and loaded") : "");
     if (small) puts("metalfetch: small scissor");
+    mach_timebase_info_data_t tb;
+    mach_timebase_info(&tb);
+    double* gpu = calloc(timed + 1, sizeof *gpu);
+    double* wall = calloc(timed + 1, sizeof *wall);
+    int gpu_count = 0, wall_count = 0;
     int bad_total = 0;
-    for (int round = 0; round < rounds; ++round) {
+    for (int round = 0; round < rounds + timed; ++round) {
       id<MTLCommandBuffer> cb = [queue commandBuffer];
       MTLRenderPassDescriptor* rp = [MTLRenderPassDescriptor renderPassDescriptor];
       rp.colorAttachments[0].texture = target;
@@ -273,6 +301,20 @@ int main(int argc, char** argv) {
         [re drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:overlap ? 6 : 3];
       }
       [re endEncoding];
+      if (round >= rounds) {
+        const uint64_t t0 = mach_absolute_time();
+        [cb commit];
+        [cb waitUntilCompleted];
+        const uint64_t t1 = mach_absolute_time();
+        if (cb.status != MTLCommandBufferStatusCompleted) return fail("a timed command buffer failed", cb.error);
+        if (round < rounds + timed / 2) continue;
+        wall[wall_count++] = (double)(t1 - t0) * tb.numer / tb.denom / 1e6;
+        // Both are 0 where the host's driver has no calibrated timestamps (floor.rs,
+        // CALIBRATION_EXTENSIONS): Turnip's on a Linux 5.15 vendor kernel, for one.
+        if (cb.GPUStartTime > 0 && cb.GPUEndTime > cb.GPUStartTime)
+          gpu[gpu_count++] = (cb.GPUEndTime - cb.GPUStartTime) * 1000;
+        continue;
+      }
       id<MTLBlitCommandEncoder> be = [cb blitCommandEncoder];
       [be copyFromTexture:target sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
                sourceSize:MTLSizeMake(width, height, 1) toTexture:copy destinationSlice:0 destinationLevel:0
@@ -349,6 +391,11 @@ int main(int argc, char** argv) {
       bad_total += bad;
     }
     free(pixels);
+    if (gpu_count) print_times("the GPU's time for the pass", gpu, gpu_count);
+    else if (timed) printf("metalfetch: the GPU's time for the pass: none given (command buffers run untimed)\n");
+    if (wall_count) print_times("commit to completion", wall, wall_count);
+    free(gpu);
+    free(wall);
     if (bad_total) return 1;
     printf("done\n");
     return 0;

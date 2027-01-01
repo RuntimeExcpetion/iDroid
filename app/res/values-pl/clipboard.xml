@@ -9,5 +9,4 @@
     <string name="clip_long">Tekst przekracza 4087 bajtów UTF-8</string>
     <string name="clip_long_mac">Tekst przekracza 65 534 bajty UTF-8</string>
     <string name="clip_title">Schowek</string>
-    <string name="clip_detail">Przesyłaj zwykły tekst przez iDroid Assistant</string>
 </resources>

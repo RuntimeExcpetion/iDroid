@@ -204,31 +204,52 @@ final class CameraYuv {
     static void argbRowPairToNv12(int[] twoRows, int w, byte[] dst, int yOff, int uvOff) {
         int yOff2 = yOff + w;
         for (int x = 0; x < w; x += 2) {
-            int p00 = twoRows[x];
-            int p01 = twoRows[x + 1];
-            int p10 = twoRows[w + x];
-            int p11 = twoRows[w + x + 1];
-
-            int r00 = (p00 >> 16) & 0xff, g00 = (p00 >> 8) & 0xff, b00 = p00 & 0xff;
-            int r01 = (p01 >> 16) & 0xff, g01 = (p01 >> 8) & 0xff, b01 = p01 & 0xff;
-            int r10 = (p10 >> 16) & 0xff, g10 = (p10 >> 8) & 0xff, b10 = p10 & 0xff;
-            int r11 = (p11 >> 16) & 0xff, g11 = (p11 >> 8) & 0xff, b11 = p11 & 0xff;
-
-            dst[yOff + x] = (byte) luma(r00, g00, b00);
-            dst[yOff + x + 1] = (byte) luma(r01, g01, b01);
-            dst[yOff2 + x] = (byte) luma(r10, g10, b10);
-            dst[yOff2 + x + 1] = (byte) luma(r11, g11, b11);
-
-            int ra = (r00 + r01 + r10 + r11 + 2) >> 2;
-            int ga = (g00 + g01 + g10 + g11 + 2) >> 2;
-            int ba = (b00 + b01 + b10 + b11 + 2) >> 2;
-
-            int cb = ((-9714 * ra - 19070 * ga + 28784 * ba + 32768) >> 16) + 128;
-            int cr = ((28784 * ra - 24103 * ga - 4681 * ba + 32768) >> 16) + 128;
-
-            dst[uvOff + x] = (byte) clampRange(cb, 16, 240);
-            dst[uvOff + x + 1] = (byte) clampRange(cr, 16, 240);
+            writeQuadToNv12(
+                    twoRows[x], twoRows[x + 1],
+                    twoRows[w + x], twoRows[w + x + 1],
+                    dst, yOff + x, yOff2 + x, uvOff + x);
         }
+    }
+
+    /**
+     * Converts two consecutive ARGB_8888 source rows ({@code srcY} in {@code twoRows[0..w)} and
+     * {@code srcY + 1} in {@code twoRows[w..2*w)}) into two Y rows and one interleaved CbCr row
+     * rotated 180 degrees in place, avoiding an intermediate full-frame bitmap copy on front
+     * cameras whose sensor orientation is 270 degrees ({@code copyRotation = 180}).
+     */
+    static void argbRowPairToNv12Rotated180(int[] twoRows, int w, byte[] dst, int yOff, int uvOff) {
+        int yOff2 = yOff + w;
+        int topEnd = 2 * w - 1;
+        int botEnd = w - 1;
+        for (int x = 0; x < w; x += 2) {
+            writeQuadToNv12(
+                    twoRows[topEnd - x], twoRows[topEnd - x - 1],
+                    twoRows[botEnd - x], twoRows[botEnd - x - 1],
+                    dst, yOff + x, yOff2 + x, uvOff + x);
+        }
+    }
+
+    private static void writeQuadToNv12(int p00, int p01, int p10, int p11,
+                                        byte[] dst, int yOff, int yOff2, int uvOff) {
+        int r00 = (p00 >> 16) & 0xff, g00 = (p00 >> 8) & 0xff, b00 = p00 & 0xff;
+        int r01 = (p01 >> 16) & 0xff, g01 = (p01 >> 8) & 0xff, b01 = p01 & 0xff;
+        int r10 = (p10 >> 16) & 0xff, g10 = (p10 >> 8) & 0xff, b10 = p10 & 0xff;
+        int r11 = (p11 >> 16) & 0xff, g11 = (p11 >> 8) & 0xff, b11 = p11 & 0xff;
+
+        dst[yOff] = (byte) luma(r00, g00, b00);
+        dst[yOff + 1] = (byte) luma(r01, g01, b01);
+        dst[yOff2] = (byte) luma(r10, g10, b10);
+        dst[yOff2 + 1] = (byte) luma(r11, g11, b11);
+
+        int ra = (r00 + r01 + r10 + r11 + 2) >> 2;
+        int ga = (g00 + g01 + g10 + g11 + 2) >> 2;
+        int ba = (b00 + b01 + b10 + b11 + 2) >> 2;
+
+        int cb = ((-9714 * ra - 19070 * ga + 28784 * ba + 32768) >> 16) + 128;
+        int cr = ((28784 * ra - 24103 * ga - 4681 * ba + 32768) >> 16) + 128;
+
+        dst[uvOff] = (byte) clampRange(cb, 16, 240);
+        dst[uvOff + 1] = (byte) clampRange(cr, 16, 240);
     }
 
     private static int luma(int r, int g, int b) {

@@ -475,6 +475,47 @@ public final class PackageBootstrapTest {
             check(new File(ti, "AlreadyMoved.dylib").isFile()
                     && new File(ti, "Remaining.dylib").isFile(), "tweak files retained");
 
+            // A resumed migration merges overlapping subdirectories instead of throwing
+            // DirectoryNotEmptyException, without following symlinked destination directories.
+            File tiSub = new File(jb, "usr/lib/TweakInject");
+            File dlSub = new File(jb, "Library/MobileSubstrate/DynamicLibraries");
+            check(Files.deleteIfExists(dlSub.toPath()), "remove symlink before nested merge test");
+            File tiNested = new File(tiSub, "Sub.bundle/nested");
+            File dlNested = new File(dlSub, "Sub.bundle/nested");
+            check(tiNested.mkdirs() && dlNested.mkdirs(), "create overlapping tweak subdirectories");
+            Files.write(new File(tiNested, "existing.plist").toPath(), "old-keep".getBytes(StandardCharsets.UTF_8));
+            Files.write(new File(tiNested, "shared.dylib").toPath(), "old".getBytes(StandardCharsets.UTF_8));
+            Files.write(new File(dlNested, "shared.dylib").toPath(), "new".getBytes(StandardCharsets.UTF_8));
+            Files.write(new File(dlNested, "added.dylib").toPath(), "added".getBytes(StandardCharsets.UTF_8));
+            PackageBootstrap.normalizeTweakInjectLayout(jb, PackageBootstrap::setPosixMode);
+            check(Files.isSymbolicLink(dlSub.toPath()), "DynamicLibraries symlinked after nested merge");
+            check("old-keep".equals(new String(PackageBootstrap.readAll(new File(tiNested, "existing.plist")), StandardCharsets.UTF_8))
+                    && "new".equals(new String(PackageBootstrap.readAll(new File(tiNested, "shared.dylib")), StandardCharsets.UTF_8))
+                    && "added".equals(new String(PackageBootstrap.readAll(new File(tiNested, "added.dylib")), StandardCharsets.UTF_8)),
+                    "nested merge retains existing files, updates collisions, and moves new files");
+
+            // A symlinked directory at the destination must never be followed during merge.
+            File outsideSub = Files.createTempDirectory(tmp, "ti-outside").toFile();
+            check(Files.deleteIfExists(dlSub.toPath()), "remove symlink before symlink-dst test");
+            File dlLinkTest = new File(dlSub, "LinkDir");
+            check(dlLinkTest.mkdirs(), "create source LinkDir");
+            Files.write(new File(dlLinkTest, "payload").toPath(), "x".getBytes(StandardCharsets.UTF_8));
+            Path tiLinkDst = new File(tiSub, "LinkDir").toPath();
+            Files.createSymbolicLink(tiLinkDst, outsideSub.toPath());
+            boolean symlinkDstRefused = false;
+            try {
+                PackageBootstrap.normalizeTweakInjectLayout(jb, PackageBootstrap::setPosixMode);
+            } catch (IOException expected) {
+                symlinkDstRefused = true;
+            }
+            check(symlinkDstRefused && !new File(outsideSub, "payload").exists()
+                    && Files.isSymbolicLink(tiLinkDst)
+                    && new File(dlLinkTest, "payload").isFile(),
+                    "normalizeTweakInjectLayout does not follow symlinked destination directory");
+            Files.deleteIfExists(tiLinkDst);
+            deleteTree(dlSub.toPath());
+            Files.createSymbolicLink(dlSub.toPath(), Paths.get("/var/jb/usr/lib/TweakInject"));
+
             // 4. Tar extraction refuses entries whose parent resolves through a symlink outside destRoot,
             //    rejects dangling parent symlinks, replaces symlinked directory targets, and never chmods outside.
             File outside = Files.createTempDirectory(tmp, "outside").toFile();

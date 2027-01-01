@@ -156,6 +156,44 @@ int main() {
             ecid1 == device_id::ecid() && memcmp(wifi1, device_id::mac_wifi(), 6) == 0,
         "identity persisted identically across boots");
 
+  // 3b. A link planted where the gigalocker goes is never followed: the file it names keeps its
+  // contents and its mode, and the link is still a link afterwards.
+  {
+    std::string gl_root = make_temp_dir("deviceid-gl");
+    mkdir((gl_root + "/private").c_str(), 0755);
+    mkdir((gl_root + "/private/var").c_str(), 0755);
+    mkdir((gl_root + "/private/xarts").c_str(), 0755);
+    device_id::reset_for_test();
+    path::set_root(gl_root.c_str());
+    device_id::init(&created);
+    check(device_id::active() && created, "the gigalocker's own root gets an identity");
+    std::string uuid = device_id::uuid_str();
+    std::string gl = gl_root + "/private/xarts/" + uuid + ".gl";
+    std::string victim = gl_root + "/victim";
+    // The guest owns that name after the first boot: it takes the file away and leaves a link.
+    check(unlink(gl.c_str()) == 0, "take the gigalocker away");
+    if (FILE* f = fopen(victim.c_str(), "w")) {
+      fputs("untouched\n", f);
+      fclose(f);
+    }
+    check(chmod(victim.c_str(), 0600) == 0, "a file of the guest's own, mode 0600");
+    check(symlink(victim.c_str(), gl.c_str()) == 0, "a link where the gigalocker goes");
+    device_id::reset_for_test();
+    device_id::init(&created);
+    check(device_id::active() && !created, "the next boot loads the identity and asks for it again");
+    struct stat lst{}, vst{};
+    char body[32] = {};
+    if (FILE* f = fopen(victim.c_str(), "r")) {
+      if (!fgets(body, sizeof body, f)) body[0] = 0;
+      fclose(f);
+    }
+    check(lstat(gl.c_str(), &lst) == 0 && S_ISLNK(lst.st_mode), "the link is still a link");
+    check(stat(victim.c_str(), &vst) == 0 && (vst.st_mode & 0777) == 0600 && !strcmp(body, "untouched\n"),
+          "the file the link names keeps its contents and its mode");
+    std::error_code gl_ec;
+    std::filesystem::remove_all(gl_root, gl_ec);
+  }
+
   // 4. Separate installation root gets a distinct identity.
   std::string root2 = make_temp_dir("deviceid-root2");
   mkdir((root2 + "/private").c_str(), 0755);

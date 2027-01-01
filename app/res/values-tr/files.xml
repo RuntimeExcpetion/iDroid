@@ -13,4 +13,20 @@
     </plurals>
     <string name="send_to_android_channel">iOS\'tan dosyalar</string>
     <string name="send_to_android_received">iOS\'tan alındı (Download/iOS)</string>
+    <string name="files_mac_downloads">Mac İndirilenler</string>
+    <string name="files_mac_downloads_summary">Finder\'daki İndirilenler klasörü</string>
+    <string name="mac_downloads_detail">Dosyaları Android ile Finder arasında taşımak için Android Dosyalar\'da İndirilenler\'i açın</string>
+    <string name="mac_downloads_help">macOS\'u kurduktan sonra Android Dosyalar\'da konum listesini açın ve Mac İndirilenler\'i seçin.</string>
+    <string name="mac_dmg">DMG\'den uygulama çıkar</string>
+    <string name="mac_dmg_detail">Mac İndirilenler\'de bir disk imajı seçin. Uygulamalar imajın yanındaki yeni bir klasöre çıkar.</string>
+    <string name="mac_dmg_pick">Çıkarılacak bir imaj seçin. Uygulamalar siz onları taşıyana veya Finder\'da açana kadar İndirilenler\'de kalır.</string>
+    <string name="mac_dmg_none">Mac\'te İndirilenler\'e bir .dmg dosyası kaydedin veya Android Dosyalar\'daki Mac İndirilenler\'e bir tane kopyalayın.</string>
+    <string name="mac_dmg_busy">Bir disk imajı çıkarılıyor. Bitince yeniden deneyin.</string>
+    <string name="mac_dmg_working">%1$s konumundan uygulamalar çıkarılıyor…</string>
+    <string name="mac_dmg_done">Finder\'da İndirilenler › %1$s konumunu açın ve açmak için bir uygulamaya çift tıklayın.</string>
+    <string name="mac_dmg_exists">İndirilenler zaten “%1$s” içeriyor. Disk imajını yeniden adlandırın ya da var olan öğeyi taşıyıp yeniden deneyin.</string>
+    <string name="mac_dmg_no_apps">Bu disk imajının üst düzeyinde .app klasörü yok. Paket yükleyicileri desteklenmiyor.</string>
+    <string name="mac_dmg_unsupported">Bu imaj veya içindeki bir dosya desteklenmiyor. Üst düzeyinde uygulama paketleri olan şifresiz bir HFS+ veya APFS disk imajı seçin.</string>
+    <string name="mac_dmg_space">Uygulamaları çıkarmak için yeterli depolama yok. Android\'de biraz yer açıp yeniden deneyin.</string>
+    <string name="mac_dmg_failed">Uygulamalar çıkarılamadı. İndirmenin bittiğini ve disk imajının sağlam olduğunu denetleyin.</string>
 </resources>

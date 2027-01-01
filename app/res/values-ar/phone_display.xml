@@ -1,12 +1,11 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="phone_display">العرض</string>
-    <string name="display_next_boot">يُطبَّق عند الإقلاع القادم لجهاز iPhone.</string>
     <string name="phone_zoom">حجم الواجهة</string>
     <string name="phone_quality">جودة العرض</string>
     <string name="phone_pixel_perfect">عرض مطابق للبكسل</string>
     <string name="phone_pixel_perfect_detail">يوسّط شاشة iPhone بنسبة 1:1 مع أشرطة سوداء عندما تتسع لها. ويصغّرها لتناسب النوافذ الأصغر.</string>
-    <string name="phone_points">العرض %1$d نقطة · عدد نقاط أقل يكبّر الواجهة</string>
+    <string name="phone_zoom_detail">عدد نقاط أقل يكبّر الواجهة</string>
     <string name="phone_points_native">العرض %1$d نقطة · يطابق دقة هذه الشاشة عند 3×</string>
     <string name="phone_points_auto">تلقائي · %1$d نقطة (%2$s بتكبير %3$d×، ملائم للشاشة)</string>
     <string name="phone_points_auto_native">تلقائي · %1$d نقطة (%2$s بتكبير %3$d×، بالحجم الأصلي 1:1)</string>
@@ -17,5 +16,9 @@
     <string name="settings_dynamic_island_off">إيقاف</string>
     <string name="settings_dynamic_island_activities">مع الأنشطة المباشرة</string>
     <string name="settings_dynamic_island_always">دائمًا</string>
-    <string name="settings_dynamic_island_detail">يعرض iOS ميزة Dynamic Island في موضع النتوء أعلى شاشة iPhone 14، ويضبط حجمها بحسب حجم الواجهة. عند اختيار «مع الأنشطة المباشرة»، تظهر فقط أثناء نشاط مباشر. وعند اختيار «دائمًا»، يظهر شكلها البيضاوي حتى في وضع الخمول، كما في iPhone. يُطبَّق عند الإقلاع القادم لجهاز iPhone.</string>
+    <string name="phone_immersive">شاشة كاملة</string>
+    <string name="phone_immersive_detail">يملأ الهواتف الأطول من 21:9 (حتى 22.5:9) بدل ترك أشرطة سوداء أعلى الصورة وأسفلها.</string>
+    <string name="phone_points_iphone14">iPhone 14 · 390 × 844 pt للتطبيقات التي تتقاطع مع لوحة المفاتيح</string>
+    <string name="settings_lock_screen">قفل الشاشة</string>
+    <string name="settings_lock_screen_detail">يقفل iOS عند مغادرة iDroid أو إيقاف شاشة Android. لا يوجد رمز مرور، لذا لا يوفر هذا القفل حماية. يوفر قفل شاشة Android الحماية.</string>
 </resources>

@@ -32,6 +32,8 @@ void logf(const char* fmt, ...) {
 
 ThreadHost* current_thread() { return nullptr; }
 bool thread_ending() { return false; }
+// signals.cpp's: no guest signal is pending for a thread here.
+bool guest_signal_has_pending(ThreadHost*) { return false; }
 int create_host_thread(pthread_t* t, const pthread_attr_t* attr, void* (*main)(void*), void* arg) {
   return pthread_create(t, attr, main, arg);
 }
@@ -346,6 +348,183 @@ void connect_after_arming_registers_once() {
   close(ls);
 }
 
+// A connected datagram socket learns of a closed port as an error that the next call takes
+// (XNU's "temporary udp error"): readable, but not at its end, and neither is the datagram that
+// comes later. A stream socket's reset and a pipe without a reader are the end.
+void datagram_error_is_no_end(uint16_t add) {
+  int kq = new_kqueue();
+  if (kq < 0) return;
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  socklen_t len = sizeof addr;
+  int peer = socket(AF_INET, SOCK_DGRAM, 0);
+  check(bind(peer, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0 &&
+            getsockname(peer, reinterpret_cast<sockaddr*>(&addr), &len) == 0,
+        "datagram error: peer");
+  int fd = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK, 0);
+  check(connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0, "datagram error: connect");
+  close(peer);  // the port is closed now, and fd has another one
+  Event64 read_on{static_cast<uint64_t>(fd), EVFILT_READ, add, 0, 0, 0, {}};
+  check(kevent64_call(kq, &read_on, 1, nullptr, 0, 0) == 0, "datagram error: add read");
+  check(send(fd, "a", 1, 0) == 1, "datagram error: send");
+  Event64 ev[2]{};
+  int n = kevent64_call(kq, nullptr, 0, ev, 2, 1000);
+  check(n == 1 && ev[0].filter == EVFILT_READ, "datagram error: told");
+  check(!(ev[0].flags & EV_EOF), "datagram error: not the end");
+  // The error is still pending: the other filters tell of it as well, and leave it to recv.
+  for (int16_t filter : {EVFILT_WRITE, EVFILT_EXCEPT}) {
+    int other = new_kqueue();
+    if (other < 0) return;
+    Event64 on{static_cast<uint64_t>(fd), filter, add, 0, 0, 0, {}};
+    n = kevent64_call(other, &on, 1, ev, 2, 1000);
+    check(n == 1 && ev[0].filter == filter && !(ev[0].flags & EV_EOF),
+          filter == EVFILT_WRITE ? "datagram error: write, not the end" : "datagram error: except, not the end");
+  }
+  char buf[8];
+  check(recv(fd, buf, sizeof buf, 0) < 0 && errno == ECONNREFUSED, "datagram error: taken");
+
+  sockaddr_in self{};
+  len = sizeof self;
+  peer = socket(AF_INET, SOCK_DGRAM, 0);
+  check(bind(peer, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0 &&
+            getsockname(fd, reinterpret_cast<sockaddr*>(&self), &len) == 0 &&
+            sendto(peer, "xyz", 3, 0, reinterpret_cast<sockaddr*>(&self), len) == 3,
+        "datagram error: the port is open again");
+  n = kevent64_call(kq, nullptr, 0, ev, 2, 1000);
+  check(n == 1 && ev[0].filter == EVFILT_READ && ev[0].data == 3, "datagram error: datagram");
+  check(!(ev[0].flags & EV_EOF), "datagram error: the datagram is not the end");
+  fd_closed(fd);
+  close(fd);
+  close(peer);
+}
+
+// EVFILT_SOCK, which Network.framework waits on, says nothing of such an error.
+void datagram_error_does_not_disconnect(uint16_t add) {
+  constexpr uint32_t kAll = kConnected | kDisconnected | kReadClosed | kWriteClosed;
+  int kq = new_kqueue();
+  if (kq < 0) return;
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  socklen_t len = sizeof addr;
+  int peer = socket(AF_INET, SOCK_DGRAM, 0);
+  check(bind(peer, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0 &&
+            getsockname(peer, reinterpret_cast<sockaddr*>(&addr), &len) == 0,
+        "datagram state: peer");
+  int fd = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK, 0);
+  check(connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0, "datagram state: connect");
+  close(peer);  // the port is closed now, and fd has another one
+  socket_connecting(fd);
+  Event64 on{static_cast<uint64_t>(fd), EVFILT_SOCK, add, kAll, 0, 0, {}};
+  Event64 ev[2]{};
+  int n = kevent64_call(kq, &on, 1, ev, 2, 1000);
+  check(n == 1 && ev[0].fflags == kConnected, "datagram state: connected");
+  check(send(fd, "a", 1, 0) == 1, "datagram state: send");
+  timespec from{}, till{};
+  clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &from);
+  n = kevent64_call(kq, nullptr, 0, ev, 2, 300);
+  clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &till);
+  check(n == 0, "datagram state: a closed port does not disconnect it");
+  check((till.tv_sec - from.tv_sec) * 1000 + (till.tv_nsec - from.tv_nsec) / 1000000 < 100,
+        "datagram state: the pending error keeps no thread busy");
+  char buf[8];
+  check(recv(fd, buf, sizeof buf, 0) < 0 && errno == ECONNREFUSED, "datagram state: the error is recv's");
+  // Set anew, the filter still tells of an end that comes later.
+  check(kevent64_call(kq, &on, 1, nullptr, 0, 0) == 0, "datagram state: set anew");
+  shutdown(fd, SHUT_RDWR);
+  n = kevent64_call(kq, nullptr, 0, ev, 2, 1000);
+  check(n == 1 && (ev[0].fflags & kReadClosed) && (ev[0].fflags & kWriteClosed),
+        "datagram state: shut down");
+  fd_closed(fd);
+  close(fd);
+}
+
+// A shutdown between the error's activation and its delivery is the end, whether the error is
+// still pending or recv has taken it.
+void shutdown_after_datagram_error(bool taken) {
+  int kq = new_kqueue();
+  if (kq < 0) return;
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  socklen_t len = sizeof addr;
+  int peer = socket(AF_INET, SOCK_DGRAM, 0);
+  check(bind(peer, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0 &&
+            getsockname(peer, reinterpret_cast<sockaddr*>(&addr), &len) == 0,
+        "datagram shutdown: peer");
+  int fd = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK, 0);
+  check(connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0, "datagram shutdown: connect");
+  close(peer);
+  Event64 read_on{static_cast<uint64_t>(fd), EVFILT_READ, EV_ADD | EV_ONESHOT, 0, 0, 0, {}};
+  check(kevent64_call(kq, &read_on, 1, nullptr, 0, 0) == 0, "datagram shutdown: add read");
+  check(send(fd, "a", 1, 0) == 1, "datagram shutdown: send");
+  usleep(200000);  // the error activates the filter
+  char buf[8];
+  if (taken) check(recv(fd, buf, sizeof buf, 0) < 0 && errno == ECONNREFUSED, "datagram shutdown: taken");
+  shutdown(fd, SHUT_RDWR);
+  Event64 ev[2]{};
+  int n = kevent64_call(kq, nullptr, 0, ev, 2, 1000);
+  check(n == 1 && ev[0].filter == EVFILT_READ && (ev[0].flags & EV_EOF),
+        taken ? "datagram shutdown: the end, the error taken" : "datagram shutdown: the end, the error pending");
+  fd_closed(fd);
+  close(fd);
+}
+
+void stream_error_is_the_end() {
+  int kq = new_kqueue();
+  if (kq < 0) return;
+  sockaddr_in addr{};
+  int ls = listener(&addr);
+  int fd = socket(AF_INET, SOCK_STREAM, 0);
+  check(connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0, "stream error: connect");
+  int peer = accept(ls, nullptr, nullptr);
+  Event64 read_on{static_cast<uint64_t>(fd), EVFILT_READ, EV_ADD, 0, 0, 0, {}};
+  check(kevent64_call(kq, &read_on, 1, nullptr, 0, 0) == 0, "stream error: add read");
+  linger reset{1, 0};
+  setsockopt(peer, SOL_SOCKET, SO_LINGER, &reset, sizeof reset);
+  close(peer);
+  Event64 ev[2]{};
+  int n = kevent64_call(kq, nullptr, 0, ev, 2, 1000);
+  check(n == 1 && (ev[0].flags & EV_EOF), "stream error: a reset is the end");
+  int other = new_kqueue();
+  if (other < 0) return;
+  Event64 except_on{static_cast<uint64_t>(fd), EVFILT_EXCEPT, EV_ADD, 0, 0, 0, {}};
+  n = kevent64_call(other, &except_on, 1, ev, 2, 1000);
+  check(n == 1 && (ev[0].flags & EV_EOF), "stream error: except, a reset is the end");
+  int state = new_kqueue();
+  if (state < 0) return;
+  socket_connecting(fd);
+  Event64 state_on{static_cast<uint64_t>(fd), EVFILT_SOCK, EV_ADD, kDisconnected, 0, 0, {}};
+  n = kevent64_call(state, &state_on, 1, ev, 2, 1000);
+  check(n == 1 && ev[0].fflags == kDisconnected, "stream error: a reset disconnects");
+  fd_closed(fd);
+  close(fd);
+  close(ls);
+
+  // Nobody listens at the address any more.
+  fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
+  int r = connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr);
+  check(r < 0 && (errno == EINPROGRESS || errno == ECONNREFUSED), "stream error: connect again");
+  int refused = new_kqueue();
+  if (refused < 0) return;
+  Event64 connected_on{static_cast<uint64_t>(fd), EVFILT_WRITE, EV_ADD, 0, 0, 0, {}};
+  n = kevent64_call(refused, &connected_on, 1, ev, 2, 1000);
+  check(n == 1 && (ev[0].flags & EV_EOF), "stream error: a refused connect is the end");
+  fd_closed(fd);
+  close(fd);
+
+  int p[2];
+  check(pipe(p) == 0, "pipe error: pipe");
+  Event64 write_on{static_cast<uint64_t>(p[1]), EVFILT_WRITE, EV_ADD, 0, 0, 0, {}};
+  close(p[0]);
+  n = kevent64_call(kq, &write_on, 1, ev, 2, 1000);
+  check(n == 1 && ev[0].filter == EVFILT_WRITE && (ev[0].flags & EV_EOF),
+        "pipe error: no reader is the end");
+  fd_closed(p[1]);
+  close(p[1]);
+}
+
 }  // namespace
 
 bool waiting_socket_filters() {
@@ -354,6 +533,13 @@ bool waiting_socket_filters() {
   control_socket_stays_quiet();
   unconnected_socket_stays_quiet();
   connect_after_arming_registers_once();
+  datagram_error_is_no_end(EV_ADD);
+  datagram_error_is_no_end(EV_ADD | EV_CLEAR);
+  datagram_error_does_not_disconnect(EV_ADD);
+  datagram_error_does_not_disconnect(EV_ADD | EV_CLEAR);
+  shutdown_after_datagram_error(false);
+  shutdown_after_datagram_error(true);
+  stream_error_is_the_end();
   return g_failures == 0;
 }
 }  // namespace kevent

@@ -1,22 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Exercise the SCM_RIGHTS transport even on hosts where pidfd_getfd works.
+// Exercise the SCM_RIGHTS transport even on hosts where pidfd_getfd works, and pidfd_getfd
+// where Yama makes ikernel do without.
 #include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
+#include <signal.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/uio.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cassert>
 #include <cerrno>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "../../kernel/fileport.h"
 #include "../../kernel/ipc.h"
 #include "../../kernel/log.h"
+#include "../../kernel/pidfd.h"
 #include "../../kernel/shm.h"
 #include "../../kernel/vm.h"
 
@@ -57,6 +64,28 @@ bool copy_out(uint64_t dst, const void* src, size_t n) {
 }  // namespace idroid
 
 using namespace idroid;
+
+// Phones have no Yama. Where it is (CI's Ubuntu), fileport::init is told that it is not: a
+// parent may take its children's descriptors all the same, and its children its own (PR_SET_PTRACER).
+static bool no_yama;
+static bool no_stat;  // no start time can be read
+// What getpid says while it is not zero. The start time read for it is still this process's.
+static pid_t other_pid;
+extern "C" int __real_open(const char* path, int flags, ...);
+extern "C" int __wrap_open(const char* path, int flags, ...) {
+  va_list args;
+  va_start(args, flags);
+  const int mode = flags & O_CREAT ? va_arg(args, int) : 0;
+  va_end(args);
+  const bool stat = !strncmp(path, "/proc/", 6) && strstr(path, "/stat");
+  if ((no_yama && !strcmp(path, "/proc/sys/kernel/yama/ptrace_scope")) || (no_stat && stat)) {
+    errno = ENOENT;
+    return -1;
+  }
+  return __real_open(other_pid && stat ? "/proc/self/stat" : path, flags, mode);
+}
+extern "C" pid_t __real_getpid();
+extern "C" pid_t __wrap_getpid() { return other_pid ? other_pid : __real_getpid(); }
 
 static pid_t child_process() {
   int task = ipc::task_create_for_spawn(101, ipc::current_task());
@@ -245,7 +274,7 @@ static void relay_during_exec(uint64_t key, int first, int end) {
   close(ready[1]);
 }
 
-static void record_lock(bool relay = false) {
+static int locked_file() {
   const char* dir = getenv("TMPDIR");
   if (!dir) dir = access("/tmp", W_OK) ? "/data/local/tmp" : "/tmp";
   char path[1024];
@@ -255,6 +284,11 @@ static void record_lock(bool relay = false) {
   struct flock lock{};
   lock.l_type = F_WRLCK;
   assert(!fcntl(fd, F_SETLK, &lock));
+  return fd;
+}
+
+static void record_lock(bool relay = false) {
+  int fd = locked_file();
   uint64_t keys[32];
   for (auto& key : keys) {
     key = fileport::keep(fd);
@@ -287,6 +321,107 @@ static void record_lock(bool relay = false) {
   close(target);
   close(overflow);
   close(fd);
+}
+
+// The pid of a sender that is gone can be another process's by the time a receiver asks, or the
+// receiver's own, with a file of its own at the number the port has. The receiver must not get
+// that file, nor lose its lock on it because a copy was made and closed.
+static void pid_reused(bool relay, bool to_receiver) {
+  int pair[2], other = locked_file();
+  assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
+  struct Shared {
+    uint64_t key;
+    std::atomic<int> number, ready;
+  };
+  auto* s = shm::make<Shared>();
+  pid_t next = to_receiver ? getpid() : child_process();
+  if (!next) {
+    while (!s->number) usleep(1000);
+    assert(dup2(other, s->number) == s->number);
+    s->ready = 1;
+    while (true) pause();
+  }
+  usleep(50000);  // start times count in hundredths of a second
+  pid_t child = child_process();
+  if (!child) {
+    // The numbers from here on are free in the other process.
+    for (int i = 0; i < 64; ++i) assert(fcntl(pair[0], F_DUPFD, fileport::kPrivate) >= 0);
+    other_pid = next;
+    s->key = fileport::keep(pair[0]);
+    other_pid = 0;
+    assert(s->key);
+    int fd = fileport::kPrivate;
+    while (fileport::is_endpoint(fd) || !fileport::is_internal_fd(fd)) ++fd;
+    s->number = fd;
+    _exit(0);
+  }
+  reap(child);
+  const int number = s->number;
+  if (to_receiver) assert(fcntl(number, F_GETFD) < 0 && dup2(other, number) == number);
+  else while (!s->ready) usleep(1000);
+  int fd = fileport::copy(s->key);
+  if (relay) {
+    char c;
+    assert(fd >= 0 && write(fd, "a", 1) == 1);
+    assert(recv(pair[1], &c, 1, MSG_DONTWAIT) == 1 && c == 'a');
+    close(fd);
+  } else {
+    assert(fd < 0 && errno == ESRCH);
+  }
+  check_lock(other);
+  fileport::port_gone(s->key);
+  check_lock(other);
+  if (to_receiver) {
+    close(number);
+  } else {
+    kill(next, SIGKILL);
+    assert(waitpid(next, nullptr, 0) == next);
+  }
+  for (int f : {pair[0], pair[1], other}) close(f);
+  shm::free(s);
+}
+
+// Without its start time a process is not known: no port is made, and none is taken from it.
+static void no_start_time() {
+  int fd = open("/dev/null", O_RDONLY);
+  auto* s = shm::make<uint64_t>(2);
+  pid_t child = child_process();
+  if (!child) {
+    no_stat = true;
+    assert(!fileport::keep(fd) && errno == ENOENT);
+    no_stat = false;
+    s[1] = fileport::keep(fd);
+    __atomic_store_n(s, 1, __ATOMIC_RELEASE);
+    while (true) pause();
+  }
+  while (!__atomic_load_n(s, __ATOMIC_ACQUIRE)) {
+    assert(!waitpid(child, nullptr, WNOHANG));
+    usleep(1000);
+  }
+  no_stat = true;
+  assert(s[1] && fileport::copy(s[1]) < 0 && errno == ESRCH);
+  no_stat = false;
+  int copy = fileport::copy(s[1]);
+  assert(copy >= 0);
+  fileport::port_gone(s[1]);
+  kill(child, SIGKILL);
+  assert(waitpid(child, nullptr, 0) == child);
+  close(copy);
+  close(fd);
+  shm::free(s);
+}
+
+// Hosts before Linux 5.6 and Android 12 have no pidfd_getfd, and Yama's ptrace_scope 2 and 3
+// allow it only on the process itself.
+static bool takes_from_child() {
+  pid_t child = fork();
+  assert(child >= 0);
+  if (!child) while (true) pause();
+  int fd = pidfd::duplicate(child, kLogFd);
+  if (fd >= 0) close(fd);
+  kill(child, SIGKILL);
+  assert(waitpid(child, nullptr, 0) == child);
+  return fd >= 0;
 }
 
 // Lower limits only in a disposable child. Raising the hard limit depends
@@ -338,12 +473,30 @@ int main() {
     _exit(0);
   }
   reap(child);
+  if (takes_from_child()) {
+    child = fork();
+    assert(child >= 0);
+    if (!child) {
+      no_yama = true;
+      prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY);  // children may take this process's files too
+      ipc::init(100);
+      fileport::init();
+      lifetime(false);
+      for (bool to_receiver : {false, true}) pid_reused(false, to_receiver);
+      no_start_time();
+      _exit(0);
+    }
+    reap(child);
+  } else {
+    puts("fileporttest: no pidfd_getfd, only the relay is tested");
+  }
   ipc::init(100);
   fileport::init(false);
   reuse_relay_slots();
   read_only();
   lifetime(false);
   lifetime(true);
+  for (bool to_receiver : {false, true}) pid_reused(true, to_receiver);
   record_lock(true);
 
   // A long-lived port must survive more creations than the table has slots.

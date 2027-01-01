@@ -2,7 +2,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="cellular_status">Isyarat mudah alih</string>
-    <string name="cellular_status_detail">Memaparkan isyarat, syarikat telekomunikasi dan jenis rangkaian telefon ini pada bar status iOS. Untuk paparan sahaja. Apabila dihidupkan, ia berkuat kuasa pada permulaan iOS seterusnya.</string>
+    <string name="cellular_status_detail">Memaparkan isyarat, syarikat telekomunikasi dan jenis rangkaian telefon ini pada bar status iOS. Untuk paparan sahaja.</string>
     <string name="cellular_status_denied">Benarkan kebenaran Telefon untuk iDroid dalam tetapan Android, kemudian kembali ke sini dan hidupkan Isyarat mudah alih.</string>
-    <string name="cellular_status_revoked">Dihidupkan, kebenaran tiada. Ketik untuk mematikan.</string>
 </resources>

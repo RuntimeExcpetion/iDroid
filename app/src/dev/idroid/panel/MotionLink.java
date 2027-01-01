@@ -30,7 +30,7 @@ final class MotionLink implements SensorEventListener {
     private final SensorManager manager;
     private final long[] times = new long[TYPES.length];
     private final float[] values = new float[15];
-    private float headingError;
+    private float headingError = -1;
     private final float[] quaternion = new float[4], portrait = new float[4];
     private final float[] matrix = new float[9], angles = new float[3];
     private boolean magnetic;
@@ -126,7 +126,14 @@ final class MotionLink implements SensorEventListener {
                 }
                 listening |= registered;
             }
-            if (!listening) return null;
+            if (!listening) {
+                if (worker != null) {
+                    worker.getLooper().quitSafely();
+                    worker = null;
+                    expire = null;
+                }
+                return null;
+            }
             worker.postDelayed(expire, 3000);
         }
         long now = SystemClock.elapsedRealtimeNanos();
@@ -163,6 +170,8 @@ final class MotionLink implements SensorEventListener {
         Arrays.fill(times, 0);
         Arrays.fill(values, 0);
         Arrays.fill(quaternion, 0);
+        magnetic = false;
+        headingError = -1;
         accuracy = 0;
     }
 

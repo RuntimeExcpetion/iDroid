@@ -1,0 +1,6 @@
+volume attributes: ok
+valid fork names REALDEVID: 1
+realdevid call: ok
+returned fork: 0x40
+realdevid is the volume's fsid: 1
+end: reached

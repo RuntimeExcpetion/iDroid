@@ -17,4 +17,20 @@
     </plurals>
     <string name="send_to_android_channel">ملفات من iOS</string>
     <string name="send_to_android_received">استُلم من iOS (Download/iOS)</string>
+    <string name="files_mac_downloads">تنزيلات الماك</string>
+    <string name="files_mac_downloads_summary">مجلد التنزيلات في Finder</string>
+    <string name="mac_downloads_detail">افتح التنزيلات في تطبيق «الملفات» في Android لنقل الملفات بين Android وFinder</string>
+    <string name="mac_downloads_help">بعد إعداد macOS، افتح قائمة المواقع في تطبيق «الملفات» في Android واختر «تنزيلات الماك».</string>
+    <string name="mac_dmg">استخراج التطبيقات من ملف DMG</string>
+    <string name="mac_dmg_detail">اختر صورة قرص في «تنزيلات الماك». تذهب التطبيقات إلى مجلد جديد بجانب الصورة.</string>
+    <string name="mac_dmg_pick">اختر صورة لاستخراجها. تبقى التطبيقات في التنزيلات حتى تنقلها أو تفتحها في Finder.</string>
+    <string name="mac_dmg_none">احفظ ملف .dmg في التنزيلات على الماك، أو انسخه إلى «تنزيلات الماك» في تطبيق «الملفات» في Android.</string>
+    <string name="mac_dmg_busy">جارٍ استخراج صورة قرص. حاول مرة أخرى عند الانتهاء.</string>
+    <string name="mac_dmg_working">جارٍ استخراج التطبيقات من %1$s…</string>
+    <string name="mac_dmg_done">افتح مجلد التنزيلات › %1$s في Finder وانقر نقرًا مزدوجًا على تطبيق لفتحه.</string>
+    <string name="mac_dmg_exists">يحتوي مجلد التنزيلات بالفعل على عنصر باسم %1$s. أعِد تسمية صورة القرص أو انقل العنصر الموجود ثم حاول مرة أخرى.</string>
+    <string name="mac_dmg_no_apps">لا توجد مجلدات .app في المستوى الأعلى من صورة القرص هذه. مثبّتات الحزم غير مدعومة.</string>
+    <string name="mac_dmg_unsupported">صورة القرص هذه أو أحد ملفاتها غير مدعوم. اختر صورة قرص HFS+ أو APFS غير مشفَّرة تحتوي حزم تطبيقات في مستواها الأعلى.</string>
+    <string name="mac_dmg_space">لا توجد مساحة كافية لاستخراج التطبيقات. حرّر بعض المساحة على Android وحاول مرة أخرى.</string>
+    <string name="mac_dmg_failed">تعذّر استخراج التطبيقات. تحقّق من اكتمال التنزيل وسلامة صورة القرص.</string>
 </resources>

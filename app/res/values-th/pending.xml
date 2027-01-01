@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <plurals name="settings_waiting">
+        <item quantity="other">มี %1$d การเปลี่ยนแปลงที่รออยู่</item>
+    </plurals>
+    <string name="settings_waiting_detail">มีผลหลังจากรีสตาร์ท iOS</string>
+    <string name="settings_waiting_restart">รีสตาร์ท</string>
+    <string name="settings_waiting_restart_detail">แอปที่กำลังทำงานใน %1$s จะปิด และงานที่ยังไม่ได้บันทึกจะหายไป</string>
+    <string name="phone_points_short">%1$d pt</string>
+</resources>

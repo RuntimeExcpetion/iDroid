@@ -4,11 +4,10 @@ package dev.idroid.panel;
 
 import android.app.Activity;
 import android.content.DialogInterface;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.Typeface;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.util.Log;
-import android.util.TypedValue;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Toast;
@@ -127,27 +126,17 @@ final class BootstrapPassword {
     }
 
     private EditText field(LinearLayout parent, int hint) {
-        EditText field = new EditText(activity);
+        EditText field = Dialogs.field(activity);
         field.setSingleLine(true);
+        Typeface font = field.getTypeface();
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        field.setTypeface(font);  // the type of a password sets a monospaced one
         // A pasted line break would be part of the password, and not to be seen.
         field.setFilters(new InputFilter[] {(source, start, end, dest, from, to) -> {
             String typed = source.subSequence(start, end).toString(), kept = typed.replaceAll("\\p{Cntrl}", "");
             return kept.equals(typed) ? null : kept;
         }});
         field.setHint(hint);
-        field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        field.setTextColor(ThemePrefs.textPrimary(activity));
-        field.setHintTextColor(ThemePrefs.textSecondary(activity));
-        int line = ThemePrefs.line(activity), accent = ThemePrefs.accent(activity), stroke = Math.max(1, dp(1));
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(ThemePrefs.inputFill(activity));
-        background.setCornerRadius(dp(8));
-        background.setStroke(stroke, line);
-        field.setBackground(background);
-        field.setOnFocusChangeListener((v, focused) -> background.setStroke(stroke, focused ? accent : line));
-        field.setPadding(dp(14), dp(8), dp(14), dp(8));
-        field.setMinimumHeight(dp(50));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         if (parent.getChildCount() > 0) params.topMargin = dp(10);

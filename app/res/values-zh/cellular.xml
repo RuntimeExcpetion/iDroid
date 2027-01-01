@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="cellular_status">手机信号</string>
-    <string name="cellular_status_detail">在 iOS 状态栏显示本机的信号、运营商和网络类型，仅供显示。打开后，下次启动 iOS 时生效。</string>
-    <string name="cellular_status_revoked">已开启，缺少电话权限。点按关闭。</string>
+    <string name="cellular_status_detail">在 iOS 状态栏显示本机的信号、运营商和网络类型，仅供显示。</string>
     <string name="cellular_status_denied">请在 Android 设置中允许 iDroid 使用电话权限，然后返回这里打开“手机信号”。</string>
 </resources>

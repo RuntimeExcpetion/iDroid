@@ -228,6 +228,50 @@ int main() {
 
   path::set_root(root);
 
+  // realpath asks about each component before descending through it. A later
+  // walk can reuse a sealed directory but must return the same packed bytes.
+  {
+    darwin::g_macos_ssv = true;
+    mk("/System");
+    std::string lib = mk("/System/Library");
+    mk("/System/Library/Caches");
+    check(symlink("Library", (std::string(root) + "/System/alias").c_str()) == 0, "create system link");
+    uint32_t attrs[] = {5, 0x2b, 0, 0, 0, 0};  // NAME, DEVID, OBJTYPE, OBJID
+    auto query = [&](const char* name) {
+      memset(guest_buf, 0xaa, 64);
+      return getattrlist_path(name, reinterpret_cast<uint64_t>(attrs),
+                              reinterpret_cast<uint64_t>(guest_buf), 64, 1 /* FSOPT_NOFOLLOW */).err;
+    };
+    check(!query("/System/Library"), "cold directory identity");
+    uint8_t cold[64];
+    memcpy(cold, guest_buf, sizeof cold);
+    char host[path::kMax];
+    struct stat st{};
+    check(!path::resolve("/System/alias/Caches", true, host) && !stat(lib.c_str(), &st) &&
+              path::cached_sealed_directory_inode("/System/Library") == st.st_ino,
+          "the walk records the resolved sealed directory");
+    check(!query("/System/Library") && !memcmp(cold, guest_buf, sizeof cold),
+          "warm and cold directory attributes agree including padding");
+    attrs[1] |= 0x20000;  // ACCESSMASK needs the real permissions too.
+    check(!query("/System/Library"), "warm directory with additional attributes");
+    uint32_t mode;
+    memcpy(&mode, guest_buf + 28, sizeof mode);
+    check(mode == (st.st_mode & 0177777), "directory mode comes from stat");
+    attrs[1] = 0x2b;
+    check(!path::cached_sealed_directory_inode("/System/Library/Caches") &&
+              !path::cached_sealed_directory_inode("/System/alias") && !query("/System/alias"),
+          "writable directories and symlinks have no sealed directory identity");
+    uint32_t type;
+    memcpy(&type, guest_buf + 16, sizeof type);
+    check(type == 5 /* VLNK */, "no-follow reports the link itself");
+    check(query("/System/Library/absent") == darwin::ENOENT_, "missing leaf still fails");
+    path::invalidate_sys_cache();
+    check(!path::cached_sealed_directory_inode("/System/Library"), "invalidation drops directory identity");
+    darwin::g_macos_ssv = false;
+    check(!path::resolve("/System/Library", true, host) &&
+              !path::cached_sealed_directory_inode("/System/Library"), "iOS directories stay mutable");
+  }
+
   // 1. VOL_CAP_FMT_CLONE_MAPPING is advertised in ATTR_VOL_CAPABILITIES.
   uint32_t fmt_caps = 0;
   check(query_vol_caps("/private/var", &fmt_caps) && (fmt_caps & 0x04000000u) != 0,

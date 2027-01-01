@@ -93,6 +93,124 @@ void seek(unsigned codec, bool preview, Sample after, unsigned expected) {
   }
   finalize(&v);
 }
+
+int g_mock_errno = 0;
+unsigned g_io_step = 0;
+bool g_cancel_on_eintr = false;
+Video* g_active_video = nullptr;
+uint8_t g_tx_seen[12]{};
+Size g_tx_pos = 0;
+const uint8_t g_rx_src[12] = {10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21};
+Size g_rx_pos = 0;
+
+void test_eintr_and_short_io() {
+  Video v{};
+  g_active_video = &v;
+  v.fd = 1;
+  v.api.error = []() { return &g_mock_errno; };
+  v.api.shutdown = [](int, int) { return 0; };
+
+  // writeAll retries EINTR and advances across partial sends.
+  g_mock_errno = 0;
+  g_io_step = 0;
+  g_cancel_on_eintr = false;
+  g_tx_pos = 0;
+  memset(g_tx_seen, 0, sizeof g_tx_seen);
+  v.api.send = [](int, const void* src, Size n, int) -> long {
+    switch (g_io_step++) {
+      case 0: g_mock_errno = kEintr; return -1;
+      case 1:
+        assert(n == 8);
+        memcpy(g_tx_seen + g_tx_pos, src, 3);
+        g_tx_pos += 3;
+        return 3;
+      case 2: g_mock_errno = kEintr; return -1;
+      default:
+        memcpy(g_tx_seen + g_tx_pos, src, n);
+        g_tx_pos += n;
+        return static_cast<long>(n);
+    }
+  };
+  const uint8_t payload[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+  assert(v.writeAll(payload, sizeof payload));
+  assert(g_tx_pos == sizeof payload && memcmp(g_tx_seen, payload, sizeof payload) == 0);
+  assert(g_io_step == 4);
+
+  // readAll retries EINTR and advances across partial reads.
+  g_mock_errno = 0;
+  g_io_step = 0;
+  g_rx_pos = 0;
+  v.api.read = [](int, void* dst, Size n) -> long {
+    switch (g_io_step++) {
+      case 0: g_mock_errno = kEintr; return -1;
+      case 1:
+        assert(n == 8);
+        memcpy(dst, g_rx_src + g_rx_pos, 5);
+        g_rx_pos += 5;
+        return 5;
+      case 2: g_mock_errno = kEintr; return -1;
+      default:
+        memcpy(dst, g_rx_src + g_rx_pos, n);
+        g_rx_pos += n;
+        return static_cast<long>(n);
+    }
+  };
+  uint8_t out[8]{};
+  assert(v.readAll(out, sizeof out));
+  assert(g_rx_pos == sizeof out && memcmp(out, g_rx_src, sizeof out) == 0);
+  assert(g_io_step == 4);
+
+  // Non-EINTR errors (e.g. Darwin EPIPE=32) and EOF fail immediately.
+  g_io_step = 0;
+  v.api.send = [](int, const void*, Size, int) -> long {
+    ++g_io_step;
+    g_mock_errno = 32;
+    return -1;
+  };
+  assert(!v.writeAll(payload, sizeof payload) && g_io_step == 1);
+
+  g_io_step = 0;
+  v.api.read = [](int, void*, Size) -> long {
+    ++g_io_step;
+    return 0;
+  };
+  assert(!v.readAll(out, sizeof out) && g_io_step == 1);
+
+  // EINTR stops immediately once the session has been cancelled.
+  g_io_step = 0;
+  g_cancel_on_eintr = true;
+  v.stopped = false;
+  v.api.read = [](int, void*, Size) -> long {
+    ++g_io_step;
+    g_mock_errno = kEintr;
+    if (g_cancel_on_eintr) g_active_video->stop();
+    return -1;
+  };
+  assert(!v.readAll(out, sizeof out) && g_io_step == 1);
+
+  g_io_step = 0;
+  v.stopped = false;
+  v.api.send = [](int, const void*, Size, int) -> long {
+    ++g_io_step;
+    g_mock_errno = kEintr;
+    if (g_cancel_on_eintr) g_active_video->stop();
+    return -1;
+  };
+  assert(!v.writeAll(payload, sizeof payload) && g_io_step == 1);
+
+  // A null __error symbol falls back safely to failing without retrying.
+  g_io_step = 0;
+  v.stopped = false;
+  v.api.error = nullptr;
+  v.api.read = [](int, void*, Size) -> long {
+    ++g_io_step;
+    return -1;
+  };
+  assert(!v.readAll(out, sizeof out) && g_io_step == 1);
+
+  g_active_video = nullptr;
+  puts("ok avc EINTR and short I/O");
+}
 }  // namespace
 
 int main() {
@@ -105,5 +223,6 @@ int main() {
     seek(codec, true, Delta, 2);
     seek(codec, true, Unmarked, 2);
   }
+  test_eintr_and_short_io();
   puts("ok packet seek after drain");
 }

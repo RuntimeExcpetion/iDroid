@@ -20,7 +20,9 @@ import (
 
 // Bump whenever the pruning rules change so existing roots automatically re-prune from
 // launchd.plist.orig on the next `fwprep data`.
-const launchdPruneVersion = "p1-2-v43\n"
+const launchdPruneVersion = "p1-2-v45\n"
+
+const callServicesLabel = "com.apple.telephonyutilities.callservicesd"
 
 // Daemons backed by the App cryptex (141-08824-252.dmg). When a root lacks
 // private/preboot/Cryptexes/App (e.g. an older root booting offline before backfill, or a
@@ -173,14 +175,12 @@ var launchdDisabledLabels = []string{
 	// Cellular / Telephony / FaceTime / iMessage / Voicemail.
 	"com.apple.CommCenter",
 	"com.apple.CommCenterMobileHelper",
-	"com.apple.telephonyutilities.callservicesd",
 	"com.apple.callverificationd",
 	"com.apple.voicemail.vmd",
 	"com.apple.safetyalertsd",
 	"com.apple.sosd",
 	"com.apple.communicationtrustd",
 	"com.apple.transparencyd",
-	"com.apple.StatusKitAgent",
 	"com.apple.sociallayerd",
 	"com.apple.cmfsyncagent",
 
@@ -278,6 +278,9 @@ var accountServiceLabels = []string{
 // Daemons an earlier prune disabled that apps turned out to need: disableDaemons takes them
 // out of disabled.plist again on roots that have them there.
 //
+//	com.apple.telephonyutilities.callservicesd: CallKit brokers third-party VoIP calls here,
+//	independently of the cellular modem. Without its Mach services, CXCallController
+//	cannot submit the app's start transaction (#2609).
 //	com.apple.videocodecd: VideoToolbox's decompression sessions. Without it mediaplaybackd
 //	crashes at its first video (FigXPCRemoteClientCreateSecondaryConnection on the missing
 //	com.apple.coremedia.videocodecd.decompressionsession.xpc) and launchd restarts it every
@@ -392,7 +395,14 @@ var accountServiceLabels = []string{
 //	/var/mobile/Library/Logs/CrashReporter. With it disabled, crash reports generated for
 //	EXC_CORPSE_NOTIFY are dropped. Its LaunchEvents is preserved because libxpc asserts on
 //	its declared XPC activities when stripped.
+//	com.apple.StatusKitAgent: Messages looks up com.apple.StatusKit.subscribe when opening a
+//	conversation. With StatusKitAgent disabled, StatusSubscriptionDaemonConnection and
+//	SubscriptionService retry immediately in a tight loop (~3,500 lookups/s in MobileSMS),
+//	saturating MobileSMS and launchd until FrontBoard kills Messages at the 10 s scene-update
+//	watchdog. Starts strictly on demand (no RunAtLoad, KeepAlive, or LaunchEvents).
 var launchdReenabledLabels = append([]string{
+	callServicesLabel,
+	"com.apple.StatusKitAgent",
 	"com.apple.osanalytics.osanalyticshelper",
 	"com.apple.fitcore",
 	"com.apple.passd",
@@ -750,6 +760,7 @@ var watchOwnLabels = map[string]bool{
 // Disabled on a watch only. The raw accelerometer uses the HID path
 // directly. It does not require locationd's device motion services.
 var watchDisabledLabels = []string{
+	callServicesLabel,
 	"com.apple.deviceconfigurationd",
 	"com.apple.DeviceConfigurationAgent",
 	"com.apple.accessoryd",
@@ -762,6 +773,7 @@ var watchDisabledLabels = []string{
 	"com.apple.passd",
 	"com.apple.fitcore",
 	"com.apple.osanalytics.osanalyticshelper",
+	"com.apple.StatusKitAgent",
 }
 
 // productName returns SystemVersion.plist's ProductName for root, or "" if unavailable.
@@ -814,7 +826,7 @@ func pruneLaunchdDocWith(doc map[string]any, watch, appCryptex, tv bool) {
 func pruneSystemJobs(doc map[string]any, watch, appCryptex, tv, vision bool) {
 	if lds, ok := doc["LaunchDaemons"].(map[string]any); ok {
 		disabled := map[string]bool{}
-		for _, l := range systemDisabledLabels(watch, vision) {
+		for _, l := range systemDisabledLabels(watch, tv, vision) {
 			disabled[l] = true
 		}
 		for key, rawJob := range lds {
@@ -856,6 +868,15 @@ func pruneSystemJobs(doc map[string]any, watch, appCryptex, tv, vision bool) {
 			// storage detail".
 			if label == "com.apple.spaceattributiond" {
 				delete(job, "_LimitLoadToDeviceTree")
+			}
+			// CXCallController and CXProvider need just these two endpoints.
+			// Advertising the whole job also starts callservicesd on an idle
+			// iPhone boot, before an app has asked for CallKit (#2609).
+			if label == callServicesLabel {
+				services, _ := job["MachServices"].(map[string]any)
+				maps.DeleteFunc(services, func(name string, _ any) bool {
+					return name != "com.apple.callkit.callcontrollerhost" && name != "com.apple.callkit.callsourcehost"
+				})
 			}
 			// fitcored registers for pushes when it runs, and apsd wakes at every boot whoever
 			// has registered: opened once, Fitness would leave a daemon that starts with iOS
@@ -1161,7 +1182,7 @@ func jobCmd(args []string) (result error) {
 	// but registers idroid-installd when GuestFiles has staged it.
 	if isTV(*root) {
 		clearSetAside(*root)
-		if err := disableDaemons(filepath.Join(*root, "private/var/db/com.apple.xpc.launchd"), false); err != nil {
+		if err := disableSystemDaemons(filepath.Join(*root, "private/var/db/com.apple.xpc.launchd"), false, true, false, nil); err != nil {
 			return err
 		}
 		if err := pruneLaunchdCache(*root); err != nil {
@@ -1171,6 +1192,9 @@ func jobCmd(args []string) (result error) {
 			return err
 		}
 		// Best-effort recovery: a scan error must not block the remaining boot jobs.
+		if err := ensureTVNoAutoSleep(*root); err != nil {
+			fmt.Fprintf(os.Stderr, "fwprep: cannot disable TV auto-sleep: %v\n", err)
+		}
 		if err := disableTVEnhanceDialogue(*root); err != nil {
 			fmt.Fprintf(os.Stderr, "fwprep: cannot disable TV EnhanceDialogue DSP: %v\n", err)
 		}
@@ -1221,6 +1245,9 @@ func jobCmd(args []string) (result error) {
 		}
 		if err := refreshMacClickToShowDesktop(*root); err != nil {
 			fmt.Fprintf(os.Stderr, "fwprep: cannot turn off click to show the desktop: %v\n", err)
+		}
+		if err := removeMacRestoreLog(*root); err != nil {
+			fmt.Fprintf(os.Stderr, "fwprep: cannot remove the system updates' log: %v\n", err)
 		}
 		if err := ensureMacLinearWindowServerSurfaces(*root); err != nil {
 			fmt.Fprintf(os.Stderr, "fwprep: cannot set the WindowServer surface default: %v\n", err)
@@ -1281,6 +1308,9 @@ func jobCmd(args []string) (result error) {
 		}
 		if err := syncSpringBoardManagedPrefs(*root, *lockscreen != "", *lockscreen == "yes", fill, true); err != nil {
 			fmt.Fprintf(os.Stderr, "fwprep: cannot set SpringBoard preferences: %v\n", err)
+		}
+		if err := preparePadSpeakerAudio(*root); err != nil {
+			fmt.Fprintf(os.Stderr, "fwprep: cannot prepare iPad speaker audio: %v\n", err)
 		}
 	}
 	// The packages' IOKit services too, before what may fail: a boot without packages has

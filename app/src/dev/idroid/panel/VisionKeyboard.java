@@ -11,6 +11,8 @@ import android.view.Gravity;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import dev.idroid.panel.ui.Floating;
+
 import java.util.ArrayDeque;
 
 /**
@@ -43,7 +45,7 @@ final class VisionKeyboard extends LinearLayout {
         setVisibility(GONE);
         setClickable(true); // gaps between keys must not send touches to the guest
         setPadding(dp(5), dp(5), dp(5), dp(5));
-        setBackground(round(0xf21a2030, 16));
+        setBackground(round(Floating.BAR, 16));
         setLayoutDirection(LAYOUT_DIRECTION_LTR);
     }
 
@@ -78,7 +80,7 @@ final class VisionKeyboard extends LinearLayout {
         nextStroke = SystemClock.uptimeMillis() + ATTACH_MS;
         fill();
         setVisibility(VISIBLE);
-        toggle.setTextColor(0xff81e0ff);
+        toggle.setTextColor(Floating.TINT);
         toggle.setContentDescription(getContext().getString(R.string.vision_hide_keys));
         return true;
     }
@@ -91,7 +93,7 @@ final class VisionKeyboard extends LinearLayout {
         keyboard.closeScreenKeys();
         keyboard = null;
         setVisibility(GONE);
-        toggle.setTextColor(0xfff4f8ff);
+        toggle.setTextColor(Floating.INK);
         toggle.setContentDescription(getContext().getString(R.string.vision_keys));
         return true;
     }
@@ -139,10 +141,10 @@ final class VisionKeyboard extends LinearLayout {
         TextView button = new TextView(getContext());
         button.setGravity(Gravity.CENTER);
         button.setIncludeFontPadding(false);
-        button.setTextColor(0xfff5f9ff);
+        button.setTextColor(Floating.INK);
         button.setText(text);
         button.setAutoSizeTextTypeUniformWithConfiguration(10, 17, 1, TypedValue.COMPLEX_UNIT_DIP);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x66a2dfff), round(color, 8), null));
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(Floating.PRESSED), round(color, 8), null));
         button.setOnClickListener(v -> action.run());
         LayoutParams lp = new LayoutParams(0, LayoutParams.MATCH_PARENT, weight);
         int gap = dp(2);
@@ -152,7 +154,7 @@ final class VisionKeyboard extends LinearLayout {
 
     private void fill() {
         removeAllViews();
-        final int normal = 0xff39435a, special = 0xff26334a, accent = 0xff126b96;
+        final int normal = Floating.KEY, special = Floating.QUIET_KEY, accent = Floating.ACTIVE;
         for (int i = 0; i < 3; ++i) {
             LinearLayout r = row();
             if (i == 2) key(r, page == 0 ? "⇧" : page == 1 ? "#+=" : "123",

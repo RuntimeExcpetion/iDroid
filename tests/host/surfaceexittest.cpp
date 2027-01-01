@@ -54,6 +54,7 @@ int g_ram = -1;
 uint64_t g_ram_bytes = 0;
 std::atomic<uint32_t>* g_host_holds;  // shared: the surface a block of the host's still names
 uint32_t surface_row_alignment() { return 64; }
+SurfacePlaneLayout surface_plane_layout() { return {64, 64, 0, 0}; }
 bool surface_ram(int* fd, uint64_t* size, bool* polling) {
   if (polling) *polling = true;
   *fd = g_ram;

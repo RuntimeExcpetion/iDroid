@@ -76,7 +76,10 @@ int open_flags_to_linux(int d, const char* host_path) {
   int l = d & O_ACCMODE_;
   if (d & O_NONBLOCK_) l |= O_NONBLOCK;
   if (d & O_APPEND_) l |= O_APPEND;
-  if (d & O_NOFOLLOW_) l |= O_NOFOLLOW;
+  // O_NOFOLLOW_ANY refuses a link in the last component too, which the resolver enforces
+  // (no_link_anywhere). On the host open(2) it is O_NOFOLLOW as well, so a swap of the final
+  // component between the resolve and the open cannot reach the link's target either.
+  if (d & (O_NOFOLLOW_ | O_NOFOLLOW_ANY_)) l |= O_NOFOLLOW;
   if (d & O_CREAT_) l |= O_CREAT;
   if (d & O_TRUNC_) l |= O_TRUNC;
   if (d & O_EXCL_) l |= O_EXCL;
@@ -252,6 +255,10 @@ static int save_name(const char* proc, SaveFlags& record) {
   return 0;
 }
 
+bool absent_guest_flags(const char* host_path) {
+  return lgetxattr(host_path, kFlagsAttr, nullptr, 0) < 0 && errno == ENODATA;
+}
+
 int stage_guest_flags(const char* proc, uint32_t flags, uint32_t id, uint32_t next) {
   SaveFlags record{};
   record.before = {flags, id};
@@ -265,7 +272,7 @@ static int write_flags(const char* host_path, int fd, bool follow, FileFlags val
   int r = fd >= 0 ? fsetxattr(fd, kFlagsAttr, &value, size, 0)
                   : follow ? setxattr(host_path, kFlagsAttr, &value, size, 0)
                            : lsetxattr(host_path, kFlagsAttr, &value, size, 0);
-  if (r != 0 && (g_macos_ssv || (errno != ENOTSUP && errno != EOPNOTSUPP))) return err(errno);
+  if (r != 0 && (g_macos_ssv || value.id || (errno != ENOTSUP && errno != EOPNOTSUPP))) return err(errno);
   return 0;
 }
 
@@ -274,7 +281,7 @@ int compare_guest_flags(const char* file, uint32_t uid, uint32_t owner, uint32_t
   if (int e = read_guest_flags(file, -1, true, actual, nullptr)) return e;
   if (uid && (uid != owner || ((desired ^ *actual) & 0xffff0000u))) return EPERM_;
   if (*actual != expected) return 0;
-  if (*actual == desired && !(g_macos_ssv && (desired & UF_TRACKED_))) return 0;
+  if (*actual == desired && !(tracks_documents() && (desired & UF_TRACKED_))) return 0;
   return set_guest_flags(file, -1, desired);
 }
 
@@ -285,7 +292,7 @@ int set_guest_flags(const char* host_path, int fd, uint32_t flags, bool follow) 
   if (r != 0) return err(errno);
   if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) return 0;
   uint32_t document = 0;
-  if (g_macos_ssv && (flags & UF_TRACKED_)) {
+  if (tracks_documents() && (flags & UF_TRACKED_)) {
     uint32_t before;
     if (int e = read_guest_flags(host_path, fd, follow, &before, &document)) return e;
     if (!document) {
@@ -293,9 +300,9 @@ int set_guest_flags(const char* host_path, int fd, uint32_t flags, bool follow) 
     } else if (flags == before) return 0;
   }
   if (flags == 0 && !g_macos_ssv) {
-    if (fd >= 0) fremovexattr(fd, kFlagsAttr);
-    else if (follow) removexattr(host_path, kFlagsAttr);
-    else lremovexattr(host_path, kFlagsAttr);
+    int removed = fd >= 0 ? fremovexattr(fd, kFlagsAttr)
+                          : follow ? removexattr(host_path, kFlagsAttr) : lremovexattr(host_path, kFlagsAttr);
+    if (removed && g_ios_documents && errno != ENODATA && errno != ENOTSUP) return err(errno);
     return 0;
   }
   return write_flags(host_path, fd, follow, {flags, document});
@@ -454,6 +461,7 @@ void lower_guest_crtime(const char* host_path, int fd, const struct ::timespec& 
 }
 
 bool g_macos_ssv = false;
+bool g_ios_documents = false;
 
 bool is_macos_sealed_guest_path(const char* guest_path) {
   if (!g_macos_ssv || !guest_path) return false;
@@ -512,31 +520,47 @@ void (*g_set_symlink_mode)(uint64_t dev, uint64_t ino, uint16_t mode) = nullptr;
 bool (*g_get_symlink_mode)(uint64_t dev, uint64_t ino, uint16_t* mode) = nullptr;
 void (*g_forget_symlink_mode)(uint64_t dev, uint64_t ino) = nullptr;
 
+// The guest's own system tree: the firmware's /System, /usr, /bin and /sbin. A device mounts
+// the volume holding them read-only, and nothing in the guest writes there; the metadata the
+// kernel keeps for those paths is the host's for the same reason (is_immutable_system_path).
+// /usr/local is not part of it: on the Mac it is a firmlink into the Data volume, and installers
+// and package managers write there on both.
+static bool is_system_tree_host_path(const char* host_path) {
+  if (!host_path) return false;
+  const char* root = path::root();
+  const size_t rl = path::root_len();
+  if (!rl || strncmp(host_path, root, rl) != 0) return false;
+  const char* rel = host_path + rl;
+  if (rel[0] != '/') return false;
+  // The Mac's System volume is sealed where the firmware says it is, and its Data volume lives
+  // below /System too: is_macos_sealed_guest_path() is the list that tells them apart.
+  if (g_macos_ssv) return is_macos_sealed_guest_path(rel);
+  auto match = [&](const char* prefix, size_t n) {
+    return strncmp(rel, prefix, n) == 0 && (rel[n] == 0 || rel[n] == '/');
+  };
+  if (match("/usr/local", 10)) return false;
+  return match("/System", 7) || match("/usr", 4) || match("/bin", 4) || match("/sbin", 5);
+}
+
 bool is_read_only_host_path(const char* host_path) {
-  return host_path && (is_macos_sealed_host_path(host_path) ||
+  return host_path && (is_system_tree_host_path(host_path) || is_macos_sealed_host_path(host_path) ||
                        (g_on_attached_volume && g_on_attached_volume(host_path)));
 }
 
-namespace {
-// Whether fd's file is on an attached volume. Out of line: its path buffer would otherwise
-// be in the frame of every caller of is_read_only_fd (set_guest_mode, under clonefile's deep
-// recursion on the signal stack, among them).
-[[gnu::noinline]] bool fd_on_attached_volume(int fd) {
-  char proc[32], buf[4096];
-  snprintf(proc, sizeof proc, "/proc/self/fd/%d", fd);
-  ssize_t n = readlink(proc, buf, sizeof buf - 1);
-  if (n <= 0) return false;
-  buf[n] = 0;
-  return g_on_attached_volume(buf);
-}
-}  // namespace
-
 bool is_read_only_fd(int fd) {
   if (fd < 0) return false;
-  if (is_macos_sealed_fd(fd)) return true;
-  // Only while a volume is attached or an attach's or eject's hidden folder may be there.
-  if (!g_read_only_folders || !g_on_attached_volume || !g_read_only_folders()) return false;
-  return fd_on_attached_volume(fd);
+  // The file's own name, once: a descriptor answers to the rules its path does
+  // (is_read_only_host_path), the guest's system tree among them, so a mode change through a
+  // descriptor cannot reach what the same name may not.
+  char proc[32], buf[4096];
+  path::format_proc_self_fd(proc, sizeof proc, fd);
+  const ssize_t n = readlink(proc, buf, sizeof buf - 1);
+  if (n <= 0) return false;
+  buf[n] = 0;
+  if (is_read_only_host_path(buf)) return true;
+  // An attach's or eject's hidden folder is read-only while its volume is not there yet.
+  return g_read_only_folders && g_read_only_folders() && g_on_attached_volume &&
+         g_on_attached_volume(buf);
 }
 
 int read_guest_flags(const char* host_path, int fd, bool follow, uint32_t* flags,
@@ -574,10 +598,10 @@ int read_guest_flags(const char* host_path, int fd, bool follow, uint32_t* flags
   };
   SaveFlags record;
   ssize_t n = read(kFlagsAttr, &record, sizeof record);
-  if (n < 0 && errno == EACCES && finish && fd >= 0) {
-    // The parent can permit unlink or rename even when umask left the
-    // file write-only. Linux can list the keys without reading values.
-    // Never treat a failed listing or an unreadable save as untracked.
+  if (n < 0 && errno == EACCES && fd >= 0 && (finish || document)) {
+    // A write-only file can still be listed, renamed or unlinked. Linux
+    // can list keys without reading values. Only a confirmed missing key
+    // permits a zero document ID, including during bulk enumeration.
     char names[4096];
     ssize_t bytes = listxattr(proc, names, sizeof names);
     if (bytes < 0) return err(errno);
@@ -782,6 +806,16 @@ uint32_t pty_owner(unsigned n) __attribute__((weak));
 
 namespace idroid::darwin {
 
+// fgetxattr, also of an O_PATH descriptor: it has no xattrs of its own (EBADF), and its
+// /proc/self/fd/N name leads to the same open file.
+static ssize_t open_file_xattr(int fd, const char* key, void* data, size_t size) {
+  ssize_t n = fgetxattr(fd, key, data, size);
+  if (n >= 0 || errno != EBADF) return n;
+  char proc[32];
+  path::format_proc_self_fd(proc, sizeof proc, fd);
+  return getxattr(proc, key, data, size);
+}
+
 void apply_guest_mode(struct ::stat& st, const char* host_path, int fd, bool follow,
                       bool need_owner, bool need_mode) {
   const bool immutable = host_path && is_immutable_system_path(host_path);
@@ -795,7 +829,7 @@ void apply_guest_mode(struct ::stat& st, const char* host_path, int fd, bool fol
     for (const char* b = strchr(rel, 'B'); b; b = strchr(b + 1, 'B')) {
       if (b > rel && b[-1] == '/' && strncmp(b, "Blobs/.idroid/", 14) == 0) {
         uint32_t links;
-        ssize_t n = fd >= 0 ? fgetxattr(fd, kBlobLinks, &links, sizeof links)
+        ssize_t n = fd >= 0 ? open_file_xattr(fd, kBlobLinks, &links, sizeof links)
                             : lgetxattr(host_path, kBlobLinks, &links, sizeof links);
         if (n == sizeof links) st.st_nlink = links;
         break;
@@ -827,7 +861,7 @@ void apply_guest_mode(struct ::stat& st, const char* host_path, int fd, bool fol
   }
   if (need_owner) {
     uint32_t own[2];
-    ssize_t on = fd >= 0 ? fgetxattr(fd, kOwnerAttr, own, 8)
+    ssize_t on = fd >= 0 ? open_file_xattr(fd, kOwnerAttr, own, 8)
                          : (follow ? getxattr(host_path, kOwnerAttr, own, 8) : lgetxattr(host_path, kOwnerAttr, own, 8));
     if (on == 8) {
       st.st_uid = own[0];
@@ -853,7 +887,7 @@ void apply_guest_mode(struct ::stat& st, const char* host_path, int fd, bool fol
     return;
   }
   uint16_t v;
-  ssize_t n = fd >= 0 ? fgetxattr(fd, kModeAttr, &v, 2)
+  ssize_t n = fd >= 0 ? open_file_xattr(fd, kModeAttr, &v, 2)
                       : (follow ? getxattr(host_path, kModeAttr, &v, 2) : lgetxattr(host_path, kModeAttr, &v, 2));
   if (n == 2) st.st_mode = (st.st_mode & S_IFMT) | (v & 07777);
 }

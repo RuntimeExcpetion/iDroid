@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="gpu_required">iOS ต้องใช้ GPU ที่สามารถเรนเดอร์ให้ได้ แต่ GPU ของอุปกรณ์นี้ทำไม่ได้ สิ่งที่ติดตั้งไว้จะยังคงอยู่</string>
-    <string name="gpu_unsupported">GPU ไม่สามารถเรนเดอร์ให้ iOS ได้: ไม่รองรับอุปกรณ์นี้</string>
+    <string name="gpu_unsupported">GPU ไม่สามารถเรนเดอร์ให้ iOS ได้</string>
+    <string name="device_unsupported_title">ไม่รองรับอุปกรณ์นี้</string>
     <string name="gpu_start_failed">เริ่มการเรนเดอร์ด้วย GPU สำหรับ iOS ไม่สำเร็จ แอปและข้อมูลที่ติดตั้งไว้จะยังคงอยู่</string>
     <string name="gpu_check_failed">ไม่สามารถตรวจสอบ GPU ให้เสร็จสิ้นได้ โปรดลองตรวจสอบอีกครั้ง</string>
     <string name="gpu_required_before">เวอร์ชันก่อนหน้าเรนเดอร์ iOS บนโปรเซสเซอร์โดยอัตโนมัติ ตอนนี้คุณสามารถเลือกได้เองที่ด้านล่างของหน้านี้ สิ่งที่ติดตั้งไว้จะยังคงอยู่</string>
@@ -15,5 +16,5 @@
     <string name="gpu_cpu_wait">ใช้ต่อไป (%1$d)</string>
     <string name="settings_cpu_rendering">อนุญาตให้ใช้ CPU สำรอง (ไม่รองรับ)</string>
     <string name="settings_cpu_rendering_detail">หากไม่สามารถเรนเดอร์ด้วย GPU ได้ ระบบ iOS จะเริ่มทำงานโดยใช้ CPU ซึ่งจะช้าและอาจทำให้เกิดปัญหาการแสดงผล</string>
-    <string name="settings_cpu_rendering_lighter">เมื่อ CPU เรนเดอร์หน้าจอ iPhone ระบบ iOS จะใช้ความละเอียด 2× และเปิดใช้การลดความโปร่งใส การเปลี่ยนแปลงจะมีผลเมื่อบูต iPhone ครั้งถัดไป</string>
+    <string name="settings_cpu_rendering_lighter">เมื่อ CPU เรนเดอร์หน้าจอ iPhone ระบบ iOS จะใช้ความละเอียด 2× และเปิดใช้การลดความโปร่งใส</string>
 </resources>

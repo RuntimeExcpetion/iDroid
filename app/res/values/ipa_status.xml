@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="ipa_history">IPA installation history</string>
-    <string name="ipa_history_detail">Progress, registration and rollback results</string>
     <string name="ipa_status_error">Unable to save the installation status.</string>
     <string name="ipa_none">No installations in this environment yet.</string>
     <string name="ipa_note">Registration does not verify the first launch. You can close this panel while installation continues.</string>

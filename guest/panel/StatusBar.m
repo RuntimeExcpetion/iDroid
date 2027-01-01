@@ -13,16 +13,25 @@
 // with the small island, at whatever width it has: its clock and battery sit in the middle of
 // what the island leaves on their side.
 //
+// On a phone given a Dynamic Island without a camera hole (for example in pixel-perfect mode),
+// a non-island screen size such as 1170x2532 still gets a fixed-notch bar from the stock
+// provider or our fallback, so the island expands over status bar items. Use the Dynamic Island
+// bar there too, keeping the stock island's vertical placement centred on the screen's width.
+//
 // Where the panel has a camera hole in its middle, IDROID_CAMERA_HOLE is "centre,width,height",
 // in points, the centre from the top. The bar is level with the hole then, also on a phone given
 // a Dynamic Island, and the island grows out of the hole as an iPhone's does out of its sensors.
 struct Box { double x, y, width, height; };
 static const double kWidth = 402, kIsland = 95, kCentre = 74.5, kFont = 16, kHeight = 36.67;
 static const double kGap = 2, kContent = 28;  // around the hole; for the island's icons
+// Stock Dynamic Island on 2556-subtype screens (126 x 36.67 pt at y = 11.33);
+// DynamicSplitMediumSmallIsland centres items ~1.83 pt above the exclusion rect's midpoint.
+static const double kStockIslandWidth = 126, kStockIslandAreaY = 13.16;
 static Class (*originalProvider)(id, SEL, id, id);
 static struct Box (*originalNotch)(id, SEL);
 static double (*originalLeading)(id, SEL), (*originalTrailing)(id, SEL);
-static Class split, islandBar;
+static double (*originalIslandFontSize)(id, SEL);
+static Class split, dynamicSplit, islandBar;
 static bool besideIsland;
 static double across;  // points across a screen without a type of its own; 0: it has one
 static double line;    // the camera hole's centre, or 0
@@ -43,12 +52,28 @@ static bool hasIsland(void) {
   return answer && answer(@"DeviceSupportsDynamicIsland");
 }
 
+static bool isDynamicSplit(Class cls) {
+  if (!cls) return false;
+  if (dynamicSplit) {
+    for (Class c = cls; c; c = class_getSuperclass(c))
+      if (c == dynamicSplit) return true;
+    return false;
+  }
+  return cls == islandBar || strstr(class_getName(cls), "DynamicSplit") != NULL;
+}
+
 static Class provider(id self, SEL cmd, id screen, id info) {
-  besideIsland = line > 0 && islandBar && hasIsland();
+  bool island = hasIsland();
+  besideIsland = line > 0 && islandBar && island;
   if (besideIsland) return ourProvider(screen), islandBar;
   // An iPhone's own notch is not level with the hole.
-  if (line > 0 && !hasIsland()) return ourProvider(screen);
-  return originalProvider(self, cmd, screen, info) ?: ourProvider(screen);
+  if (line > 0 && !island) return ourProvider(screen);
+  Class orig = originalProvider(self, cmd, screen, info);
+  if (island && islandBar && !isDynamicSplit(orig)) {
+    besideIsland = true;
+    return ourProvider(screen), islandBar;
+  }
+  return orig ?: ourProvider(screen);
 }
 
 // The items are centred 7.74 points above the bottom of the notch.
@@ -68,6 +93,10 @@ static double trailing(id self, SEL cmd) {
 }
 
 static double fontSize(id self, SEL cmd) { return across > 0 ? kFont * across / kWidth : 15; }
+
+static double islandFontSize(id self, SEL cmd) {
+  return across > 0 ? kFont * across / kWidth : originalIslandFontSize(self, cmd);
+}
 
 // SpringBoard lays the island out from the size of the sensors in it and their distance from
 // the top of the screen, and knows both for each iPhone. Here the sensors are the camera hole:
@@ -152,9 +181,18 @@ static struct Box (*originalArea)(id, SEL);
 static struct Box area(id self, SEL cmd) {
   struct Box r = originalArea(self, cmd);
   if (!besideIsland || !(r.x > 0) || r.width < r.height || r.y + r.height > 80) return r;
-  struct Extent size = island(across, areaScale);
-  // The items are centred 3.4 points above the middle of the area.
-  return (struct Box){(across - size.width) / 2, line + 3.4 - size.height / 2, size.width, size.height};
+  if (line > 0) {
+    struct Extent size = island(across, areaScale);
+    // The items are centred 3.4 points above the middle of the area.
+    return (struct Box){(across - size.width) / 2, line + 3.4 - size.height / 2, size.width, size.height};
+  }
+  // On a notched screen size (such as 1170x2532), UISDisplaySingleRectShape still reports
+  // the notch at y = 0 (161.33 x 33.67) rather than the stock Dynamic Island.
+  double w = r.y > 0 ? r.width : kStockIslandWidth;
+  double h = r.y > 0 ? r.height : kHeight;
+  double y = r.y > 0 ? r.y : kStockIslandAreaY;
+  double x = across > w ? (across - w) / 2 : r.x;
+  return (struct Box){x, y, w, h};
 }
 
 static bool returns(Class cls, const char *name, const char *type) {
@@ -193,20 +231,23 @@ __attribute__((constructor)) static void installStatusBar(void) {
     holeWidth = hole[1];
     holeHeight = hole[2];
   }
+  Class island = objc_lookUpClass("STUIStatusBarVisualProvider_DynamicSplitMediumSmallIsland");
+  Class shape = objc_lookUpClass("UISDisplaySingleRectShape");
+  if (island && shape && returns(object_getClass(island), "baseFontSize", "d16@0:8") &&
+      returns(shape, "rect", "{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8")) {
+    dynamicSplit = objc_lookUpClass("STUIStatusBarVisualProvider_DynamicSplit");
+    islandBar = island;
+    originalArea = replace(shape, "rect", area);
+    Method font = class_getInstanceMethod(object_getClass(island), sel_registerName("baseFontSize"));
+    originalIslandFontSize = (double (*)(id, SEL))method_getImplementation(font);
+    class_replaceMethod(object_getClass(island), sel_registerName("baseFontSize"), (IMP)islandFontSize, "d16@0:8");
+  }
   originalNotch = replace(fixed, "notchRect", notch);
   originalLeading = replace(fixed, "leadingCenteringEdgeInset", leading);
   originalTrailing = replace(fixed, "trailingCenteringEdgeInset", trailing);
   class_addMethod(object_getClass(split), sel_registerName("baseFontSize"), (IMP)fontSize, "d16@0:8");
   originalProvider = replace(object_getClass(fixed), select, provider);
   if (!(line > 0)) return;
-  Class island = objc_lookUpClass("STUIStatusBarVisualProvider_DynamicSplitMediumSmallIsland");
-  Class shape = objc_lookUpClass("UISDisplaySingleRectShape");
-  if (island && shape && returns(object_getClass(island), "baseFontSize", "d16@0:8") &&
-      returns(shape, "rect", "{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8")) {
-    islandBar = island;
-    originalArea = replace(shape, "rect", area);
-    class_replaceMethod(object_getClass(island), sel_registerName("baseFontSize"), (IMP)fontSize, "d16@0:8");
-  }
   Class metrics = objc_lookUpClass("SBUISystemApertureLayoutMetrics");
   if (!metrics || !returns(metrics, "sensorRegionSize", "{CGSize=dd}16@0:8") ||
       !returns(metrics, "minimumScreenEdgeInsets", "{NSDirectionalEdgeInsets=dddd}16@0:8") ||

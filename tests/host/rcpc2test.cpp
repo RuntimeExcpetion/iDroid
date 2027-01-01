@@ -66,6 +66,7 @@ bool write_code(uint64_t, const void*, size_t, bool) { return false; }
 namespace loader {
 void patch_pacga(uint64_t, uint32_t) {}
 bool is_pacga_branch(uint64_t, uint32_t) { return false; }
+void corecrypto_trap(uint64_t) {}
 }  // namespace loader
 
 namespace trap {
@@ -121,7 +122,8 @@ static constexpr uint32_t enc_rcpc2(unsigned size_bits, unsigned opc, int imm9,
 static bool run_insn(uint32_t* code_slot, ucontext_t& uc, uint32_t insn) {
   *code_slot = insn;
   uc.uc_mcontext.pc = reinterpret_cast<uint64_t>(code_slot);
-  return isa_compat::emulate(&uc);
+  siginfo_t fault{};
+  return isa_compat::emulate(&uc, &fault);
 }
 
 int main() {
@@ -382,7 +384,8 @@ int main() {
 
     // Inaccessible guest PC returns false cleanly instead of faulting inside emulate().
     uc.uc_mcontext.pc = reinterpret_cast<uint64_t>(none);
-    check(!isa_compat::emulate(&uc) && uc.uc_mcontext.pc == reinterpret_cast<uint64_t>(none),
+    siginfo_t fault{};
+    check(!isa_compat::emulate(&uc, &fault) && uc.uc_mcontext.pc == reinterpret_cast<uint64_t>(none),
           "emulate with PROT_NONE pc returns false cleanly");
   }
 

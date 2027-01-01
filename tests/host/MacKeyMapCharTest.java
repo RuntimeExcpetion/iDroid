@@ -129,6 +129,9 @@ public final class MacKeyMapCharTest {
         for (String input : new String[]{"", "aя", "я", "中", "ab", new String(new char[257]).replace('\0', 'a')}) {
             check(!MacKeyMap.canTypeShortcut(input), "no layout conversion or unpaced modifier commits");
         }
+        check(MacKeyMap.canTypeKeys("aЯ1!\t\r\nb"), "mapped keys including CRLF");
+        for (String input : new String[]{"a中b", "ab😀", "ç", "x中\n", "a\u0000b"})
+            check(!MacKeyMap.canTypeKeys(input), "reject the whole direct key commit");
         hex('中', "4e2d");
         hex('Я', "042f");
         check(MacKeyMap.canTypeText("中文 A\tB\r\n"), "accept ordinary mixed text");

@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <!--#head-->
-<title><span class="en">iDroid network problems: no internet in iOS</span><span class="zh">iDroid 网络问题：iOS 无法上网</span></title>
-<meta name="description" content="What to check when iOS in iDroid has no internet, only some apps connect, Wi-Fi shows as Android Wi-Fi, or there is no cellular service." data-zh-content="iDroid 中的 iOS 不能上网、只有部分 App 能联网、Wi-Fi 显示为 Android Wi-Fi 或没有蜂窝网络时，要检查什么。">
+<title><span class="en">iDroid network problems on iOS and macOS</span><span class="zh">排查 iDroid 中的 iOS 和 macOS 网络问题</span></title>
+<meta name="description" content="What to check when iOS has no internet, Safari works but other apps cannot connect, or apps work only on Wi-Fi in macOS." data-zh-content="iOS 无法上网、Safari 正常但其他 App 无法联网，或 macOS 中的 App 只能通过 Wi-Fi 联网时，如何排查。">
 </head>
 <body>
 <!--#nav-->
@@ -13,13 +13,13 @@
   <article>
     <!--#crumbs-->
     <h1><span class="en">Network problems</span><span class="zh">网络问题</span></h1>
-    <p class="lede"><span class="en">iOS uses Android's connection, whether that is Wi-Fi, mobile data or a VPN. There is nothing to join inside iOS.</span><span class="zh">iOS 使用 Android 的网络连接，Wi-Fi、移动数据和 VPN 都一样，不需要在 iOS 里另外连接。</span></p>
+    <p class="lede"><span class="en">iOS and macOS use Android's connection. To switch between Wi-Fi and mobile data, change networks on Android.</span><span class="zh">iOS 和 macOS 都使用 Android 的网络连接。要在 Wi-Fi 和移动数据之间切换，请在 Android 上操作。</span></p>
 
     <h2><span class="en">First, find out what fails</span><span class="zh">先确认哪里不通</span></h2>
     <ol class="steps-list">
       <li><span class="en">Open a page in an Android browser. If it fails there too, fix Android's connection first.</span><span class="zh">用 Android 浏览器打开一个网页。如果也打不开，先解决 Android 的网络。</span></li>
-      <li><span class="en">Open the same page in Safari in iOS. If Safari works, iOS is online and the problem is in one app.</span><span class="zh">在 iOS 的 Safari 中打开同一个网页。如果可以打开，说明 iOS 已联网，问题出在某个 App。</span></li>
-      <li><span class="en">In iDroid's <b>Settings → Feedback and diagnostics</b>, run <b>Network diagnostics</b>. It looks up and contacts example.com from inside iOS, and tells you which step fails.</span><span class="zh">在 iDroid 的<b>设置 → 反馈与诊断</b>中运行<b>网络诊断</b>。它会在 iOS 里解析并连接 example.com，告诉你哪一步失败。</span></li>
+      <li><span class="en">Open the same page in Safari inside iDroid. Even if it loads, <a href="#app">other apps may still be offline</a>.</span><span class="zh">在 iDroid 里的 Safari 中打开同一网页。即使网页能打开，<a href="#app">其他 App 也可能无法联网</a>。</span></li>
+      <li><span class="en"><b>iPhone and iPad only.</b> With the system running, open iDroid's <b>Settings → Feedback and diagnostics → Network diagnostics</b> and tap <b>Run check</b>. Note the IPv4, DNS and HTTPS results. The HTTPS request to example.com can succeed even if the DNS check fails.</span><span class="zh"><b>仅限 iPhone 和 iPad。</b>保持系统运行，在 iDroid 的<b>设置 → 反馈与诊断 → 网络诊断</b>中点击<b>开始诊断</b>。记下 IPv4、DNS 和 HTTPS 的检测结果。即使 DNS 检测失败，访问 example.com 的 HTTPS 请求也可能成功。</span></li>
     </ol>
     <h2 id="none"><span class="en">Nothing in iOS connects</span><span class="zh">iOS 完全不能上网</span></h2>
     <ul>
@@ -28,12 +28,13 @@
       <li><span class="en">If you use a VPN or a firewall on Android, check that it lets iDroid through, or turn it off to compare.</span><span class="zh">如果 Android 上有 VPN 或防火墙，确认它允许 iDroid 联网，或关闭后对比。</span></li>
       <li><span class="en">Restart iOS after changing networks.</span><span class="zh">切换网络后，重启 iOS 试试。</span></li>
     </ul>
-    <h2 id="app"><span class="en">Safari works, one app does not</span><span class="zh">Safari 正常，某个 App 不行</span></h2>
-    <p><span class="en">Some apps find servers in a way iOS in iDroid does not fully support yet. Update iDroid, then look for the app in <a href="https://github.com/tiann/iDroid/issues/210">issue #210</a> and add your logs if it is not there. An app that needs a cellular connection or a phone number check over the SIM cannot work.</span><span class="zh">部分 App 查找服务器的方式，iDroid 里的 iOS 还没有完全支持。请先更新 iDroid，再到 <a href="https://github.com/tiann/iDroid/issues/210">issue #210</a> 中查找这个 App，没有的话请附上日志。需要蜂窝网络或通过 SIM 卡验证号码的 App 无法使用。</span></p>
+    <h2 id="app"><span class="en">Safari works but some apps cannot connect</span><span class="zh">Safari 正常，但部分 App 无法联网</span></h2>
+    <p><span class="en">Try the same page and apps on Wi-Fi and on mobile data. In <a href="https://github.com/tiann/iDroid/issues/5538">one macOS report</a>, the browser worked on both, but two apps worked only on Wi-Fi. When you <a href="/docs/logs/">share logs</a>, name the apps and say whether you started iDroid on mobile data or switched while it was running.</span><span class="zh">分别用 Wi-Fi 和移动数据打开同一网页，再试试受影响的 App。<a href="https://github.com/tiann/iDroid/issues/5538">一位 macOS 用户反馈</a>，两种网络下浏览器都正常，但有两个 App 只能通过 Wi-Fi 联网。<a href="/docs/logs/">分享日志</a>时，请写明 App 名称，并说明是启动 iDroid 时就使用移动数据，还是运行中才切换过去。</span></p>
+    <p><span class="en">On iOS, apps can look up server names in different ways. If the DNS check fails but HTTPS works, see <a href="https://github.com/tiann/iDroid/issues/210">issue #210</a>.</span><span class="zh">在 iOS 上，不同 App 解析域名的方式可能不同。如果 DNS 检测失败但 HTTPS 正常，请看 <a href="https://github.com/tiann/iDroid/issues/210">issue #210</a>。</span></p>
     <h2 id="name"><span class="en">Wi-Fi shows as "Android Wi-Fi"</span><span class="zh">Wi-Fi 显示为“Android Wi-Fi”</span></h2>
     <p><span class="en">Android hides network names from apps without precise location. Allow <b>precise location</b> for iDroid in Android's settings and turn on location. The connection works either way.</span><span class="zh">没有精确位置权限的应用，看不到 Android 的网络名称。请在 Android 设置中允许 iDroid 使用<b>精确位置</b>，并打开定位服务。不设置也不影响上网。</span></p>
     <h2 id="cellular"><span class="en">No cellular service</span><span class="zh">没有蜂窝网络</span></h2>
-    <p><span class="en">This is expected: iOS in iDroid has no modem. It still uses Android's mobile data for the internet.</span><span class="zh">这是正常的：iDroid 里的 iOS 没有调制解调器，但仍可通过 Android 的移动数据上网。</span></p>
+    <p><span class="en">iOS in iDroid uses Android's mobile data for the internet. It has no modem of its own, so apps cannot verify your phone number through the SIM.</span><span class="zh">iDroid 里的 iOS 可以通过 Android 的移动数据上网。它没有自己的蜂窝调制解调器，因此 App 无法通过 SIM 卡验证手机号。</span></p>
     <h2 id="lan"><span class="en">Devices on your own network</span><span class="zh">局域网设备</span></h2>
     <p><span class="en">On Android 17 and later, allow <b>Hardware and permissions → Local network</b> in iDroid so that iOS apps can reach printers, speakers and other devices. Other devices cannot connect to services inside iOS.</span><span class="zh">在 Android 17 及以上，请在 iDroid 的<b>硬件与权限 → 局域网</b>中授权，iOS 的 App 才能访问打印机、音箱等设备。其他设备无法连接 iOS 内部的服务。</span></p>
   </article>

@@ -455,9 +455,29 @@ func TestSyncMacEthernetVPNWithoutDefaultRoute(t *testing.T) {
 			if ipv4["ConfigMethod"] != tc.method {
 				t.Fatalf("en0 = %v, want %s", ipv4, tc.method)
 			}
-			if tc.method == "Manual" && !reflect.DeepEqual(ipv4["Addresses"], []any{"172.19.0.1"}) {
+			if tc.method == "Manual" &&
+				(!reflect.DeepEqual(ipv4["Addresses"], []any{"172.19.0.1"}) || ipv4["Router"] != "172.19.0.1") {
 				t.Fatalf("en0 = %v", ipv4)
 			}
 		})
+	}
+}
+
+func TestSyncMacEthernetDirectLink(t *testing.T) {
+	// Cellular direct link with /32 mask, zero gateway, and default-route bit set.
+	cellV4 := []byte{10, 20, 30, 40, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0x07, 0x6d}
+	root, path := macNetFixture(t, map[string]any{"ConfigMethod": "DHCP"}, cellV4)
+	if err := syncMacEthernetWithSource(root, func() net.IP { return net.IPv4(10, 20, 30, 40) }); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"ConfigMethod": "Manual",
+		"Addresses":    []any{"10.20.30.40"},
+		"SubnetMasks":  []any{"255.255.255.255"},
+		"Router":       "10.20.30.40",
+		macAutoIPv4Key: true,
+	}
+	if got := readServices(t, path)["S1"].(map[string]any)["IPv4"]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("direct link IPv4 = %v, want %v", got, want)
 	}
 }

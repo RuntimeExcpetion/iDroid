@@ -23,6 +23,7 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <csignal>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -955,6 +956,160 @@ void test_carplay_bind(const wifi::CarPlayLink& link) {
   rmdir(dir);
 }
 
+static std::atomic<int> g_bind_eintr_sigs{0};
+static void on_bind_eintr_sig(int) { g_bind_eintr_sigs.fetch_add(1, std::memory_order_relaxed); }
+
+// Caught guest signals and kCancelSignal are installed without SA_RESTART, so
+// bind_carplay_socket() must retry EINTR under a single monotonic 500 ms deadline
+// rather than discarding an accepted bind or resetting the timeout indefinitely.
+void test_carplay_bind_eintr(const wifi::CarPlayLink& link) {
+  const char* tmp = getenv("TMPDIR");
+  if (!tmp || !*tmp) tmp = access("/data/local/tmp", W_OK) == 0 ? "/data/local/tmp" : "/tmp";
+  char dir[sizeof(sockaddr_un::sun_path)];
+  int length = snprintf(dir, sizeof dir, "%s/wfe.XXXXXX", tmp);
+  if (length < 0 || size_t(length) + sizeof "/w.bind" > sizeof dir || !mkdtemp(dir)) {
+    check(false, "temporary bind EINTR directory");
+    return;
+  }
+  std::string path = std::string(dir) + "/w";
+  wifi::set_bind_socket_path(path.c_str());
+  sockaddr_un sun{};
+  sun.sun_family = AF_UNIX;
+  strcpy(sun.sun_path, (path + ".bind").c_str());
+  int server = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  int udp = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+  if (udp < 0 || server < 0) {
+    check(false, "bind EINTR sockets");
+  } else if (bind(server, reinterpret_cast<sockaddr*>(&sun), sizeof sun)) {
+    if (errno == EACCES || errno == EPERM)
+      puts("CarPlay bind EINTR: skipped (host denies pathname socket binds)");
+    else
+      check(false, "bind EINTR socket path");
+  } else if (listen(server, 1)) {
+    check(false, "bind EINTR listener");
+  } else {
+    struct sigaction sa{}, old{};
+    sa.sa_handler = on_bind_eintr_sig;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;  // no SA_RESTART, matching signals.cpp
+    if (sigaction(SIGUSR1, &sa, &old) != 0) {
+      check(false, "install SIGUSR1 without SA_RESTART");
+    } else {
+      const pthread_t caller = pthread_self();
+      // Case 1: signal interrupts recv() while panel delays 120 ms before replying '1'.
+      {
+        g_bind_eintr_sigs.store(0, std::memory_order_relaxed);
+        std::atomic<bool> accepted{false};
+        std::atomic<bool> received_fd{false};
+        std::atomic<bool> done{false};
+        std::thread panel([&] {
+          pollfd ready{server, POLLIN, 0};
+          if (poll(&ready, 1, 1500) != 1) return;
+          int client = accept(server, nullptr, nullptr);
+          if (client < 0) return;
+          uint8_t bytes[5]{};
+          iovec io{bytes, sizeof bytes};
+          alignas(cmsghdr) char control[CMSG_SPACE(sizeof(int))]{};
+          msghdr msg{};
+          msg.msg_iov = &io;
+          msg.msg_iovlen = 1;
+          msg.msg_control = control;
+          msg.msg_controllen = sizeof control;
+          auto n = recvmsg(client, &msg, MSG_WAITALL);
+          auto* c = CMSG_FIRSTHDR(&msg);
+          if (n == 5 && c && c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS &&
+              c->cmsg_len == CMSG_LEN(sizeof(int))) {
+            int copy;
+            memcpy(&copy, CMSG_DATA(c), sizeof copy);
+            close(copy);
+            received_fd.store(true, std::memory_order_release);
+          }
+          accepted.store(true, std::memory_order_release);
+          // Wait until SIGUSR1 has interrupted recv() (capped below the 500 ms deadline).
+          for (int i = 0; i < 300 && g_bind_eintr_sigs.load(std::memory_order_acquire) == 0; ++i)
+            usleep(1000);
+          usleep(20000);
+          char ack = '1';
+          send(client, &ack, 1, MSG_NOSIGNAL);
+          close(client);
+        });
+        std::thread kicker([&] {
+          for (int i = 0; i < 100 && !accepted.load(std::memory_order_acquire); ++i) usleep(1000);
+          usleep(30000);
+          if (!done.load(std::memory_order_acquire)) pthread_kill(caller, SIGUSR1);
+        });
+        auto result = wifi::bind_carplay_socket(udp, link);
+        done.store(true, std::memory_order_release);
+        kicker.join();
+        panel.join();
+        check(received_fd.load() && g_bind_eintr_sigs.load() > 0 &&
+                  result == wifi::BindResult::kConfirmed,
+              "bind_carplay_socket retries recv EINTR and confirms '1'");
+      }
+      // Case 2: repeated EINTR while panel withholds reply must still time out near 500 ms.
+      {
+        g_bind_eintr_sigs.store(0, std::memory_order_relaxed);
+        std::atomic<bool> accepted{false};
+        std::atomic<bool> done{false};
+        std::atomic<bool> release_panel{false};
+        std::thread panel([&] {
+          pollfd ready{server, POLLIN, 0};
+          if (poll(&ready, 1, 1500) != 1) return;
+          int client = accept(server, nullptr, nullptr);
+          if (client < 0) return;
+          uint8_t bytes[5]{};
+          iovec io{bytes, sizeof bytes};
+          alignas(cmsghdr) char control[CMSG_SPACE(sizeof(int))]{};
+          msghdr msg{};
+          msg.msg_iov = &io;
+          msg.msg_iovlen = 1;
+          msg.msg_control = control;
+          msg.msg_controllen = sizeof control;
+          if (recvmsg(client, &msg, MSG_WAITALL) == 5) {
+            auto* c = CMSG_FIRSTHDR(&msg);
+            if (c && c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS &&
+                c->cmsg_len == CMSG_LEN(sizeof(int))) {
+              int copy;
+              memcpy(&copy, CMSG_DATA(c), sizeof copy);
+              close(copy);
+            }
+          }
+          accepted.store(true, std::memory_order_release);
+          for (int i = 0; i < 150 && !release_panel.load(std::memory_order_acquire); ++i) usleep(10000);
+          close(client);
+        });
+        std::thread kicker([&] {
+          for (int i = 0; i < 100 && !accepted.load(std::memory_order_acquire); ++i) usleep(1000);
+          for (int i = 0; i < 15 && !done.load(std::memory_order_acquire); ++i) {
+            usleep(60000);
+            if (!done.load(std::memory_order_acquire)) pthread_kill(caller, SIGUSR1);
+          }
+        });
+        auto t0 = std::chrono::steady_clock::now();
+        auto result = wifi::bind_carplay_socket(udp, link);
+        auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                              std::chrono::steady_clock::now() - t0)
+                              .count();
+        done.store(true, std::memory_order_release);
+        release_panel.store(true, std::memory_order_release);
+        kicker.join();
+        panel.join();
+        check(result == wifi::BindResult::kUnconfirmed && g_bind_eintr_sigs.load() >= 4 &&
+                  elapsed_ms >= 450 && elapsed_ms < 1200,
+              "bind_carplay_socket keeps bounded 500 ms deadline across repeated EINTR");
+      }
+      sigaction(SIGUSR1, &old, nullptr);
+    }
+  }
+  if (udp >= 0) {
+    wifi::on_fd_closed(udp);
+    close(udp);
+  }
+  if (server >= 0) close(server);
+  unlink(sun.sun_path);
+  rmdir(dir);
+}
+
 void test_carplay() {
   // Synthetic DHCP and negotiated peer are deliberately different. Never
   // select the peer from a route, SSID, gateway, or the subnet alone.
@@ -1072,6 +1227,7 @@ void test_carplay() {
   check(wifi::carplay_link().session == r.carplay_session, "fresh association allowed");
   check(wifi::bind_carplay_socket(-1, link) == wifi::BindResult::kNotSent, "old binding request rejected");
   test_carplay_bind(wifi::carplay_link());
+  test_carplay_bind_eintr(wifi::carplay_link());
   int pair[2];
   if (!socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair)) {
     check(wifi::watch_carplay_socket(pair[0], wifi::carplay_link()), "watch a private test socket");

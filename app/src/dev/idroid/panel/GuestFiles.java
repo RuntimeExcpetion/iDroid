@@ -99,9 +99,8 @@ final class GuestFiles {
         }
         copyCached(c, "assets/hooks-ios/", new File(root, "usr/lib"));
         // The HEVC (screen mirroring) and ftvc (mirroring, CarPlay) encoders in H264H7.videoencoder.
-        // The cache patch mirroring needs is the phone's (tools/fwprep/cache.go).
-        int videoEncoders = device == Device.PHONE
-                ? copyCached(c, "assets/airplay/", new File(root, "System/Library/VideoEncoders")) : 0;
+        // An iPad takes it for ftvc: ikernel keeps the HEVC encoder to an iPhone.
+        int videoEncoders = copyCached(c, "assets/airplay/", new File(root, "System/Library/VideoEncoders"));
         if (CarPlay.enabled(c) && videoEncoders == 0) {
             Log.w(TAG, "CarPlay disabled for this boot: the display encoder could not be installed");
             CarPlay.stop();
@@ -230,10 +229,7 @@ final class GuestFiles {
                     .redirectErrorStream(true)
                     .redirectOutput(extractLog)
                     .start();
-            if (!BootWait.exited(p, 60)) {
-                p.destroyForcibly();
-                BootWait.exited(p, 5);
-                Log.w(TAG, "App cryptex extraction timed out");
+            if (!awaitHelper(p, 60, "App cryptex extraction timed out")) {
                 return;
             }
             if (p.exitValue() != 0 || !new File(staging, sentinel).isFile()) {
@@ -256,8 +252,6 @@ final class GuestFiles {
             Log.i(TAG, "installed App cryptex into " + appRoot);
         } catch (IOException e) {
             Log.w(TAG, "cannot unpack App cryptex", e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         } finally {
             FirmwareInstall.deleteTree(staging);
             FirmwareInstall.deleteTree(old);
@@ -358,6 +352,49 @@ final class GuestFiles {
         return camera;
     }
 
+    /**
+     * Waits for an auxiliary {@code fwprep} process to exit within {@code timeoutSeconds}.
+     * On timeout or thread interruption, forcibly terminates and reaps the child within
+     * {@code reapSeconds} so it cannot keep mutating guest files or linger as a zombie,
+     * preserving the calling thread's interrupt status.
+     */
+    static boolean awaitHelper(Process p, int timeoutSeconds, String timeoutMessage) {
+        return awaitHelper(p, timeoutSeconds, 5, timeoutMessage);
+    }
+
+    static boolean awaitHelper(Process p, int timeoutSeconds, int reapSeconds, String timeoutMessage) {
+        boolean interrupted = false;
+        boolean exited = false;
+        try {
+            exited = BootWait.exited(p, timeoutSeconds);
+        } catch (InterruptedException e) {
+            interrupted = true;
+        }
+        if (!exited) {
+            if (!interrupted && timeoutMessage != null) Log.w(TAG, timeoutMessage);
+            stopAndReap(p, reapSeconds);
+        }
+        if (interrupted) Thread.currentThread().interrupt();
+        return exited;
+    }
+
+    private static void stopAndReap(Process p, int reapSeconds) {
+        p.destroyForcibly();
+        boolean interrupted = false;
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(reapSeconds);
+        long maxStep = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(100);
+        for (;;) {
+            long left = deadline - System.nanoTime();
+            if (left <= 0) break;
+            try {
+                if (p.waitFor(Math.min(left, maxStep), java.util.concurrent.TimeUnit.NANOSECONDS)) break;
+            } catch (InterruptedException e) {
+                interrupted = true;
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt();
+    }
+
     private static void camera(Context c, File root) {
         File staging = new File(c.getFilesDir(), "camera-provider");
         if (copyCached(c, "assets/camera/", staging) == 0) return;
@@ -378,14 +415,10 @@ final class GuestFiles {
             if (camera == null) return;
             Process p = camera.redirectErrorStream(true)
                     .redirectOutput(new File(c.getFilesDir(), "fwprep-camera.log")).start();
-            if (!BootWait.exited(p, 30)) {
-                p.destroyForcibly();
-                Log.w(TAG, "Camera preparation timed out");
-            } else if (p.exitValue() != 0) Log.w(TAG, "Camera preparation failed (files/fwprep-camera.log)");
+            if (awaitHelper(p, 30, "Camera preparation timed out") && p.exitValue() != 0)
+                Log.w(TAG, "Camera preparation failed (files/fwprep-camera.log)");
         } catch (IOException | SecurityException e) {
             Log.w(TAG, "Cannot prepare camera", e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         }
     }
 
@@ -446,13 +479,12 @@ final class GuestFiles {
                     .redirectErrorStream(true)
                     .redirectOutput(new File(root.getParentFile(), "fwprep-registry.log"))
                     .start();
-            if (!BootWait.exited(p, 30)) p.destroy();
-            else if (p.exitValue() == 0) return true;
-            else Log.w(TAG, "fwprep registry failed (files/fwprep-registry.log)");
+            if (awaitHelper(p, 30, "fwprep registry timed out")) {
+                if (p.exitValue() == 0) return true;
+                Log.w(TAG, "fwprep registry failed (files/fwprep-registry.log)");
+            }
         } catch (IOException e) {
             Log.w(TAG, "cannot make the registry again", e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         }
         return false;
     }
@@ -520,13 +552,12 @@ final class GuestFiles {
                     .redirectErrorStream(true)
                     .redirectOutput(new File(root.getParentFile(), "fwprep-job.log"))
                     .start();
-            if (!BootWait.exited(p, 30)) p.destroy();
-            else if (p.exitValue() == 0) return true;
-            else Log.w(TAG, "fwprep job failed (files/fwprep-job.log)");
+            if (awaitHelper(p, 30, "fwprep job timed out")) {
+                if (p.exitValue() == 0) return true;
+                Log.w(TAG, "fwprep job failed (files/fwprep-job.log)");
+            }
         } catch (IOException e) {
             Log.w(TAG, "cannot register guest daemons", e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         }
         return false;
     }
@@ -628,12 +659,10 @@ final class GuestFiles {
                     .redirectErrorStream(true)
                     .redirectOutput(new File(root.getParentFile(), "fwprep-tv-audio.log"))
                     .start();
-            if (!BootWait.exited(p, 30)) p.destroy();
-            else if (p.exitValue() != 0) Log.w(TAG, "fwprep tv-binary iDroidAudio failed");
+            if (awaitHelper(p, 30, "fwprep tv-binary iDroidAudio timed out") && p.exitValue() != 0)
+                Log.w(TAG, "fwprep tv-binary iDroidAudio failed");
         } catch (IOException e) {
             Log.w(TAG, "cannot install tvOS audio driver", e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         }
     }
 

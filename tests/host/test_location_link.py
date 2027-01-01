@@ -52,6 +52,10 @@ STUBS = {
         public boolean hasAcc;
         public float acc;
         public double lat, lon;
+        public boolean hasAlt;
+        public double alt;
+        public boolean hasVert;
+        public float vert;
         public Location() {}
         public Location(long timeNs, boolean hasAcc, float acc) {
             this.timeNs = timeNs;
@@ -63,10 +67,10 @@ STUBS = {
         public float getAccuracy() { return acc; }
         public double getLatitude() { return lat; }
         public double getLongitude() { return lon; }
-        public boolean hasAltitude() { return false; }
-        public double getAltitude() { return 0; }
-        public boolean hasVerticalAccuracy() { return false; }
-        public float getVerticalAccuracyMeters() { return 0; }
+        public boolean hasAltitude() { return hasAlt; }
+        public double getAltitude() { return alt; }
+        public boolean hasVerticalAccuracy() { return hasVert; }
+        public float getVerticalAccuracyMeters() { return vert; }
         public boolean hasSpeed() { return false; }
         public float getSpeed() { return 0; }
         public boolean hasBearing() { return false; }
@@ -194,6 +198,21 @@ public class LocationFilterTest {
         // After 3 s hold expires (tunnel / underground garage): accept coarse fallback immediately.
         check(LocationLink.shouldAcceptFix(true, 180f, t0 + 3_000_000_001L, t0), "fallback after 3s");
         check(LocationLink.shouldAcceptFix(false, 0f, t0 + 4_000_000_000L, t0), "unknown acc fallback after 3s");
+
+        // Non-finite horizontal accuracy, altitude, and vertical accuracy must be normalized.
+        check(!LocationLink.isValidAccuracy(true, Float.POSITIVE_INFINITY), "reject +Inf accuracy");
+        check(!LocationLink.isValidAccuracy(true, Float.NaN), "reject NaN accuracy");
+        check(!LocationLink.isValidAccuracy(true, 0f), "reject 0 accuracy");
+        check(!LocationLink.shouldAcceptFix(true, Float.POSITIVE_INFINITY, t0 + 1_000_000_000L, t0),
+                "reject +Inf accuracy in hold");
+        check(Float.isNaN(LocationLink.filterAltitude(true, Double.POSITIVE_INFINITY)), "filter +Inf alt");
+        check(Float.isNaN(LocationLink.filterAltitude(true, 1e40)), "filter float-overflow alt");
+        check(Float.isNaN(LocationLink.filterAltitude(false, 12.0)), "filter missing alt");
+        check(LocationLink.filterAltitude(true, 42.5) == 42.5f, "preserve finite alt");
+        check(LocationLink.filterVerticalAccuracy(true, Float.POSITIVE_INFINITY) == -1f, "filter +Inf vert acc");
+        check(LocationLink.filterVerticalAccuracy(true, Float.NaN) == -1f, "filter NaN vert acc");
+        check(LocationLink.filterVerticalAccuracy(true, -2f) == -1f, "filter negative vert acc");
+        check(LocationLink.filterVerticalAccuracy(true, 3.5f) == 3.5f, "preserve finite vert acc");
 
         // End-to-end provider switching & filtering through start/setDemanded/onLocationChanged/onCarPlayRouteChanged/stop.
         Context app = new Context();
@@ -384,6 +403,28 @@ public class LocationFilterTest {
         LocationLink.start(app);
         check(app.lm.registered.equals(Arrays.asList(LocationManager.NETWORK_PROVIDER)),
                 "CarPlay coarse-only fallback must register NETWORK when FUSED fails: " + app.lm.registered);
+        LocationLink.stop(app);
+        LocationLink.setDemand(app, link2, LocationLink.DEMAND_OFF);
+
+        // Non-finite fields delivered via onLocationChanged must serialize as 65f / NaN / -1f.
+        app.lm.failSecurity.clear();
+        BatteryLink.posted.clear();
+        LocationLink.attach(app, link2);
+        LocationLink.setDemand(app, link2, LocationLink.DEMAND_BALANCED);
+        LocationLink.start(app);
+        Location nonFinite = new Location(t0 + 20_000_000_000L, true, Float.POSITIVE_INFINITY);
+        nonFinite.hasAlt = true;
+        nonFinite.alt = 1e40;
+        nonFinite.hasVert = true;
+        nonFinite.vert = Float.POSITIVE_INFINITY;
+        android.os.SystemClock.elapsedNs = t0 + 20_000_000_000L;
+        app.lm.activeListener.onLocationChanged(nonFinite);
+        check(BatteryLink.posted.size() == 1, "non-finite fix still delivered with fallback accuracy");
+        java.nio.ByteBuffer pkt = java.nio.ByteBuffer.wrap(BatteryLink.posted.get(0)).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        check(pkt.getInt(0) == LocationLink.MAGIC, "packet magic");
+        check(Float.isNaN(pkt.getFloat(20)), "overflow altitude encoded as NaN");
+        check(pkt.getFloat(24) == 65f, "+Inf accuracy falls back to 65m");
+        check(pkt.getFloat(28) == -1f, "+Inf vertical accuracy falls back to -1");
         LocationLink.stop(app);
         LocationLink.setDemand(app, link2, LocationLink.DEMAND_OFF);
         System.out.println("LocationFilterTest: ok");

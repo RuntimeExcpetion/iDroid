@@ -23,6 +23,7 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
 import android.system.StructPollfd;
+import android.util.Log;
 
 import java.io.FileDescriptor;
 import java.io.IOException;
@@ -30,6 +31,7 @@ import java.util.Arrays;
 
 /** One Classic pairing, selected in Settings or received while visible. Main thread only. */
 final class BluetoothPairing extends BroadcastReceiver {
+    private static final String TAG = "iDroidCarPlay";
     static final int PERMISSION = 74, DISCOVERABLE = 75;
     private static final int WAIT_FOCUS = -1;
     private final Activity activity;
@@ -58,9 +60,14 @@ final class BluetoothPairing extends BroadcastReceiver {
     void startCarInquiry(LocalSocket controller) {
         if (Build.VERSION.SDK_INT < 36 || !focused || !activity.hasWindowFocus()
                 || !Kernel.carPlayBluetooth() || !BluetoothLink.permitted(activity)) {
+            Log.i(TAG, "CarPlay inquiry not started: sdk=" + Build.VERSION.SDK_INT
+                    + " focused=" + focused + " window=" + activity.hasWindowFocus()
+                    + " carPlay=" + Kernel.carPlayBluetooth()
+                    + " permitted=" + BluetoothLink.permitted(activity));
             close(controller);
             return;
         }
+        Log.i(TAG, "CarPlay inquiry started");
         stopCarInquiry();
         carInquiry = new BluetoothCarPlay(activity, controller, this::canAcceptCar);
         carInquiry.listen();

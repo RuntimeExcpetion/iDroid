@@ -87,9 +87,9 @@ the CPU it runs on, and build flags. **Planned:** one target profile, a small fi
 both `fwprep` and `ikernel`, with three parts:
 
 - **guest**: firmware build and device model (`iPhone14,7`, an iPad, a Watch, a Mac);
-- **cpu**: the features the substrate's processor has (PAuth, RCpc, LSE2, FP16, JSCVT),
+- **cpu**: the features the substrate's processor has (PAuth, RCpc, LSE, LSE2, FP16, JSCVT),
   which select `fwprep`'s code rewrites (`Options` in `tools/fwprep/cache.go`: `Ldar`,
-  `NoPauth`, `NoLse2`, `SoftPacga`). Needed where `fwprep` does not run on the processor
+  `NoPauth`, `NoLse`, `NoLse2`, `SoftPacga`). Needed where `fwprep` does not run on the processor
   that will run the guest, as with an emulated CPU;
 - **links**: which host links exist and where each one listens.
 

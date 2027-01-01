@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">Дозволено</string>
+    <string name="permission_denied">Не дозволено</string>
+    <string name="settings_rooms_detail">Чорні смуги, залишені для Android, щоб він рідше перехоплював жести й дотики, призначені для iOS.</string>
+    <string name="settings_audio_effects_detail">Спрямовує звук через мікшер Android для ефектів на кшталт Dolby Atmos. Вимкніть, якщо вібрація перестала збігатися з мелодією дзвінка.</string>
+    <string name="settings_privilege_detail">Із Shizuku або root iOS може шукати мережі Wi-Fi без обмежень Android.</string>
+    <string name="settings_mac_keyboard_ways">Якщо вимкнути обидва, екранну клавіатуру не можна буде відкрити.</string>
+    <string name="settings_logs_privacy">Журнали можуть містити відомості про пристрій, імена файлів і звіти про збої. Перед публікацією перевірте, чи немає в них особистих даних.</string>
+    <string name="settings_packages_none">Не встановлено</string>
+    <string name="mac_desktop_computer">Комп’ютер</string>
+</resources>

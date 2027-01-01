@@ -17,8 +17,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"math"
+	"math/bits"
 	"sort"
 	"sync"
 
@@ -382,9 +384,12 @@ func udifDecode(kind uint32, in, out []byte) error {
 	case udifLZMA:
 		var err error
 		if bytes.HasPrefix(in, []byte("\xfd7zXZ\x00")) {
+			if xzDictOver(in, udifMaxCompressedChunk, int64(len(out))) {
+				return errors.New("xz dictionary exceeds size limit")
+			}
 			r, err = xz.NewReader(bytes.NewReader(in))
 		} else {
-			r, err = lzma.NewReader(bytes.NewReader(in))
+			r, err = lzma.ReaderConfig{DictCap: udifMaxCompressedChunk}.NewReader(bytes.NewReader(in))
 		}
 		if err != nil {
 			return err
@@ -403,6 +408,97 @@ func udifDecode(kind uint32, in, out []byte) error {
 		return errors.New("compressed chunk has trailing data")
 	}
 	return nil
+}
+
+// xzDictOver is whether reading size bytes of the xz streams in b meets a block that asks for a
+// dictionary of more than limit bytes. The reader allocates what is asked for, up to 4 GiB, and
+// Go clears all of it when it uses that memory again: a few chunks of a hundred bytes would take
+// several gigabytes.
+func xzDictOver(b []byte, limit, size int64) bool {
+	// Block headers are at multiples of 4 bytes. Most chunks have none that asks for too much.
+	for at := 0; ; at += 4 {
+		if at >= len(b) {
+			return false
+		}
+		if dict, _ := xzBlockHeader(b[at:]); dict > limit {
+			break
+		}
+	}
+	// It may be in the data of a block, which can hold an xz file of its own. Only the LZMA2
+	// reader knows where that data ends: its packets need not use all the bytes they claim.
+	for len(b) >= 12 && string(b[:6]) == "\xfd7zXZ\x00" {
+		check, ok := map[byte]int{0: 0, 1: 4, 4: 8, 10: 32}[b[7]]
+		if !ok {
+			return false
+		}
+		b = b[12:]
+		for len(b) > 0 && b[0] != 0 { // blocks
+			dict, n := xzBlockHeader(b)
+			if n == 0 || dict > limit {
+				return n != 0
+			}
+			in := bytes.NewReader(b[n:])
+			r, err := lzma.Reader2Config{DictCap: int(max(dict, lzma.MinDictCap))}.NewReader2(in)
+			if err != nil {
+				return false
+			}
+			got, err := io.Copy(io.Discard, io.LimitReader(r, size+1))
+			if size -= got; err != nil || size < 0 {
+				return false
+			}
+			used := len(b) - n - in.Len()
+			b = b[min(n+(used+3)&^3+check, len(b)):]
+		}
+		// The index: a zero, the number of blocks, two sizes for each, zeroes and a CRC-32.
+		if len(b) == 0 {
+			return false
+		}
+		at := 1
+		count, k := binary.Uvarint(b[at:])
+		at += max(k, 0)
+		if count > uint64(len(b)) {
+			return false
+		}
+		for range 2 * count {
+			_, k := binary.Uvarint(b[at:])
+			if k <= 0 {
+				return false
+			}
+			at += k
+		}
+		b = b[min((at+3)&^3+4+12, len(b)):] // and the stream's footer
+		for len(b) >= 4 && binary.LittleEndian.Uint32(b) == 0 {
+			b = b[4:]
+		}
+	}
+	return false
+}
+
+// xzBlockHeader reads the xz block header at the start of b: the dictionary it asks for and its
+// own size, 0 if it is none. It has its size, flags, the sizes these say it has, the filter
+// (LZMA2 is the only one read), zeroes and a CRC-32.
+func xzBlockHeader(b []byte) (dict int64, size int) {
+	if len(b) < 8 || b[0] == 0 || b[1]&0x3f != 0 {
+		return 0, 0
+	}
+	n := 4 * int(b[0])
+	if n+4 > len(b) {
+		return 0, 0
+	}
+	f := b[2:n]
+	for range bits.OnesCount8(b[1]) {
+		_, k := binary.Uvarint(f)
+		f = f[max(k, 0):]
+	}
+	id, k := binary.Uvarint(f)
+	if id != 0x21 || len(f) < k+2 {
+		return 0, 0
+	}
+	dict, err := lzma.DecodeDictCap(f[k+1])
+	if err != nil || crc32.ChecksumIEEE(b[:n]) != binary.LittleEndian.Uint32(b[n:]) {
+		return 0, 0
+	}
+	return dict, n + 4
 }
 
 // adcDecode undoes Apple Data Compression, an LZ77 of three kinds of op: a literal run

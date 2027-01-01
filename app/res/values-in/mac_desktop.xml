@@ -15,8 +15,6 @@
     <string name="mac_unicode_retry">Teks tidak terkirim. Tunggu pengetikan selesai, lalu coba lagi dengan maksimal 256 karakter sekaligus.</string>
     <string name="mac_desktop_title">Desktop di komputer</string>
     <string name="mac_desktop_summary_off">Gunakan macOS layar penuh di komputer lewat scrcpy atau layar eksternal</string>
-    <string name="mac_desktop_summary_on">Siap · %1$s</string>
-    <string name="mac_desktop_summary_connected">Layar terhubung · %1$s</string>
 
     <string name="mac_desktop_status_heading">Pemeriksaan lingkungan</string>
     <string name="mac_desktop_check_android">Android &amp; input UHID</string>
@@ -25,23 +23,18 @@
     <string name="mac_desktop_check_android_sdk">Android %1$s (API %2$d): mode Layar Virtual (SDK) atau Layar Eksternal (perlu Android 11+ untuk UHID &amp; audio)</string>
     <string name="mac_desktop_check_android_mirror_sdk">Android %1$s (API %2$d): mode Pencerminan (SDK) atau Layar Eksternal (perlu Android 10+ untuk layar virtual, Android 11+ untuk UHID &amp; audio)</string>
     <string name="mac_desktop_check_dev">Opsi pengembang</string>
-    <string name="mac_desktop_check_dev_on">Aktif</string>
     <string name="mac_desktop_check_dev_off">Nonaktif: aktifkan di Tentang ponsel (ketuk Nomor build 7 kali) untuk menggunakan ADB dan scrcpy</string>
     <string name="mac_desktop_check_adb">Debugging USB</string>
-    <string name="mac_desktop_check_adb_on">Aktif</string>
     <string name="mac_desktop_check_adb_off">Nonaktif: aktifkan Debugging USB di Opsi pengembang agar scrcpy dapat terhubung dari komputer</string>
     <string name="mac_desktop_check_display">Layar eksternal</string>
     <string name="mac_desktop_check_display_found">Terhubung: %1$s</string>
     <string name="mac_desktop_check_display_none">Belum ada yang terhubung. Sambungkan USB-C HDMI/DP atau jalankan scrcpy di komputer Anda</string>
 
-    <string name="mac_desktop_setup_heading">Penyiapan komputer (scrcpy)</string>
-    <string name="mac_desktop_setup_body">Instal scrcpy (disarankan v3.3 atau lebih baru) dan ADB di komputer Anda, lalu hubungkan ponsel lewat USB atau ADB nirkabel. Aktifkan Desktop di komputer atau ketuk Mulai sebelum menjalankan perintah resolusi khusus. Pilih OS komputer Anda di kanan atas kotak perintah:</string>
+    <string name="mac_desktop_setup_body">Instal scrcpy (disarankan v3.3 atau lebih baru) dan ADB di komputer Anda, lalu hubungkan ponsel lewat USB atau ADB nirkabel. Aktifkan Desktop di komputer atau ketuk Mulai sebelum menjalankan perintah resolusi khusus.</string>
     <string name="mac_desktop_setup_install_label">Instal scrcpy</string>
     <string name="mac_desktop_setup_linux_note">Jika distribusi Linux Anda menyertakan scrcpy versi lama (&lt; 3.3), unduh rilis terbaru dari GitHub.</string>
     <string name="mac_desktop_setup_releases">Buka Rilis scrcpy</string>
-    <string name="mac_desktop_setup_done">Sudah menginstal scrcpy</string>
     <string name="mac_desktop_setup_reopen">Panduan penyiapan komputer</string>
-    <string name="mac_desktop_setup_reopen_detail">Petunjuk instalasi scrcpy &amp; ADB (ketuk untuk melihat lagi)</string>
 
     <string name="mac_desktop_launch_heading">Peluncuran &amp; perintah</string>
     <string name="mac_desktop_launch_cmd_label">Perintah peluncuran</string>
@@ -57,8 +50,6 @@
 
     <string name="mac_desktop_options_heading">Layar &amp; input</string>
     <string name="mac_desktop_enable">Aktifkan Desktop di komputer</string>
-    <string name="mac_desktop_enable_on">Menggunakan preferensi resolusi dan input di bawah ini saat macOS dimulai</string>
-    <string name="mac_desktop_enable_off">Nonaktif: memakai ukuran layar bawaan atau layar eksternal</string>
     <string name="mac_desktop_resolution">Resolusi &amp; rasio aspek</string>
     <string name="mac_desktop_resolution_auto_detail">Otomatis · menyesuaikan layar target (%1$s)</string>
     <string name="mac_desktop_resolution_custom_detail">Khusus · %1$s</string>
@@ -98,29 +89,19 @@
     <string name="mac_desktop_video_bitrate_80_desc">Kualitas gambar tertinggi lewat USB</string>
 
     <string name="mac_desktop_full_range_color">Warna BT.709 rentang penuh</string>
-    <string name="mac_desktop_full_range_color_on">Meminta output BT.709 rentang penuh 0-255 agar warna tidak terlihat pudar (color-range=1, color-standard=1)</string>
-    <string name="mac_desktop_full_range_color_off">Menggunakan rentang dan matriks warna bawaan encoder</string>
 
     <string name="mac_desktop_swap_alt_cmd">Tukar Alt ↔ Cmd</string>
     <string name="mac_desktop_swap_alt_cmd_on">Alt berfungsi sebagai Command (⌘) dan Meta/Win sebagai Option (⌥), praktis untuk keyboard Windows/Linux</string>
-    <string name="mac_desktop_swap_alt_cmd_off">Pemetaan standar: Alt → Option (⌥), Meta/Win/Cmd → Command (⌘)</string>
     <string name="mac_desktop_natural_scroll">Gulir alami</string>
-    <string name="mac_desktop_natural_scroll_on">Arah gulir mengikuti gerakan jari pada trackpad</string>
-    <string name="mac_desktop_natural_scroll_off">Arah gulir standar roda mouse komputer</string>
     <string name="mac_desktop_hide_overlay">Sembunyikan tombol keyboard di layar</string>
-    <string name="mac_desktop_hide_overlay_on">Menyembunyikan tombol ⌨ mengambang saat keyboard fisik terhubung</string>
-    <string name="mac_desktop_hide_overlay_off">Tetap menampilkan tombol ⌨ mengambang di layar jika diaktifkan di Pengaturan</string>
     <string name="mac_desktop_forward_audio">Teruskan audio ke komputer</string>
-    <string name="mac_desktop_forward_audio_on">Mengirim suara macOS lewat scrcpy ke speaker komputer Anda</string>
-    <string name="mac_desktop_forward_audio_off">Tetap memutar suara di ponsel (--no-audio)</string>
     <string name="mac_desktop_turn_screen_off">Matikan layar ponsel</string>
-    <string name="mac_desktop_turn_screen_off_on">Mematikan layar ponsel selama pencerminan (--turn-screen-off)</string>
-    <string name="mac_desktop_turn_screen_off_off">Membiarkan layar ponsel tetap menyala selama pencerminan</string>
-    <string name="mac_desktop_footer">Resolusi dan rasio aspek berlaku saat macOS mulai atau dimulai ulang.</string>
 
     <string name="mac_desktop_restart_title">Mulai ulang macOS pada %1$s?</string>
     <string name="mac_desktop_restart_body">macOS saat ini berjalan pada %1$s. Mulai ulang sekarang agar resolusi dan rasio aspek baru berlaku?</string>
     <string name="mac_desktop_restart_body_unknown">macOS sudah berjalan dari sesi sebelumnya. Mulai ulang sekarang agar %1$s berlaku?</string>
     <string name="mac_desktop_restart_now">Mulai ulang &amp; buka</string>
     <string name="mac_desktop_open_without_restart">Buka sesi saat ini</string>
+    <string name="mac_external_display">Layar eksternal</string>
+    <string name="mac_use_external_display">Pakai layar eksternal</string>
 </resources>

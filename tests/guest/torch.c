@@ -18,6 +18,8 @@
 #define TORCH_DEV "/dev/idroid-torch"
 #define REQ_MAGIC 0x52544449u  // 'IDTR'
 #define ST_MAGIC  0x53544449u  // 'IDTS'
+#define FLAG_OWNERSHIP_KNOWN (1u << 5)
+#define FLAG_REQUEST_OWNED (1u << 6)
 
 struct __attribute__((packed)) TorchRequest {
   uint32_t magic;
@@ -54,7 +56,9 @@ int main(void) {
   ssize_t n = read(fd, &status, sizeof status);
   if (n != (ssize_t)sizeof status) return fail("initial status read");
   if (status.magic != ST_MAGIC) return fail("bad status magic");
-  if ((status.flags & ~0x1fu) != 0) return fail("unknown status flags");
+  if ((status.flags & ~0x7fu) != 0) return fail("unknown status flags");
+  if (!(status.flags & FLAG_OWNERSHIP_KNOWN) || (status.flags & FLAG_REQUEST_OWNED))
+    return fail("new controller ownership");
   if (!(status.level >= 0.0f && status.level <= 1.0f)) return fail("status level out of range");
 
   struct TorchRequest req = {REQ_MAGIC, 1, 0.5f};
@@ -110,8 +114,17 @@ int main(void) {
   struct TorchRequest bogus = {0xdeadbeefu, 1, 1.0f};
   if (write(bad, &bogus, sizeof bogus) != (ssize_t)sizeof bogus) return fail("write bogus");
   struct pollfd pfd = {bad, POLLIN, 0};
-  if (poll(&pfd, 1, 2000) <= 0) return fail("poll after bogus");
-  if (read(bad, &status, sizeof status) != 0) return fail("expected EOF after bogus");
+  // Earlier requests on other descriptors can have published a status while this
+  // worker was closing. Consume those complete records before requiring EOF.
+  int got_eof = 0;
+  for (int i = 0; i < 16; ++i) {
+    if (poll(&pfd, 1, 2000) <= 0) return fail("poll after bogus");
+    n = read(bad, &status, sizeof status);
+    if (n == 0) { got_eof = 1; break; }
+    if (n != (ssize_t)sizeof status || status.magic != ST_MAGIC)
+      return fail("invalid queued status after bogus");
+  }
+  if (!got_eof) return fail("expected EOF after bogus");
   close(bad);
 
   // One-way access modes: O_RDONLY rejects writes with EBADF and preserves packet framing on
@@ -121,6 +134,8 @@ int main(void) {
   struct TorchStatus rost;
   if (read(ro, &rost, sizeof rost) != (ssize_t)sizeof rost || rost.magic != ST_MAGIC)
     return fail("O_RDONLY read");
+  if (rost.flags & (FLAG_OWNERSHIP_KNOWN | FLAG_REQUEST_OWNED))
+    return fail("observer has controller ownership flags");
   errno = 0;
   if (write(ro, &req, sizeof req) != -1 || errno != EBADF) return fail("O_RDONLY write");
   close(ro);

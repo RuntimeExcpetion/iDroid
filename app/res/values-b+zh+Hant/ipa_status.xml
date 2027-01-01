@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="ipa_history">IPA 安裝記錄</string>
-    <string name="ipa_history_detail">檢視解包進度、註冊結果和回滾記錄</string>
     <string name="ipa_status_error">無法儲存安裝狀態，請檢查可用空間。</string>
     <string name="ipa_none">當前環境暫無安裝記錄</string>
     <string name="ipa_note">註冊完成後請開啟應用驗證。關閉此面板不會中斷安裝。</string>

@@ -241,11 +241,20 @@ void ensure_xart_gigalocker(const char* uuid) {
   char gl_path[path::kMax + 64];
   int n = snprintf(gl_path, sizeof gl_path, "%s/%s.gl", xarts_dir, uuid);
   if (n <= 0 || static_cast<size_t>(n) >= sizeof gl_path) return;
-  int fd = open(gl_path, O_CREAT | O_WRONLY | O_CLOEXEC, 0644);
-  if (fd >= 0) {
-    (void)fchmod(fd, 0644);
-    close(fd);
+  // The name is under the guest's root and a guest can put a link there: open the file
+  // itself, never what it points at, and only make a regular file world-readable.
+  int fd = open(gl_path, O_CREAT | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0644);
+  if (fd < 0) {
+    // Not a regular file to make world-readable, or a link planted there: either way the file
+    // is left as it is, and says so.
+    logf("ikernel: xART gigalocker %s: not written (%s)", gl_path, strerror(errno));
+    return;
   }
+  if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode))
+    logf("ikernel: xART gigalocker %s: not a regular file, left as it is", gl_path);
+  else
+    (void)fchmod(fd, 0644);
+  close(fd);
 }
 
 }  // namespace

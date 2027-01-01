@@ -1,10 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="net_lan">Rețea locală</string>
-    <string name="net_lan_on">Permis · Gestionează accesul în setările Android</string>
-    <string name="net_lan_off">Permite aplicațiilor din sistemul oaspete să se conecteze la dispozitive din rețeaua locală</string>
     <string name="net_check">Diagnosticare rețea</string>
-    <string name="net_check_detail">Verifică conectivitatea Android, precum și DNS și HTTPS din sistemul oaspete</string>
     <string name="net_host">Android · %s</string>
     <string name="net_validated">Internet verificat</string>
     <string name="net_unverified">Internet neverificat</string>

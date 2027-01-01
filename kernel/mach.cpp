@@ -363,10 +363,14 @@ uint64_t mach(Ctx& c, int n, const uint64_t* a) {
       return KERN_SUCCESS;
     }
     case M_task_for_pid: {
-      // (target_tport, pid, mach_port_name_t* t): launchd watches its jobs through these
+      // (target_tport, pid, mach_port_name_t* t): launchd watches its jobs through these.
+      // A task port acts as the task, so it is the task's own to take, and another task's only
+      // for the superuser, as the MIG calls that work on a task already ask (mig.cpp).
       int32_t pid = static_cast<int32_t>(a[1]);
       int t = proc::task_of_pid(pid);
-      uint32_t name = t >= 0 ? ipc::task_port_name(t, pid) : 0;
+      uint32_t name = 0;
+      if (t >= 0 && (t == ipc::current_task() || proc::cred().euid == 0))
+        name = ipc::task_port_name(t, pid);
       // As XNU, a failed write is ignored.
       put<uint32_t>(a[2], name);
       return name ? KERN_SUCCESS : KERN_FAILURE;

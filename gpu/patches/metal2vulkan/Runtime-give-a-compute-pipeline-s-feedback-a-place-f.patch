@@ -1,0 +1,132 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sohamxda7 <sensoham135@gmail.com>
+Date: Tue, 29 Dec 2026 06:17:08 +0000
+Subject: [PATCH] Runtime: give a compute pipeline's feedback a place for its
+ stage
+
+ARM's Mali driver v1.r44p1 faults in vkCreateComputePipelines whenever the
+chained VkPipelineCreationFeedbackCreateInfo has a
+pipelineStageCreationFeedbackCount of 0, which is what the runtime passes for
+every kernel it makes since it reads its creations' feedback. The guard around
+the driver's call turns the fault into a refused pipeline, so no kernel runs
+there: iOS 27.2.1 in iDroid lost 527 creates in its first 12 minutes, and
+Settings symbols and widgets came out blank.
+
+Measured on a MediaTek MT6878 (Mali-G615 MC2, driverVersion 0x0b001000,
+v1.r44p1-01eac0.148b774f93332d7e562320793fb6c4c9, Android 16) with a program
+that makes and dispatches one small pipeline: a stage count of 0 faults 10
+times of 10, with a pipeline cache and without; a count of 1, and no feedback
+at all, make it 10 times of 10, and it computes what it should.
+
+Pass a place for the one stage's feedback in the two creates that chain
+feedback. Vulkan allows a count of 0 or of the stages
+(VUID-VkComputePipelineCreateInfo-pipelineStageCreationFeedbackCount-06566),
+so no driver is named, and the whole pipeline's feedback is read as before.
+Bump RUNTIME_VERSION to 2749.
+
+The fault was first found on this driver by zyqu666/iDroid-vienna.
+
+Upstream-Status: Pending
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: sohamxda7 <sensoham135@gmail.com>
+---
+ crates/metal2vulkan-runtime/src/own.rs      |  8 +++---
+ crates/metal2vulkan-runtime/src/pipeline.rs | 29 ++++++++++++++++++---
+ crates/metal2vulkan/src/cache/mod.rs        |  2 +-
+ 3 files changed, 29 insertions(+), 10 deletions(-)
+
+diff --git a/crates/metal2vulkan-runtime/src/own.rs b/crates/metal2vulkan-runtime/src/own.rs
+index b3ad8e4052ff07ad4de35e3aa4dcbf252a2c460a..6bd8e539f5057f0e34b8386d5464260d66d152f2 100644
+--- a/crates/metal2vulkan-runtime/src/own.rs
++++ b/crates/metal2vulkan-runtime/src/own.rs
+@@ -16,7 +16,7 @@ use crate::cache::Key;
+ use crate::counters::{FirstUse, Gauge, OWN};
+ use crate::device::{lock, Core};
+ use crate::error::Error;
+-use crate::pipeline::made_through_cache;
++use crate::pipeline::{create_compute, made_through_cache};
+ use crate::times::host_time;
+ use ash::vk;
+ use metal2vulkan::metal::PixelFormat;
+@@ -300,10 +300,8 @@ fn kernel_pipeline(
+         .layout(layout);
+     let (key, call) = (Some(Key::of(&words)), "vkCreateComputePipelines");
+     let pipeline = made_through_cache(core, &OWN, key, call, |cache, feedback| {
+-        let info = info.push_next(feedback);
+-        // SAFETY: the module, the layout and the cache are the device's; the feedback is
+-        // Vulkan 1.3's.
+-        unsafe { core.device.create_compute_pipelines(cache, &[info], None) }
++        // SAFETY: the module, the layout and the cache are the device's.
++        unsafe { create_compute(core, cache, info, feedback) }
+     });
+     match pipeline {
+         Ok(pipeline) => {
+diff --git a/crates/metal2vulkan-runtime/src/pipeline.rs b/crates/metal2vulkan-runtime/src/pipeline.rs
+index 3b8b9714fcaec3cf5a428601cedd68ad5fc86f88..b386d20908191d04435a39172200fe7c88b9a2e5 100644
+--- a/crates/metal2vulkan-runtime/src/pipeline.rs
++++ b/crates/metal2vulkan-runtime/src/pipeline.rs
+@@ -2156,7 +2156,8 @@ pub(crate) fn created_through_cache(
+ /// `create`'s `vkCreateComputePipelines` or `vkCreateGraphicsPipelines` call of one pipeline, its
+ /// create info chaining the `VkPipelineCreationFeedbackCreateInfo` it is given (Vulkan 1.3's, so
+ /// every device of the floor takes it), which asks for the whole pipeline's feedback and no
+-/// stage's and changes nothing the call makes. The call's time is counted
++/// stage's ([`create_compute`] adds a place for its one) and changes nothing the call makes. The
++/// call's time is counted
+ /// (`Metrics::pipeline_creation_nanos`, `Metrics::pipeline_creation_max_nanos`), kept with `origin`
+ /// where it is among the device's slowest (`Counters::slow_pipelines`), and where it
+ /// made the pipeline, its feedback's flags (`Metrics::pipeline_cache_hits`,
+@@ -2192,6 +2193,27 @@ pub(crate) fn timed_creation(
+     (made, compiled, valid && !hit)
+ }
+ 
++/// The one compute pipeline of `info`, made through `cache` with `feedback` ([`timed_creation`]'s)
++/// chained to it, and with a place for its one stage's feedback, which nothing reads: ARM's Mali
++/// driver v1.r44p1 ends every such call in a fault where the stage count is 0, which Vulkan allows
++/// as it does 1 (VUID-VkComputePipelineCreateInfo-pipelineStageCreationFeedbackCount-06566).
++///
++/// # Safety
++///
++/// As `vkCreateComputePipelines`; no feedback is chained to `info` yet.
++pub(crate) unsafe fn create_compute(
++    core: &Core,
++    cache: vk::PipelineCache,
++    info: vk::ComputePipelineCreateInfo<'_>,
++    feedback: &vk::PipelineCreationFeedbackCreateInfo<'_>,
++) -> Created {
++    let mut stage = [vk::PipelineCreationFeedback::default()];
++    let mut feedback = feedback.pipeline_stage_creation_feedbacks(&mut stage);
++    let info = info.push_next(&mut feedback);
++    // SAFETY: the caller's contract; the feedback is Vulkan 1.3's, and outlives the call.
++    unsafe { core.device.create_compute_pipelines(cache, &[info], None) }
++}
++
+ /// Whether `error` is a refusal of a kernel past the stage bound: a make that only the consumer's
+ /// helper, or nothing, lets succeed.
+ fn past_stage_bound(error: &Error) -> bool {
+@@ -4076,11 +4098,10 @@ impl Kernel {
+                 if let Some(robustness) = &mut robustness {
+                     info = info.push_next(robustness);
+                 }
+-                let info = info.push_next(feedback);
+                 // SAFETY: the module, the layout and the cache are the device's; the robustness is
+                 // the `pipelineRobustness` feature's, which device creation enabled where the
+-                // profile binds a kernel's buffers; the feedback is Vulkan 1.3's.
+-                unsafe { core.device.create_compute_pipelines(cache, &[info], None) }
++                // profile binds a kernel's buffers.
++                unsafe { create_compute(core, cache, info, feedback) }
+             };
+         match &self.code {
+             Code::Module(_) => {
+diff --git a/crates/metal2vulkan/src/cache/mod.rs b/crates/metal2vulkan/src/cache/mod.rs
+index 3a5b09363ed8f7ae2d1066edafffad654fad3a81..a75b50f0d4893592201937a6ffa89ffa1cfec7fa 100644
+--- a/crates/metal2vulkan/src/cache/mod.rs
++++ b/crates/metal2vulkan/src/cache/mod.rs
+@@ -90,7 +90,7 @@ pub const ARTIFACT_FORMAT_VERSION: u32 = 669;
+ /// changes no behaviour, and then updates that hash alone with the commit saying why, or changes
+ /// behaviour and also bumps this version. The commit that bumps it says what changed; this comment
+ /// keeps no history.
+-pub const RUNTIME_VERSION: u32 = 2748;
++pub const RUNTIME_VERSION: u32 = 2749;
+ 
+ /// Writes a digest as lowercase hex.
+ pub(crate) fn write_hex(f: &mut fmt::Formatter<'_>, name: &str, hash: &Hash256) -> fmt::Result {

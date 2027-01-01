@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">許可済み</string>
+    <string name="permission_denied">未許可</string>
+    <string name="settings_rooms_detail">Android用の黒い余白を設け、iOSへのスワイプやタップをAndroidに奪われにくくします。</string>
+    <string name="settings_audio_effects_detail">Dolby Atmosなどの効果を使えるよう、音声をAndroidのミキサーに通します。着信音と振動がずれる場合はオフにしてください。</string>
+    <string name="settings_privilege_detail">Shizukuまたはrootを使用すると、iOSがAndroidの制限を受けずにWi-Fiネットワークを検索できます。</string>
+    <string name="settings_mac_keyboard_ways">両方をオフにすると、画面上のキーボードを開けなくなります。</string>
+    <string name="settings_logs_privacy">ログには端末情報、ファイル名、クラッシュレポートが含まれる場合があります。公開前に個人情報が含まれていないか確認してください。</string>
+    <string name="settings_packages_none">未インストール</string>
+    <string name="mac_desktop_computer">PC</string>
+</resources>

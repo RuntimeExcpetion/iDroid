@@ -2,7 +2,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="cellular_status">สัญญาณมือถือ</string>
-    <string name="cellular_status_detail">แสดงสัญญาณ ผู้ให้บริการ และประเภทเครือข่ายของโทรศัพท์นี้บนแถบสถานะ iOS เพื่อการแสดงผลเท่านั้น การเปิดใช้งานจะมีผลเมื่อเริ่ม iOS ครั้งถัดไป</string>
+    <string name="cellular_status_detail">แสดงสัญญาณ ผู้ให้บริการ และประเภทเครือข่ายของโทรศัพท์นี้บนแถบสถานะ iOS เพื่อการแสดงผลเท่านั้น</string>
     <string name="cellular_status_denied">อนุญาตสิทธิ์โทรศัพท์ให้ iDroid ในการตั้งค่า Android จากนั้นกลับมาที่นี่และเปิดสัญญาณมือถือ</string>
-    <string name="cellular_status_revoked">เปิดอยู่ แต่ขาดสิทธิ์ แตะเพื่อปิด</string>
 </resources>

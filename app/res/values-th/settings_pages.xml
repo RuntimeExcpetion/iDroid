@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">อนุญาตแล้ว</string>
+    <string name="permission_denied">ไม่ได้รับอนุญาต</string>
+    <string name="settings_rooms_detail">แถบสีดำที่เว้นไว้ให้ Android เพื่อให้ Android แย่งการปัดและการแตะที่ตั้งใจให้ iOS น้อยลง</string>
+    <string name="settings_audio_effects_detail">ส่งเสียงผ่านมิกเซอร์ของ Android เพื่อใช้เอฟเฟกต์อย่าง Dolby Atmos ปิดหากการสั่นไม่ตรงกับเสียงเรียกเข้า</string>
+    <string name="settings_privilege_detail">เมื่อมี Shizuku หรือรูท iOS จะค้นหาเครือข่าย Wi-Fi ได้โดยไม่ติดข้อจำกัดของ Android</string>
+    <string name="settings_mac_keyboard_ways">หากปิดทั้งสองอย่าง จะเปิดคีย์บอร์ดบนหน้าจอไม่ได้</string>
+    <string name="settings_logs_privacy">บันทึกอาจมีรายละเอียดอุปกรณ์ ชื่อไฟล์ และรายงานข้อขัดข้อง ตรวจสอบข้อมูลส่วนตัวก่อนโพสต์แบบสาธารณะ</string>
+    <string name="settings_packages_none">ยังไม่ได้ติดตั้ง</string>
+    <string name="mac_desktop_computer">คอมพิวเตอร์</string>
+</resources>

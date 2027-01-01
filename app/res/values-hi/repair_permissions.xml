@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="repair_perms">अनुमतियां ठीक करें</string>
+    <string name="repair_perms_detail">अगर साइन-इन अटक जाए या ऐप्स क्रेडेंशियल सेव न कर पाएं, तो Keychain और trustd डेटाबेस का गायब स्वामित्व बहाल करें।</string>
+    <string name="repair_perms_confirm_message">यह सत्यापित Keychain और trustd डेटाबेस फ़ाइलों पर गेस्ट का गायब स्वामित्व मेटाडेटा बहाल करता है और सिस्टम की मानक डायरेक्टरी मोड की जांच करता है। मौजूदा स्वामित्व ओवरराइड, ऐप्स और उपयोगकर्ता डेटा सुरक्षित रहते हैं। ठीक करते समय iOS बंद हो जाएगा; बाद में आप इसे रीस्टार्ट कर सकते हैं।</string>
+    <string name="repair_perms_action">ठीक करें</string>
+    <string name="repair_perms_running">अनुमतियां ठीक की जा रही हैं…</string>
+    <string name="repair_perms_done_updated">अनुमतियां ठीक हुईं (%1$d आइटम अपडेट हुए)।</string>
+    <string name="repair_perms_done_updated_skipped">अनुमतियां ठीक हुईं (%1$d अपडेट हुए, %2$d मौजूदा या कस्टम आइटम रखे गए)।</string>
+    <string name="repair_perms_done_skipped">कोई भी योग्य बदलाव नहीं किया गया (%1$d मौजूदा या कस्टम आइटम रखे गए)।</string>
+    <string name="repair_perms_done_clean">अनुमतियों में कोई योग्य बदलाव ज़रूरी नहीं था।</string>
+    <string name="repair_perms_failed">अनुमतियां ठीक नहीं की जा सकीं: %1$s</string>
+    <string name="repair_perms_restart">अभी रीस्टार्ट करें</string>
+    <string name="repair_perms_later">बाद में</string>
+</resources>

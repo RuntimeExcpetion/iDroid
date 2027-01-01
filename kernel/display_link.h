@@ -71,13 +71,29 @@
 //
 // Plain C, so the app's native side, the relay and the host all include it.
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <unistd.h>
 
 #define IDROID_DISPLAY_LINK_NAME "idroid-display"
 // Only the concurrent companion uses a second endpoint. Standalone watchOS,
 // the shell and other guests continue to use the original display link.
 #define IDROID_COMPANION_DISPLAY_NAME "idroid-display-watch"
 #define IDROID_COMPANION_DISPLAY_ENV "IDROID_COMPANION_DISPLAY"
+
+// Qualify the abstract socket name with the process UID so Android multi-user
+// and app-clone instances (distinct UIDs and SELinux MCS categories) never
+// collide on the global abstract namespace.
+static inline size_t idroid_display_socket_name_for(char* out, size_t size, const char* base) {
+  if (!out || size == 0 || !base) return 0;
+  int n = snprintf(out, size, "%s-%u", base, (unsigned)getuid());
+  if (n <= 0 || (size_t)n >= size) return 0;
+  return (size_t)n;
+}
+
+#define idroid_display_socket_name(out, size, companion) \
+  idroid_display_socket_name_for((out), (size), (companion) ? IDROID_COMPANION_DISPLAY_NAME : IDROID_DISPLAY_LINK_NAME)
 
 enum {
   kDisplayBuffer = 0x46424449,    // 'IDBF'

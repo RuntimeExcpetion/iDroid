@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">허용됨</string>
+    <string name="permission_denied">허용되지 않음</string>
+    <string name="settings_rooms_detail">검은 띠를 Android에 남겨 두어 iOS로 가야 할 스와이프와 탭을 Android가 덜 가져가게 합니다.</string>
+    <string name="settings_audio_effects_detail">Dolby Atmos 같은 효과를 쓸 수 있도록 소리를 Android 믹서로 보냅니다. 진동이 벨소리와 맞지 않으면 끄세요.</string>
+    <string name="settings_privilege_detail">Shizuku나 루트가 있으면 iOS가 Android의 제한 없이 Wi-Fi 네트워크를 찾을 수 있습니다.</string>
+    <string name="settings_mac_keyboard_ways">둘 다 끄면 화면 키보드를 열 수 없습니다.</string>
+    <string name="settings_logs_privacy">로그에는 기기 정보, 파일 이름, 충돌 보고서가 들어 있을 수 있습니다. 공개하기 전에 개인 정보가 있는지 확인하세요.</string>
+    <string name="settings_packages_none">설치되지 않음</string>
+    <string name="mac_desktop_computer">컴퓨터</string>
+</resources>

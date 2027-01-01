@@ -5,6 +5,8 @@
 *.patch text eol=lf
 *.diff text eol=lf
 gpu/patches/*/series text eol=lf
+gradlew text eol=lf
+*.bat text eol=crlf
 Dockerfile text eol=lf
 docker/* text eol=lf
 

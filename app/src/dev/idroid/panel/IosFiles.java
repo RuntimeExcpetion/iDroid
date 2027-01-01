@@ -327,40 +327,25 @@ public final class IosFiles extends DocumentsProvider {
         // Written: iOS is told when the writer closes it, so a Files window that shows the
         // folder in Android redraws too. Until then the file is being written (writing()).
         String key = mac ? null : identity(f);
-        if (key != null) {
-            synchronized (WRITERS) {
-                WRITERS.merge(key, 1, Integer::sum);
-            }
-        }
+        WRITES.opened(key);
         try {
             return ParcelFileDescriptor.open(f, access, new android.os.Handler(android.os.Looper.getMainLooper()),
                     e -> {
-                        if (key != null) {
-                            synchronized (WRITERS) {
-                                if (WRITERS.computeIfPresent(key, (k, n) -> n > 1 ? n - 1 : null) == null)
-                                    PLACEHOLDERS.remove(key);  // saved into: no longer only made
-                            }
-                        }
+                        WRITES.closed(key);  // saved into: no longer only made
                         if (!mac) shared(f);
                         changed(parent(id));
                     });
         } catch (IOException e) {
-            if (key != null) {
-                synchronized (WRITERS) {
-                    WRITERS.computeIfPresent(key, (k, n) -> n > 1 ? n - 1 : null);
-                }
-            }
+            // The descriptor never opened, so nothing is being written: the count goes back, but
+            // the file is not saved into either, and stays "made, not yet saved into" until a
+            // writer really closes one.
+            WRITES.failed(key);
             throw new FileNotFoundException(id + ": " + e.getMessage());
         }
     }
 
-    /**
-     * Files an Android app has open for writing through this provider, by identity (device and
-     * inode, which a rename keeps): how many descriptors.
-     */
-    private static final java.util.Map<String, Integer> WRITERS = new java.util.HashMap<>();
-    /** Files createDocument made that no writer has closed yet: empty, but not a finished save. */
-    private static final java.util.Set<String> PLACEHOLDERS = new java.util.HashSet<>();
+    /** Files an Android app has open for writing through this provider (FileWrites). */
+    private static final FileWrites WRITES = new FileWrites();
 
     private static String identity(File f) {
         try {
@@ -373,18 +358,12 @@ public final class IosFiles extends DocumentsProvider {
 
     /** Whether an Android app has f open for writing through this provider (SendToAndroid waits). */
     static boolean writing(File f) {
-        String key = identity(f);
-        synchronized (WRITERS) {
-            return key != null && WRITERS.containsKey(key);
-        }
+        return WRITES.writing(identity(f));
     }
 
     /** Whether f is a document made here and not yet saved into (SendToAndroid waits). */
     static boolean placeholder(File f) {
-        String key = identity(f);
-        synchronized (WRITERS) {
-            return key != null && PLACEHOLDERS.contains(key);
-        }
+        return WRITES.placeholder(identity(f));
     }
 
     @Override
@@ -415,11 +394,7 @@ public final class IosFiles extends DocumentsProvider {
             boolean made = Document.MIME_TYPE_DIR.equals(mimeType) ? f.mkdir() : f.createNewFile();
             if (!made) throw new IOException("not made");
             String key = !mac && f.isFile() ? identity(f) : null;
-            if (key != null) {
-                synchronized (WRITERS) {
-                    PLACEHOLDERS.add(key);
-                }
-            }
+            WRITES.made(key);
         } catch (IOException e) {
             throw new FileNotFoundException("cannot make " + id + ": " + e.getMessage());
         }
@@ -443,9 +418,10 @@ public final class IosFiles extends DocumentsProvider {
     @Override
     public void deleteDocument(String id) throws FileNotFoundException {
         if (IosFileTree.isRootId(id)) throw new FileNotFoundException("a root is not deleted");
-        if (!delete(file(id, true))) throw new FileNotFoundException("cannot delete " + id);
+        if (!forget(file(id, true))) throw new FileNotFoundException("cannot delete " + id);
         changed(parent(id));
     }
+
 
     /** f and, for a folder, everything in it; a link is removed, never followed. */
     private static boolean delete(File f) {
@@ -454,14 +430,68 @@ public final class IosFiles extends DocumentsProvider {
 
     /** Readable and writable by everyone, as iOS's own files there: the umask makes it this user's alone. */
     static void shared(File f) {
-        if (!f.setReadable(true, false) || !f.setWritable(true, false))
-            Log.w(TAG, "cannot share " + f);
-        if (f.isDirectory()) f.setExecutable(true, false);
+        String failed = IosFileTree.share(f);
+        if (failed != null) Log.w(TAG, "cannot share " + f + ": not " + failed);
     }
 
     private void changed(String parentId) {
         Context c = getContext();
         Uri uri = DocumentsContract.buildChildDocumentsUri(AUTHORITY, parentId);
         c.getContentResolver().notifyChange(uri, null, false);
+    }
+
+    /**
+     * Deletes f, and the mark createDocument left for it. The mark is dropped only once the entry
+     * that carried it is the one the unlink removed, which the open descriptor establishes. A
+     * folder or a link has no mark of its own, and is deleted without the writer monitor held.
+     */
+    private static boolean forget(File f) {
+        String key = ownIdentity(f);
+        if (key == null) return delete(f);  // a folder or a link: no mark, and nothing to hold
+        // An open descriptor is what can say which entry the unlink removed: the inode it names
+        // loses one link only when that very entry goes. A path that changed underneath us leaves
+        // this descriptor's link count alone, so a mark whose file is still there is not dropped.
+        java.io.FileDescriptor fd = null;
+        long links = -1;
+        try {
+            fd = android.system.Os.open(f.getPath(),
+                    android.system.OsConstants.O_RDONLY | android.system.OsConstants.O_CLOEXEC, 0);
+            android.system.StructStat st = android.system.Os.fstat(fd);
+            if (key.equals(st.st_dev + ":" + st.st_ino)) links = st.st_nlink;
+            else {
+                android.system.Os.close(fd);
+                fd = null;  // the path already named something else: nothing can be confirmed
+            }
+        } catch (android.system.ErrnoException e) {
+            fd = null;
+        }
+        final java.io.FileDescriptor held = fd;
+        final long before = links;
+        boolean gone = WRITES.deleted(key, () -> {
+            if (!delete(f)) return false;
+            if (held == null) return false;  // the unlink went through, but not on the marked entry
+            try {
+                return android.system.Os.fstat(held).st_nlink < before;
+            } catch (android.system.ErrnoException e) {
+                return false;
+            }
+        });
+        if (held != null) {
+            try {
+                android.system.Os.close(held);
+            } catch (android.system.ErrnoException ignored) {
+            }
+        }
+        return gone;
+    }
+
+    /** f's own dev:ino, or null where f is not a regular file of this device (a link, a folder). */
+    private static String ownIdentity(File f) {
+        try {
+            android.system.StructStat st = android.system.Os.lstat(f.getPath());
+            return FileWrites.ownFile(st.st_mode) ? st.st_dev + ":" + st.st_ino : null;
+        } catch (android.system.ErrnoException e) {
+            return null;
+        }
     }
 }

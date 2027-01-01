@@ -2,7 +2,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="cellular_status">Sóng di động</string>
-    <string name="cellular_status_detail">Hiển thị cột sóng, tên nhà mạng và loại mạng của điện thoại này trên thanh trạng thái iOS. Chỉ để hiển thị. Khi bật sẽ có hiệu lực ở lần khởi động iOS tiếp theo.</string>
+    <string name="cellular_status_detail">Hiển thị cột sóng, tên nhà mạng và loại mạng của điện thoại này trên thanh trạng thái iOS. Chỉ để hiển thị.</string>
     <string name="cellular_status_denied">Hãy cấp quyền Điện thoại cho iDroid trong cài đặt Android, sau đó quay lại đây và bật Sóng di động.</string>
-    <string name="cellular_status_revoked">Đang bật nhưng thiếu quyền. Chạm để tắt.</string>
 </resources>

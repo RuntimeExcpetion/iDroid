@@ -884,11 +884,30 @@ inline int32_t unseal_payload(int32_t keybag_handle, const ParsedRefKey& rk, Der
   return kReturnDecodeError;
 }
 
+// An operation name as it can be logged: the bytes come from the request, so only printable
+// ASCII is kept, and a long one is cut. A guest that sends a newline in the name cannot then
+// forge a line in the kernel log.
+inline std::string printable_op(const std::string& op) {
+  std::string out;
+  for (char c : op) {
+    if (out.size() == 16) {
+      out += "...";
+      break;
+    }
+    out += (c >= 0x20 && c < 0x7f) ? c : '?';
+  }
+  return out;
+}
+
 // Handles AppleKeyStore selector 43 (0x2b): input is a DER dictionary carrying operation "o"
-// and operation parameters; output is written to `out`.
+// and operation parameters; output is written to `out`. An operation this model does not
+// implement is refused with `kReturnUnsupported`, and its name is left in `unsupported_op`
+// when the caller asks for it: the name is what says which operation a client wanted, and it
+// is a name such as "oc", never key material.
 inline int32_t ref_key_method(int32_t keybag_handle, const uint8_t* in, size_t in_len,
                               std::vector<uint8_t>& out, RandomFn rng = default_random,
-                              const uint8_t* master_key = nullptr) {
+                              const uint8_t* master_key = nullptr,
+                              std::string* unsupported_op = nullptr) {
   out.clear();
   const DerView req{in, in_len};
   if (!dict_validate(req)) return kReturnBadArgument;
@@ -968,6 +987,8 @@ inline int32_t ref_key_method(int32_t keybag_handle, const uint8_t* in, size_t i
     return kReturnSuccess;
   }
 
+  if (unsupported_op)
+    unsupported_op->assign(reinterpret_cast<const char*>(op_str.data), op_str.len);
   return kReturnUnsupported;
 }
 

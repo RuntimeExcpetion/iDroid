@@ -224,17 +224,39 @@ final class PackageBootstrap {
         modes.setMode(tiFile, 0755, true);
 
         File[] children = dynLibs.toFile().listFiles();
-        if (children != null) {
-            for (File child : children) {
-                Path dst = tweakInject.resolve(child.getName());
-                Files.move(child.toPath(), dst, StandardCopyOption.REPLACE_EXISTING);
-            }
+        if (children == null) {
+            throw new IOException("cannot list " + dynLibs);
+        }
+        for (File child : children) {
+            moveEntryInto(child.toPath(), tweakInject.resolve(child.getName()));
         }
         File[] remaining = dynLibs.toFile().listFiles();
-        if (remaining == null || remaining.length == 0) {
+        if (remaining == null) {
+            throw new IOException("cannot list " + dynLibs);
+        }
+        if (remaining.length == 0) {
             Files.deleteIfExists(dynLibs);
             Files.createSymbolicLink(dynLibs, Paths.get("/var/jb/usr/lib/TweakInject"));
         }
+    }
+
+    private static void moveEntryInto(Path src, Path dst) throws IOException {
+        if (Files.isDirectory(src, LinkOption.NOFOLLOW_LINKS)
+                && Files.exists(dst, LinkOption.NOFOLLOW_LINKS)) {
+            if (!Files.isDirectory(dst, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("cannot merge directory into non-directory " + dst);
+            }
+            File[] children = src.toFile().listFiles();
+            if (children == null) {
+                throw new IOException("cannot list " + src);
+            }
+            for (File child : children) {
+                moveEntryInto(child.toPath(), dst.resolve(child.getName()));
+            }
+            Files.delete(src);
+            return;
+        }
+        Files.move(src, dst, StandardCopyOption.REPLACE_EXISTING);
     }
 
     static void ensureVirtualPackages(File statusFile) throws IOException {

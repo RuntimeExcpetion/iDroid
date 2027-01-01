@@ -17,17 +17,35 @@ import android.view.MotionEvent;
 
 /** The extra collections of one controller. Never substitute the phone's sensors. */
 final class GamepadExtras implements SensorEventListener {
+    interface SensorPort {
+        boolean register(SensorEventListener listener, Sensor sensor, int periodUs, Handler handler);
+        void unregister(SensorEventListener listener);
+    }
+
     private static final int ACCEL = 2, RGB = 16, GYRO = 128, TOUCH = 256;
     private final int slot;
     private final Handler handler;
     private final boolean sony, nintendo;
     private final float[] xyz = new float[3];
     private final GamepadTouch pad;
-    private SensorManager manager;
+    private SensorPort sensors;
     private Sensor accel, gyro;
     private int flags;
     private boolean enabled = true, listening;
     private PanelLink active;
+
+    GamepadExtras(SensorPort sensors, Sensor accel, Sensor gyro, int slot, Handler handler) {
+        this.sensors = sensors;
+        this.accel = accel;
+        this.gyro = gyro;
+        this.slot = slot;
+        this.handler = handler;
+        this.sony = false;
+        this.nintendo = false;
+        this.pad = null;
+        if (accel != null) flags |= ACCEL;
+        if (gyro != null) flags |= GYRO;
+    }
 
     GamepadExtras(InputDevice device, int slot, Handler handler) {
         this.slot = slot;
@@ -45,7 +63,16 @@ final class GamepadExtras implements SensorEventListener {
         if (pad != null) flags |= TOUCH;
         if (Build.VERSION.SDK_INT < 31) return;
         if (device.supportsSource(InputDevice.SOURCE_SENSOR)) try {
-            manager = device.getSensorManager();
+            final SensorManager manager = device.getSensorManager();
+            sensors = new SensorPort() {
+                @Override public boolean register(SensorEventListener listener, Sensor sensor,
+                                                  int periodUs, Handler target) {
+                    return manager.registerListener(listener, sensor, periodUs, target);
+                }
+                @Override public void unregister(SensorEventListener listener) {
+                    manager.unregisterListener(listener);
+                }
+            };
             accel = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
             gyro = manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
             if (accel != null) flags |= ACCEL;
@@ -83,17 +110,29 @@ final class GamepadExtras implements SensorEventListener {
 
     private void listen() {
         boolean want = enabled && active != null && (flags & (ACCEL | GYRO)) != 0;
-        if (want == listening) return;
-        listening = want;
-        try {
-            if (want) {
-                if (accel != null && !manager.registerListener(this, accel, 10000, handler))
-                    Log.w("iDroid", "Controller accelerometer registration declined");
-                if (gyro != null && !manager.registerListener(this, gyro, 10000, handler))
-                    Log.w("iDroid", "Controller gyroscope registration declined");
-            } else manager.unregisterListener(this);
-        } catch (SecurityException | IllegalArgumentException | IllegalStateException | UnsupportedOperationException e) {
-            Log.w("iDroid", "Controller sensor registration failed", e);
+        if (want == listening || sensors == null) return;
+        if (want) {
+            boolean registered = false;
+            try {
+                if (accel != null) {
+                    if (sensors.register(this, accel, 10000, handler)) registered = true;
+                    else Log.w("iDroid", "Controller accelerometer registration declined");
+                }
+                if (gyro != null) {
+                    if (sensors.register(this, gyro, 10000, handler)) registered = true;
+                    else Log.w("iDroid", "Controller gyroscope registration declined");
+                }
+            } catch (SecurityException | IllegalArgumentException | IllegalStateException | UnsupportedOperationException e) {
+                Log.w("iDroid", "Controller sensor registration failed", e);
+            }
+            listening = registered;
+        } else {
+            listening = false;
+            try {
+                sensors.unregister(this);
+            } catch (SecurityException | IllegalArgumentException | IllegalStateException | UnsupportedOperationException e) {
+                Log.w("iDroid", "Controller sensor unregistration failed", e);
+            }
         }
     }
 

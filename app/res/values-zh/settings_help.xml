@@ -2,12 +2,8 @@
 <resources>
     <string name="settings_advanced_graphics">高级图形选项</string>
     <string name="settings_developer_diagnostics">开发者诊断</string>
-    <string name="settings_help_button">查看“%1$s”的说明</string>
-    <string name="settings_mac_resolution_help">限制 macOS 在本机内置屏幕上的渲染分辨率，同时保持宽高比。不影响外接显示器或电脑桌面模式。调低分辨率可减轻高分辨率平板和中端 GPU 的图形处理和内存负担。更改将在下次启动 macOS 时生效。</string>
-    <string name="settings_refresh_help">“自动”会跟随 Android 允许的屏幕刷新率。限制到 60 Hz 或 30 Hz 可以省电，但画面可能不够流畅。更改在下次启动客体系统时生效。</string>
-    <string name="settings_turnip_help">仅当 iDroid 使用 Turnip 图形驱动时，此设置才会生效。如果画面出现黑点或失真，请选择“安全模式（禁用 UBWC）”，然后重启客体系统。</string>
-    <string name="settings_logs_help">点按“分享日志”会在本机生成 ZIP 文件，再由你选择分享目标。文件中可能包含设备信息、文件名和崩溃报告。公开发布前请检查是否含有个人信息。 ZIP 可能包含上次启动日志的最后 64 KiB。</string>
+    <string name="settings_mac_resolution_help">调低分辨率可减轻 GPU 和内存的负担。仅影响本机的内置屏幕。</string>
+    <string name="settings_turnip_help">仅对 Turnip 驱动有效。画面出现黑点或失真时，请选择“安全模式（禁用 UBWC）”。</string>
     <string name="rebuild_icons">重建应用图标</string>
-    <string name="rebuild_icons_detail">图标空白或错乱时使用。下次以完整 GPU 模式启动时，系统会清除图标缓存并用 CPU 重绘图标，仅执行一次。请等待几分钟。应用及其数据会保留。</string>
-    <string name="battery_help">关闭电池优化可避免 Android 在切后台或锁屏时限制性能、过度回收内存或结束客体系统，减少切回卡顿、响应缓慢和意外重启，并保持固件下载不断。小米、华为、OPPO、vivo 等机型还需在系统应用设置中允许自启动和无限制后台运行。</string>
+    <string name="rebuild_icons_detail">图标空白或错乱时使用。下次启动会多花几分钟，应用及其数据会保留。</string>
 </resources>

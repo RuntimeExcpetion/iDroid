@@ -2,7 +2,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="cellular_status">Segnale cellulare</string>
-    <string name="cellular_status_detail">Mostra il segnale, l’operatore e il tipo di rete di questo telefono nella barra di stato di iOS. Solo visualizzazione. L’attivazione ha effetto al prossimo avvio di iOS.</string>
-    <string name="cellular_status_revoked">Attivo, autorizzazione mancante. Tocca per disattivare.</string>
+    <string name="cellular_status_detail">Mostra il segnale, l’operatore e il tipo di rete di questo telefono nella barra di stato di iOS. Solo visualizzazione.</string>
     <string name="cellular_status_denied">Consenti l’autorizzazione Telefono per iDroid nelle impostazioni di Android, poi torna qui e attiva Segnale cellulare.</string>
 </resources>

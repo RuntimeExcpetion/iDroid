@@ -1,0 +1,6 @@
+no lock: owner 0
+lock: 0
+locked: owner 1
+spawn: 0
+after the spawn: owner 1
+end: reached

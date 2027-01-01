@@ -63,18 +63,20 @@ func TestHostOptions(t *testing.T) {
 		ldar    bool
 		noPauth bool
 		noLse2  bool
+		noLse   bool
 	}{
-		{"Android without RCpc, PAuth or LSE2", "android", "arm64", hw(), true, true, true},
-		{"Android with all", "android", "arm64", hw(hwcapLRCPC, hwcapPACA, hwcapUSCAT), false, false, false},
-		{"Android without RCpc", "android", "arm64", hw(hwcapPACA, hwcapUSCAT), true, false, false},
-		{"Android without PAuth", "android", "arm64", hw(hwcapLRCPC, hwcapUSCAT), false, true, false},
-		{"Android without LSE2", "android", "arm64", hw(hwcapLRCPC, hwcapPACA), false, false, true},
-		{"Linux without RCpc, PAuth or LSE2", "linux", "arm64", hw(), true, true, true},
-		{"a Mac: the defaults", "darwin", "arm64", hw(), false, false, false},
-		{"not arm64", "android", "386", hw(), false, false, false},
+		{"Android without RCpc, PAuth, LSE2 or LSE", "android", "arm64", hw(), true, true, true, true},
+		{"Android with all", "android", "arm64", hw(hwcapATOMICS, hwcapLRCPC, hwcapPACA, hwcapUSCAT), false, false, false, false},
+		{"Android without RCpc", "android", "arm64", hw(hwcapATOMICS, hwcapPACA, hwcapUSCAT), true, false, false, false},
+		{"Android without PAuth", "android", "arm64", hw(hwcapATOMICS, hwcapLRCPC, hwcapUSCAT), false, true, false, false},
+		{"Android without LSE2", "android", "arm64", hw(hwcapATOMICS, hwcapLRCPC, hwcapPACA), false, false, true, false},
+		{"Android with LSE alone", "android", "arm64", hw(hwcapATOMICS), true, true, true, false},
+		{"Linux without RCpc, PAuth, LSE2 or LSE", "linux", "arm64", hw(), true, true, true, true},
+		{"a Mac: the defaults", "darwin", "arm64", hw(), false, false, false, false},
+		{"not arm64", "android", "386", hw(), false, false, false, false},
 	} {
 		got := hostOptions(c.goos, c.goarch, c.hwcap)
-		if want := (Options{Ldar: c.ldar, NoPauth: c.noPauth, NoLse2: c.noLse2}); got != want {
+		if want := (Options{Ldar: c.ldar, NoPauth: c.noPauth, NoLse2: c.noLse2, NoLse: c.noLse}); got != want {
 			t.Errorf("%s: got %+v, want %+v", c.name, got, want)
 		}
 	}

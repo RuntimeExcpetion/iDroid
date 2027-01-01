@@ -322,7 +322,8 @@ void set_scanout(bool (*lock)(Picture*), void (*unlock)());
 // copied frames and settled screenshots, preserving per-client IDNP choices.
 void share_scanout(bool (*lock)(Picture*), void (*unlock)());
 // The picture changed. `shown_by_host`: the GPU's host shows this one itself, so only a client
-// that takes those too reads it.
+// that takes those too reads it. The others get the link's next picture even if it is the last
+// one they were sent: they dropped that for the host's.
 void changed(bool shown_by_host = false);
 void cursor_image(uint32_t width, uint32_t height, const uint8_t* rgba);
 // The display's colour matrix (IOMobileFramebufferSetMatrix: Night Shift, True Tone), row-major,

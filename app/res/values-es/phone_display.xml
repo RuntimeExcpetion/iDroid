@@ -1,12 +1,11 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="phone_display">Pantalla</string>
-    <string name="display_next_boot">Se aplica en el próximo arranque del iPhone.</string>
     <string name="phone_zoom">Tamaño de la interfaz</string>
     <string name="phone_quality">Calidad de renderizado</string>
     <string name="phone_pixel_perfect">Pantalla con píxeles exactos</string>
     <string name="phone_pixel_perfect_detail">Centra la pantalla del iPhone a 1:1 con barras negras cuando cabe. En ventanas más pequeñas, la reduce para que quepa.</string>
-    <string name="phone_points">%1$d pt de ancho · con menos puntos, la interfaz se ve más grande</string>
+    <string name="phone_zoom_detail">Con menos puntos, la interfaz se ve más grande</string>
     <string name="phone_points_native">%1$d pt de ancho · coincide con la resolución de esta pantalla a 3×</string>
     <string name="phone_points_auto">Automático · %1$d pt (%2$s a %3$d×, se ajusta a la pantalla)</string>
     <string name="phone_points_auto_native">Automático · %1$d pt (%2$s a %3$d×, resolución nativa 1:1)</string>
@@ -16,5 +15,10 @@
     <string name="settings_dynamic_island_off">Desactivada</string>
     <string name="settings_dynamic_island_activities">Con actividades en directo</string>
     <string name="settings_dynamic_island_always">Siempre</string>
-    <string name="settings_dynamic_island_detail">iOS muestra su propia Dynamic Island en el lugar de la muesca del iPhone 14, con un tamaño acorde a la interfaz. Con actividades en directo, solo aparece mientras haya una activa. En modo Siempre, también muestra la cápsula cuando no hay ninguna actividad, como en un iPhone. Se aplica en el próximo arranque del iPhone.</string>
+    <string name="phone_immersive">Inmersivo</string>
+    <string name="phone_immersive_detail">Llena los teléfonos más altos que 21:9 (hasta 22.5:9) en vez de dejar franjas negras arriba y abajo de la imagen.</string>
+    <string name="phone_points_iphone14">iPhone 14 · 390 × 844 pt para apps tapadas por el teclado</string>
+    <string name="phone_points_auto_cpu">Automático · si usa la CPU, %1$d pt (%2$s a 2×)</string>
+    <string name="settings_lock_screen">Pantalla de bloqueo</string>
+    <string name="settings_lock_screen_detail">Bloquea iOS cuando sales de iDroid o se apaga la pantalla de Android. No hay código, así que esto no es protección; el bloqueo de Android sí lo es.</string>
 </resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <plurals name="settings_waiting">
+        <item quantity="one">%1$d Änderung steht aus</item>
+        <item quantity="other">%1$d Änderungen stehen aus</item>
+    </plurals>
+    <string name="settings_waiting_detail">Gilt nach dem Neustart von iOS</string>
+    <string name="settings_waiting_restart">Neu starten</string>
+    <string name="settings_waiting_restart_detail">In %1$s geöffnete Apps werden geschlossen, nicht gesicherte Arbeit darin geht verloren.</string>
+    <string name="phone_points_short">%1$d pt</string>
+</resources>

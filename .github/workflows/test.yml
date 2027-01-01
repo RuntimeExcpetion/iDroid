@@ -59,7 +59,7 @@ permissions:
   contents: read
 
 env:
-  NDK_VERSION: 29.0.14206865
+  NDK_VERSION: 30.0.16248370
   XCODE_VERSION: "27.2"
   IPSW_URL: https://updates.cdn-apple.com/2026FallFCS/c88fcdd7-5c0b-4f57-81f3-42fc081327fc/iPhone14,7_27.2.1_24B156_Restore.ipsw
 
@@ -117,15 +117,17 @@ jobs:
                 guest=true ;;
               scripts/device.sh|guest/installer/*)
                 guest=true; host=true ;;
-              tests/host/*Test.java)
+              tests/host/*Test.java|tests/host/firmware-stubs/*)
                 android=true ;;
               tests/host/test_*.py)
+                host_py=true ;;
+              spikes/camera/test-stream.py)
                 host_py=true ;;
               tests/host/*|scripts/test-host.sh|scripts/triage-log.sh|gpu/host/*)
                 host=true ;;
               app/*|tests/android/*|scripts/check-translations.py)
                 android=true ;;
-              scripts/install-ipa.sh|scripts/ipa-preflight.py|tools/panel.py)
+              scripts/install-ipa.sh|scripts/ipa-preflight.py|tools/panel.py|tools/gen_mig_names.py|tools/gen_trap_names.py)
                 host_py=true ;;
               gpu/perf/*)
                 gpu_perf=true ;;
@@ -136,16 +138,19 @@ jobs:
             case "$f" in
               app/jni/display.c|\
               app/src/dev/idroid/panel/AndroidFolder.java|\
+              app/src/dev/idroid/panel/DownloadService.java|app/src/dev/idroid/panel/FirmwareDownload.java|app/src/dev/idroid/panel/Setup.java|app/src/dev/idroid/panel/SetupActivity.kt|\
               app/src/dev/idroid/panel/BluetoothCarPlay.java|app/src/dev/idroid/panel/BluetoothPairing.java|\
               app/src/dev/idroid/panel/BluetoothInquiry.java|app/src/dev/idroid/panel/BluetoothDiscovery.java|\
               app/src/dev/idroid/panel/BluetoothCarPlay.java|app/src/dev/idroid/panel/BluetoothRfcomm.java|\
               app/src/dev/idroid/panel/BluetoothHandoff.java|app/src/dev/idroid/panel/BootWait.java|\
               app/src/dev/idroid/panel/BootStats.java|app/src/dev/idroid/panel/Kernel.java|\
+              app/src/dev/idroid/panel/MacControls.java|\
               app/src/dev/idroid/panel/CameraLink.java|app/src/dev/idroid/panel/CarPlay.java|app/src/dev/idroid/panel/CarPlayRoute.java|\
               app/src/dev/idroid/panel/LocalSocketInput.java|app/src/dev/idroid/panel/LocationLink.java|\
               app/src/dev/idroid/panel/Gpu.java|app/src/dev/idroid/panel/NetworkLink.java|app/src/dev/idroid/panel/PanelView.java|\
               app/src/dev/idroid/panel/WifiLink.java|fw/isa_census.py|gpu/host/*|guest/dns/idroid-dns.c|kernel/*|\
               app/src/dev/idroid/panel/MainActivity.java|\
+              app/src/dev/idroid/panel/SendToAndroid.java|\
               tests/host/queuewaiterstest.cpp|tests/host/surfacewritestest.cpp)
                 host_py=true ;;
             esac
@@ -206,9 +211,12 @@ jobs:
           mkdir -p build/host/java-classes
           javac --release 8 -encoding UTF-8 -Xlint:all -Xlint:-options -d build/host/java-classes \
             app/src/dev/idroid/panel/PhoneDisplay.java tests/android/PhoneDisplayTest.java \
+            app/src/dev/idroid/panel/FileWrites.java tests/host/FileWritesTest.java \
             app/src/dev/idroid/panel/DeviceTier.java tests/android/DeviceTierTest.java \
             app/src/dev/idroid/panel/AudioCatchUp.java tests/android/AudioCatchUpTest.java \
+            app/src/dev/idroid/panel/DesktopShape.java tests/android/DesktopShapeTest.java \
             app/src/dev/idroid/panel/AudioIdlePolicy.java app/tests/AudioIdlePolicyTest.java \
+            app/src/dev/idroid/panel/AudioReconnectPolicy.java tests/android/AudioReconnectPolicyTest.java \
             app/src/dev/idroid/panel/AlarmPair.java app/tests/AlarmPairTest.java \
             app/src/dev/idroid/panel/CountdownPair.java app/tests/CountdownPairTest.java \
             app/src/dev/idroid/panel/StopwatchPair.java app/tests/StopwatchPairTest.java \
@@ -217,13 +225,16 @@ jobs:
             tests/host/PackageBootstrapTest.java tests/android/PackageDownloadTest.java \
             app/src/dev/idroid/panel/PosterCache.java tests/android/PosterCacheTest.java \
             app/src/dev/idroid/panel/IconCache.java tests/android/IconCacheTest.java \
+            app/src/dev/idroid/panel/ByteSize.java tests/android/ByteSizeTest.java \
             app/src/dev/idroid/panel/MacDesktop.java tests/android/MacDesktopTest.java \
             app/src/dev/idroid/panel/ScrollPacing.java tests/android/ScrollPacingTest.java \
+            app/src/dev/idroid/panel/TouchpadScroll.java tests/android/TouchpadScrollTest.java \
             app/src/dev/idroid/panel/PenState.java tests/android/PenStateTest.java \
             app/src/dev/idroid/panel/FolderStream.java tests/android/AndroidFolderStreamTest.java \
             app/src/dev/idroid/panel/MacKeyMap.java tests/android/MacKeyMapTest.java \
             tests/host/MacKeyMapCharTest.java \
             app/src/dev/idroid/panel/ExternalTrackpad.java tests/android/ExternalTrackpadTest.java \
+            app/src/dev/idroid/panel/ExternalTouch.java tests/android/ExternalTouchTest.java \
             app/src/dev/idroid/panel/AvcProtocol.java tests/android/AvcProtocolTest.java \
             app/src/dev/idroid/panel/BluetoothDiscovery.java tests/android/BluetoothDiscoveryTest.java \
             app/src/dev/idroid/panel/BluetoothAttributes.java tests/android/BluetoothAttributesTest.java \
@@ -236,7 +247,7 @@ jobs:
             app/src/dev/idroid/panel/FirmwareConnections.java tests/host/FirmwareConnectionsTest.java \
             app/src/dev/idroid/panel/IpaPayload.java app/src/dev/idroid/panel/IpaSpace.java \
             tests/host/IpaSpaceTest.java tests/host/IpaPayloadTest.java \
-            app/src/dev/idroid/panel/InstallJobs.java tests/host/InstallJobsTest.java \
+            app/src/dev/idroid/panel/InstallJobs.java tests/host/InstallJobsTest.java tests/host/IpaPathContainmentTest.java \
             app/src/dev/idroid/panel/GamepadRumble.java tests/host/GamepadRumbleTest.java \
             app/src/dev/idroid/panel/GamepadTouch.java tests/host/GamepadTouchTest.java \
             app/src/dev/idroid/panel/MotionAxes.java tests/host/MotionAxesTest.java \
@@ -246,6 +257,7 @@ jobs:
             app/src/dev/idroid/panel/PanelOutbox.java tests/host/PanelOutboxTest.java \
             app/src/dev/idroid/panel/PanelOutput.java tests/host/PanelOutputTest.java \
             app/src/dev/idroid/panel/VolumeKeys.java tests/android/VolumeKeysTest.java \
+            app/src/dev/idroid/panel/VolumeSync.java tests/android/VolumeSyncTest.java \
             app/src/dev/idroid/panel/RimTouch.java tests/android/RimTouchTest.java \
             app/src/dev/idroid/panel/TouchSlots.java tests/android/TouchSlotsTest.java \
             app/src/dev/idroid/panel/VisionPointer.java tests/android/VisionPointerTest.java \
@@ -264,6 +276,7 @@ jobs:
             app/src/dev/idroid/panel/CameraMetering.java tests/android/CameraMeteringTest.java \
             app/src/dev/idroid/panel/CameraFlash.java tests/android/CameraFlashTest.java \
             app/src/dev/idroid/panel/ExitSummary.java tests/android/ExitSummaryTest.java \
+            app/src/dev/idroid/panel/LogTail.java tests/host/LogTailTest.java \
             app/src/dev/idroid/panel/HapticDetector.java tests/android/HapticDetectorTest.java \
             app/src/dev/idroid/panel/RichTapWorker.java tests/android/RichTapWorkerTest.java \
             app/src/dev/idroid/panel/NetworkReport.java tests/android/NetworkReportTest.java \
@@ -277,19 +290,20 @@ jobs:
             app/src/dev/idroid/panel/LockScreen.java tests/android/LockScreenTest.java \
             app/src/dev/idroid/panel/ColorTransformState.java tests/android/ColorTransformStateTest.java \
             app/src/dev/idroid/panel/CellularMapping.java tests/android/CellularMappingTest.java
-          for cls in PackageBootstrapTest PackageDownloadTest PhoneDisplayTest DeviceTierTest AudioCatchUpTest PosterCacheTest IconCacheTest MacDesktopTest ScrollPacingTest MacKeyMapTest \
-                     AudioIdlePolicyTest AlarmPairTest CountdownPairTest StopwatchPairTest \
-                     ExternalTrackpadTest AvcProtocolTest BluetoothDiscoveryTest BluetoothAttributesTest \
+          for cls in PackageBootstrapTest PackageDownloadTest PhoneDisplayTest DeviceTierTest AudioCatchUpTest DesktopShapeTest PosterCacheTest IconCacheTest ByteSizeTest MacDesktopTest ScrollPacingTest TouchpadScrollTest MacKeyMapTest \
+                     AudioIdlePolicyTest AudioReconnectPolicyTest AlarmPairTest CountdownPairTest StopwatchPairTest \
+                     ExternalTrackpadTest ExternalTouchTest AvcProtocolTest BluetoothDiscoveryTest BluetoothAttributesTest \
                      BluetoothSinkTest BluetoothHandoffTest TorchLinkTest FirmwareChunkLogTest \
                      FirmwareConnectionsTest IpaSpaceTest IpaPayloadTest \
                      GamepadRumbleTest GamepadTouchTest \
-                     InstallJobsTest MotionAxesTest LocationProvidersTest BundleAssetsTest FirmwareRangeTest PanelOutboxTest PanelOutputTest \
-                     VolumeKeysTest RimTouchTest TouchSlotsTest VisionPointerTest OrientationLockSyncTest IosFileTreeTest SendToAndroidStateTest FirmwareStagingTest \
+                     InstallJobsTest IpaPathContainmentTest MotionAxesTest LocationProvidersTest BundleAssetsTest FirmwareRangeTest PanelOutboxTest PanelOutputTest \
+                     VolumeKeysTest VolumeSyncTest RimTouchTest TouchSlotsTest VisionPointerTest OrientationLockSyncTest IosFileTreeTest SendToAndroidStateTest FirmwareStagingTest \
                      AppCrashesTest \
                      CameraSelectionTest CameraLensGeometryTest CameraFlashTest \
                      PenStateTest \
                      BootStatsTest GpuCacheKeyTest LocalSocketInputTest BootWaitTest CameraYuvTest CameraMeteringTest ExitSummaryTest HapticDetectorTest RichTapWorkerTest NetworkReportTest \
-                     UpdateSiteTest UpdateFeedTest UpdateVersionTest NetworkSummaryTest ThermalSnapshotTest MacKeyMapCharTest PhantomGuideTest BatteryPromptTest LockScreenTest ColorTransformStateTest CellularMappingTest BluetoothSbcTest BluetoothRfcommTest PinTest AndroidFolderStreamTest; do
+                     UpdateSiteTest UpdateFeedTest UpdateVersionTest NetworkSummaryTest ThermalSnapshotTest MacKeyMapCharTest PhantomGuideTest BatteryPromptTest LockScreenTest ColorTransformStateTest CellularMappingTest BluetoothSbcTest BluetoothRfcommTest PinTest AndroidFolderStreamTest \
+                     LogTailTest FileWritesTest; do
             java -cp build/host/java-classes "dev.idroid.panel.$cls"
           done
           # Against small stand-ins for Android's classes, which are kept out of the other tests.
@@ -299,6 +313,22 @@ jobs:
             app/src/dev/idroid/panel/AirDropProvider.java app/src/dev/idroid/panel/GuestAirDrop.java \
             tests/host/AirDropProviderTest.java
           java -cp build/host/airdrop-classes dev.idroid.panel.AirDropProviderTest
+          mkdir -p build/host/firmware-classes
+          javac --release 8 -encoding UTF-8 -Xlint:-options -nowarn -d build/host/firmware-classes \
+            $(find tests/host/firmware-stubs -name '*.java') \
+            app/src/dev/idroid/panel/FirmwareInstall.java app/src/dev/idroid/panel/FirmwareStaging.java \
+            tests/host/FirmwareInstallTest.java
+          java -cp build/host/firmware-classes dev.idroid.panel.FirmwareInstallTest
+          # The two native clock links' wire, against a peer that only replays a reply.
+          mkdir -p build/host/clock-classes
+          javac --release 8 -encoding UTF-8 -Xlint:-options -nowarn -d build/host/clock-classes \
+            $(find tests/host/clock-stubs -name '*.java') \
+            app/src/dev/idroid/panel/ClockLink.java app/src/dev/idroid/panel/NativeCountdown.java \
+            app/src/dev/idroid/panel/NativeStopwatch.java app/src/dev/idroid/panel/NativeAlarms.java \
+            app/src/dev/idroid/panel/CountdownPair.java app/src/dev/idroid/panel/StopwatchPair.java \
+            app/src/dev/idroid/panel/AlarmPair.java \
+            tests/host/NativeClockProtocolTest.java
+          java -cp build/host/clock-classes dev.idroid.panel.NativeClockProtocolTest
           ANDROID_JAR="$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
           mkdir -p build/host/hidden-classes
           javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$ANDROID_JAR" -d build/host/hidden-classes \

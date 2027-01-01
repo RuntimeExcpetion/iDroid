@@ -1,28 +1,40 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
-    <string name="nav_wifi">Mga setting ng Wi-Fi</string>
-    <string name="nav_location">Mga setting ng lokasyon</string>
-    <string name="nav_switch">Magpalit ng system</string>
-    <string name="nav_restart">Pindutin nang matagal upang i-restart ang iOS</string>
+    <string name="nav_restart">Pindutin nang matagal para i-restart</string>
     <string name="nav_unavailable">Hindi magagamit ang shortcut</string>
-    <string name="nav_control">Control Center</string>
-    <string name="nav_offline">Offline</string>
-    <string name="nav_mobile">Cellular</string>
-    <string name="nav_ethernet">Ethernet</string>
-    <string name="nav_network">Network</string>
-    <string name="nav_online">Online</string>
-    <string name="nav_limited">Hindi na-verify</string>
-    <string name="nav_enable_assist">I-enable ang iOS AssistiveTouch</string>
     <string name="nav_control_hint">I-tap para sa Control Center, pindutin nang matagal para sa Notification Center</string>
     <string name="nav_title">Mabilisang pagkilos ng guest</string>
-    <string name="nav_detail">AssistiveTouch, Wi-Fi, lokasyon at mga kontrol ng guest</string>
     <string name="nav_button">Lumulutang na button ng mabilisang pagkilos</string>
     <string name="nav_button_detail">I-tap upang buksan ang mabilisang pagkilos ng guest. Pindutin nang matagal upang pumunta sa Home sa iOS. I-drag upang ilipat ang button.</string>
     <string name="nav_confirm_restart">I-restart ang kasalukuyang iOS guest?</string>
     <string name="nav_back">Bumalik</string>
     <string name="nav_switcher">App Switcher</string>
-    <string name="nav_output">Output ng media ng Android</string>
-    <string name="nav_pin">I-pin ang screen (i-block ang mga galaw sa Android)</string>
+    <string name="nav_pin">I-pin ang screen</string>
     <string name="nav_unpin">I-unpin ang screen</string>
     <string name="nav_pin_unavailable">I-enable muna ang App Pinning sa mga setting ng Seguridad ng Android</string>
+
+    <string name="companion_auto_float">Buksan ang Apple Watch kasama ng iPhone</string>
+    <string name="companion_auto_float_detail">I-float ang watch kapag nag-start ang iPhone. Mas maraming memory at baterya ang ginagamit kapag tumatakbo ang dalawang system.</string>
+    <string name="companion_open">Buksan ang Apple Watch</string>
+    <string name="companion_remote">Remote</string>
+    <string name="companion_return">iPhone</string>
+    <string name="companion_failed">Hindi masimulan ang companion watch. Tiyaking tumatakbo ang iPhone at naka-set up ang watchOS.</string>
+    <string name="companion_crown">Pindutin ang Digital Crown</string>
+    <string name="companion_home">Pumunta sa Home Screen</string>
+    <string name="companion_refresh">I-refresh</string>
+    <string name="companion_sending">Naghihintay sa kabilang device…</string>
+    <string name="companion_received">Natanggap ng remote panel ang pagpindot sa button. %1$s.</string>
+    <string name="companion_unconfirmed">Hindi nakumpirma ang pagpindot sa button. Tingnan ang kabilang device bago subukang muli.</string>
+    <string name="companion_connecting">Sinusuri ang display…</string>
+    <string name="companion_on">Naka-on ang display</string>
+    <string name="companion_off">Naka-off ang display</string>
+    <string name="companion_unavailable">Hindi nakakonekta. Buksan muna ang dalawang system.</string>
+    <string name="companion_switch">Ang pagpapalit ng system ay magpapatay sa iPhone at Apple Watch. I-save muna ang gawa mo sa dalawang device. Ang system na walang firmware ay magda-download nito.</string>
+    <string name="companion_restart">I-restart ang iPhone at patayin ang Apple Watch? I-save muna ang gawa mo sa dalawang device.</string>
+    <string name="companion_pip">I-float</string>
+    <string name="companion_pip_failed">Hindi magagamit ang picture-in-picture. Tingnan ang pahintulot ng Android para sa iDroid.</string>
+    <string name="companion_alarms">I-sync ang mga bagong alarm ng Apple Watch</string>
+    <string name="companion_alarms_detail">Mananatiling sabay ang mga bagong one-time na alarm habang nakakonekta ang dalawa. Pagkatapos ng restart, buksan muna ang listahan ng alarm sa bawat isa. Kapag hininto ang isa sa unang minuto, maaaring huminto rin ang dalawa.</string>
+    <string name="nav_home_cores">Touch boost ng Home Screen (eksperimental)</string>
+    <string name="nav_home_cores_detail">Mula sa susunod na pag-start ng iOS, panandaliang gagamitin ang mas mabilis na CPU core para sa Home Screen kapag tinapik ang screen. Nalalapat din ito sa mga tapik sa loob ng app at maaaring gumamit ng mas maraming power.</string>
 </resources>

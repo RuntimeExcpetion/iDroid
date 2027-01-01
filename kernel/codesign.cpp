@@ -217,7 +217,7 @@ SigFd acquire_sig_fd(const char* guest_path, const proc::ExecImage* img, const F
   }
   int open_err = 0;
   char hp[path::kMax];
-  if (path::resolve(guest_path, true, hp) == 0) {
+  if (path::resolve_real(guest_path, true, hp) == 0) {
     int fd = open(hp, O_RDONLY | O_CLOEXEC);
     if (fd >= 0) {
       struct stat st;
@@ -247,7 +247,7 @@ Sig* sig_of(const char* guest_path, const proc::ExecImage* img = nullptr, int* e
   if (ran.ino)
     if (Sig* c = find(cache, h, guest_path, ran)) return c;
   char hp[path::kMax];
-  const bool resolved = path::resolve(guest_path, true, hp) == 0;
+  const bool resolved = path::resolve_real(guest_path, true, hp) == 0;
   struct stat st;
   FileId now = {};
   if (resolved && stat(hp, &st) == 0) now = file_id(st);

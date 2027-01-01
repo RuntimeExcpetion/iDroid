@@ -1,28 +1,17 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
-    <string name="nav_wifi">Wi-Fi settings</string>
-    <string name="nav_location">Location settings</string>
-    <string name="nav_switch">Switch system</string>
     <string name="nav_restart">Hold to restart iOS</string>
     <string name="nav_unavailable">Shortcut unavailable</string>
-    <string name="nav_control">Control Center</string>
-    <string name="nav_offline">Offline</string>
-    <string name="nav_mobile">Cellular</string>
-    <string name="nav_ethernet">Ethernet</string>
-    <string name="nav_network">Network</string>
-    <string name="nav_online">Online</string>
-    <string name="nav_limited">Unverified</string>
-    <string name="nav_enable_assist">Enable iOS AssistiveTouch</string>
     <string name="nav_control_hint">Tap for Control Center, hold for Notification Center</string>
     <string name="nav_title">Guest quick actions</string>
-    <string name="nav_detail">AssistiveTouch, Wi-Fi, location and guest controls</string>
     <string name="nav_button">Floating quick actions button</string>
     <string name="nav_button_detail">Tap to open guest quick actions. Hold to go Home in iOS. Drag to move the button.</string>
+    <string name="nav_home_cores">Home Screen touch boost (experimental)</string>
+    <string name="nav_home_cores_detail">From the next iOS start, briefly favor faster CPU cores for the Home Screen when you touch the screen. This also applies to touches in apps and may use more power.</string>
     <string name="nav_confirm_restart">Restart the current iOS guest?</string>
     <string name="nav_back">Back</string>
     <string name="nav_switcher">App Switcher</string>
-    <string name="nav_output">Android media output</string>
-    <string name="nav_pin">Pin screen (block Android gestures)</string>
+    <string name="nav_pin">Pin screen</string>
     <string name="nav_unpin">Unpin screen</string>
     <string name="nav_pin_unavailable">Enable App Pinning in Android Security settings first</string>
     <string name="companion_auto_float">Open Apple Watch with iPhone</string>
@@ -46,5 +35,5 @@
     <string name="companion_pip">Float</string>
     <string name="companion_pip_failed">Picture-in-picture is unavailable. Check the Android permission for iDroid.</string>
     <string name="companion_alarms">Sync new Apple Watch alarms</string>
-    <string name="companion_alarms_detail">Restart both systems and open both alarm lists. While connected, new one-time alarms sync time, switches and deletions. Stopping one during the first minute can stop both. Snooze stays local. Both may still ring after a disconnect.</string>
+    <string name="companion_alarms_detail">New one-time alarms stay in step while both are connected. After a restart, open the alarm list on each of them first. Stopping one in its first minute can stop both.</string>
 </resources>

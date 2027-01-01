@@ -41,6 +41,7 @@ add_executable(ikernel
   kernel/bsd_sysctl.cpp
   kernel/bsd_proc.cpp
   kernel/bsd_fs.cpp
+  kernel/sysv_msg.cpp
   kernel/sysv_sem.cpp
   kernel/sysv_shm.cpp
   kernel/bsd_net.cpp
@@ -60,9 +61,11 @@ add_executable(ikernel
   kernel/sandbox.cpp
   kernel/sem.cpp
   kernel/proc.cpp
+  kernel/start_order.cpp
   kernel/memobj.cpp
   kernel/iokit.cpp
   kernel/battery.cpp
+  kernel/calendar.cpp
   kernel/cellular.cpp
   kernel/bluetooth.cpp
   kernel/bluetooth_audio.cpp

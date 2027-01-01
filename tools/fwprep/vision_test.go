@@ -204,7 +204,7 @@ func TestVisionJobs(t *testing.T) {
 	pruneSystemJobs(map[string]any{"LaunchDaemons": jobs}, false, false, false, true)
 	for _, label := range ui {
 		job, ok := jobs[label].(map[string]any)
-		if !ok || job["KeepAlive"] != true || job["RunAtLoad"] != true || slices.Contains(systemDisabledLabels(false, true), label) {
+		if !ok || job["KeepAlive"] != true || job["RunAtLoad"] != true || slices.Contains(systemDisabledLabels(false, false, true), label) {
 			t.Errorf("missing startup policy for %s", label)
 		}
 	}

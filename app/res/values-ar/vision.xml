@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="vision_gpu_required">يحتاج visionOS إلى مشغّل Vulkan يستطيع رسم الشاشة كاملة. جرّب مشغّل رسوميات آخر في الإعدادات. الرسم على المعالج المركزي غير متاح.</string>
+    <string name="vision_intro">شاشة واحدة تجريبية بدقة 1920 × 1080. انقر للاختيار، واسحب للتمرير، واستخدم إصبعين للتكبير والتحريك. تفتح الأزرار على اليمين الشاشة الرئيسية، وتبدّل التكبير، وتدير الشاشة، وتعرض لوحة مفاتيح مدمجة.</string>
+    <string name="vision_prepare_failed">تعذّر تحضير visionOS 27.2.1 (24N124). تحقّق من البرامج الثابتة وسجلات التحضير.</string>
+    <string name="vision_home">الرئيسية</string>
+    <string name="vision_home_hint">انقر تطبيقًا عند ظهور أيقونات الشاشة الرئيسية. قد يستغرق رسم المشهد الأول لحظة.</string>
+    <string name="vision_zoom">تكبير الشاشة أو ملاءمتها</string>
+    <string name="vision_rotate">تدوير شاشة Android</string>
+    <string name="vision_keys">عرض لوحة المفاتيح المدمجة</string>
+    <string name="vision_hide_keys">إخفاء لوحة المفاتيح المدمجة</string>
+    <string name="vision_space">مسافة</string>
+    <string name="vision_keys_busy">لا توجد خانة لوحة مفاتيح متاحة. حاول مرة أخرى عند اتصال الشاشة، أو افصل لوحة مفاتيح خارجية.</string>
+    <string name="vision_wait">في انتظار شاشة visionOS</string>
+    <string name="vision_wait_detail">قد يستغرق الإقلاع الأول دقائق. وإذا بقيت الشاشة فارغة، فتحقّق من سجلات الإقلاع ومعالج الرسوميات.</string>
+</resources>

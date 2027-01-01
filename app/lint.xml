@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The build refuses calls of Java's own classes that Android 8 (minSdk) does not have, as
+     android.jar shows the newest Android's: InputStream.readAllBytes() compiles and is missing
+     on a phone. Android's classes are left out: many of their calls are behind a version check
+     in the caller, which lint does not see. -->
+<lint>
+    <issue id="NewApi">
+        <ignore regexp="[ `](android|dalvik)[.:]" />
+        <ignore regexp="[Cc]ast from " />
+    </issue>
+</lint>

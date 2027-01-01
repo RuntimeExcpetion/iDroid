@@ -1,10 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="net_lan">Rangkaian tempatan</string>
-    <string name="net_lan_on">Dibenarkan · Urus akses dalam tetapan Android</string>
-    <string name="net_lan_off">Benarkan aplikasi tetamu bersambung ke peranti pada rangkaian tempatan anda</string>
     <string name="net_check">Diagnostik rangkaian</string>
-    <string name="net_check_detail">Semak sambungan Android, DNS tetamu dan HTTPS</string>
     <string name="net_host">Android · %s</string>
     <string name="net_validated">Internet disahkan</string>
     <string name="net_unverified">Internet belum disahkan</string>

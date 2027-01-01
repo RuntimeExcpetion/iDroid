@@ -10,8 +10,8 @@ int main(int argc, char** argv) {
   const char* group = argv[3];
   struct AdhocSignInfo info = {identifier, "IDROIDAPPS", NULL, 0, NULL, 0, true};
   uint8_t *xml = NULL, *der = NULL;
-  if (!adhoc_app_entitlements_with_group(info.team_id, identifier, group, &xml, &info.ents_xml_len,
-                                          &der, &info.ents_der_len))
+  if (!adhoc_app_entitlements_with_group(info.team_id, identifier, group, /*keychain=*/NULL, &xml,
+                                          &info.ents_xml_len, &der, &info.ents_der_len))
     return 1;
   info.ents_xml = xml;
   info.ents_der = der;

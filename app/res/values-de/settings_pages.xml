@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">Erlaubt</string>
+    <string name="permission_denied">Nicht erlaubt</string>
+    <string name="settings_rooms_detail">Schwarze Streifen, die Android bleiben, damit es weniger Wisch- und Tippgesten übernimmt, die für iOS gedacht sind.</string>
+    <string name="settings_audio_effects_detail">Leitet den Ton über Androids Mixer, für Effekte wie Dolby Atmos. Schalte es aus, wenn Vibration und Klingelton nicht mehr zusammenpassen.</string>
+    <string name="settings_privilege_detail">Mit Shizuku oder Root kann iOS ohne Androids Beschränkungen nach WLANs suchen.</string>
+    <string name="settings_mac_keyboard_ways">Sind beide aus, lässt sich die Bildschirmtastatur nicht öffnen.</string>
+    <string name="settings_logs_privacy">Die Protokolle können Gerätedaten, Dateinamen und Absturzberichte enthalten. Prüfe sie auf persönliche Angaben, bevor du sie veröffentlichst.</string>
+    <string name="settings_packages_none">Nicht installiert</string>
+    <string name="mac_desktop_computer">Computer</string>
+</resources>

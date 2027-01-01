@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="gpu_required">iOS potřebuje GPU, které pro něj dokáže vykreslovat, a GPU tohoto zařízení to neumí. Nainstalovaná data zůstávají zachována.</string>
-    <string name="gpu_unsupported">GPU nedokáže vykreslovat pro iOS: toto zařízení není podporováno.</string>
+    <string name="gpu_unsupported">GPU nedokáže vykreslovat pro iOS.</string>
+    <string name="device_unsupported_title">Toto zařízení není podporováno</string>
     <string name="gpu_start_failed">Vykreslování pomocí GPU se pro iOS nepodařilo spustit. Vaše nainstalované aplikace a data zůstávají zachovány.</string>
     <string name="gpu_check_failed">Kontrolu GPU se nepodařilo dokončit. Zkuste kontrolu zopakovat.</string>
     <string name="gpu_required_before">Starší verze zde vykreslovaly iOS na procesoru bez ptaní. Nyní si to můžete zvolit v dolní části této stránky. Nainstalovaná data zůstávají zachována.</string>
@@ -15,5 +16,5 @@
     <string name="gpu_cpu_wait">Přesto použít (%1$d)</string>
     <string name="settings_cpu_rendering">Povolit zálohu přes CPU (nepodporováno)</string>
     <string name="settings_cpu_rendering_detail">Pokud není k dispozici vykreslování pomocí GPU, iOS se může spustit pomocí CPU. Vykreslování přes CPU je pomalé a může způsobovat chyby zobrazení.</string>
-    <string name="settings_cpu_rendering_lighter">Když obrazovku iPhonu vykresluje CPU, iOS použije rozlišení 2× a zapne Snížit průhlednost. Změny se projeví při příštím spuštění iPhonu.</string>
+    <string name="settings_cpu_rendering_lighter">Když obrazovku iPhonu vykresluje CPU, iOS použije rozlišení 2× a zapne Snížit průhlednost.</string>
 </resources>

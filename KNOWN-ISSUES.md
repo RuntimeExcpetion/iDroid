@@ -3,6 +3,20 @@
 Read this before reporting. Please don't open a new issue for what is listed here; if you have
 something new about one, add it with your logs to the issue named.
 
+## Wine shared page on macOS
+
+Wine needs a fixed mapping at `0x7ffe0000` for its shared user data
+([#5390](https://github.com/tiann/iDroid/issues/5390)). An ordinary arm64
+executable reserves the first 4 GiB with `__PAGEZERO`, which covers that address.
+The [mapping test](tests/abi/vmfixed.c) gets `KERN_INVALID_ADDRESS` with this
+layout on native Apple silicon macOS too.
+
+iDroid supports fixed mappings in the gap left by a macOS executable with
+an explicit smaller `__PAGEZERO` and `__TEXT` at or above 4 GiB. This requires
+the host range from 1 GiB to 4 GiB to be free at startup. If it is occupied,
+iDroid keeps the 4 GiB minimum. Check `TASK_VM_INFO.min_address` in the
+loader process. A successful mapping at another address cannot satisfy Wine.
+
 ## Bluetooth stays off in macOS
 
 iDroid does not start its Bluetooth bridge for macOS. Granting Nearby devices access on
@@ -21,6 +35,16 @@ location access in Android Settings. With only approximate location access, Andr
 can hide the network name and scan results.
 If macOS shows only the connected network even with permission granted, see
 [#3806](https://github.com/tiann/iDroid/issues/3806).
+
+## Glass and blur surfaces on v0.14.0
+
+On v0.14.0 some glass and blur surfaces draw wrong, and a macOS guest can fall to a few frames
+a second while they are on screen. v0.13.0 drew them correctly on the same devices. Reported on
+Mali-G925 with a macOS guest ([#5818](https://github.com/tiann/iDroid/issues/5818)), which
+reproduces with both the system driver and PanVK, and on Mali-G925 and Mali-G615 with iPhone
+guests ([#5817](https://github.com/tiann/iDroid/issues/5817),
+[#5808](https://github.com/tiann/iDroid/issues/5808)). On the macOS guest, turning Reduce
+Transparency off makes it worse. It is being looked into in #5818.
 
 ## Camera closes on v0.10
 
@@ -42,6 +66,19 @@ iOS's unified log, which the shared logs do not carry; to capture that log, see
 [Capturing a system daemon's unified log](docs/development.md#capturing-a-system-daemons-unified-log-akd-authkit).
 Add findings to #2377 rather than opening a new issue, and remove your Apple Account's email,
 tokens and serials from anything you post.
+
+## Remote notifications from other apps do not arrive
+
+iOS's own notifications work: a timer, an alarm or a reminder shows its alert, and stays in
+Notification Center. A notification another app's server sends does not arrive while the app is
+in the background. Those are delivered through Apple's push service, which asks a device for a
+certificate only Apple issues, to a device it has activated; this one has no such identity to
+present, so `apsd` has nothing to register with. An app's own banner while it is open in front
+is all that arrives, and it is not kept. A notification an app schedules on the device itself
+needs no push service; this is about the ones a server sends. Android's notifications are
+unaffected: they show in Android's own shade, over iOS as anywhere else. Carrying them into iOS
+is an idea, not a feature, and it is discussed in
+[#3826](https://github.com/tiann/iDroid/issues/3826).
 
 ## First boot stuck (v0.1)
 
@@ -104,14 +141,15 @@ with the logs.
 
 ## What a device needs
 
-The first-run guide checks these; a device with a red item cannot run iDroid for now, and needs
-no issue.
+The first-run guide checks these. A red item showing that a device lacks a documented requirement
+needs no issue. If a check itself fails unexpectedly on supported hardware, report that failure
+with its logs.
 
 | Requirement | Notes |
 | --- | --- |
 | LSE atomics | Older cores such as Cortex-A73/A53 (the Snapdragon 685's) lack them and **will not be supported**: iOS has about a million of these instructions, and doing them in software would make it too slow (#17). |
 | Linux 5.13 or later, or a 5.10 kernel with the PAC key-control prctl backported (e.g. Android 5.10 GKI). Linux 4.19+ where the processor has no PAuth | Only a system update from the maker can bring a newer kernel; an app cannot (#33). |
-| 6 GB of memory for iOS, 8 GB recommended | The guide lets you continue with less. Support for 4 GB is experimental. Enable memory expansion if available. Android may stop iOS when memory runs low. |
+| 6 GB of memory (8 GB recommended) | Devices with 4 GB or less are not supported: iOS runs ~100 processes whose unswappable kernel page tables, DMA-BUFs and GPU memory trigger Android's low-memory killer on 4 GB devices even with swap or memory expansion enabled. On 6 GB devices, turning on memory expansion if available can still help. |
 | 50 GB of free storage | |
 
 Processors without `paca`/`pacg` (such as the Dimensity 9500): #68 removed that requirement in
@@ -119,8 +157,8 @@ Processors without `paca`/`pacg` (such as the Dimensity 9500): #68 removed that 
 
 ## GPU
 
-A device whose GPU cannot draw for iOS is not supported: the setup guide stops at its GPU
-step. CPU rendering can be chosen there. It is slow: animations and scrolling stutter, and
+A device whose GPU cannot draw for iOS is not supported: the setup guide goes no further than
+its check of the device. CPU rendering can be chosen there. It is slow: animations and scrolling stutter, and
 some screens and apps do not draw correctly. That is expected, and reports of it are not
 looked into. Earlier versions drew on the CPU there without asking.
 

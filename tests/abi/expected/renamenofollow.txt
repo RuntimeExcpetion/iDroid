@@ -1,0 +1,4 @@
+source link: result -1 errno 62 source 1 destination 0
+destination link: result -1 errno 62 source 1 destination 0
+plain: result 0 errno 0 source 0 destination 1
+end: reached

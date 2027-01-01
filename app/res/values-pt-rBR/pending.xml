@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <plurals name="settings_waiting">
+        <item quantity="one">%1$d alteração pendente</item>
+        <item quantity="many">%1$d de alterações pendentes</item>
+        <item quantity="other">%1$d alterações pendentes</item>
+    </plurals>
+    <string name="settings_waiting_detail">Entra em vigor ao reiniciar o iOS</string>
+    <string name="settings_waiting_restart">Reiniciar</string>
+    <string name="settings_waiting_restart_detail">Os apps abertos no %1$s serão fechados, e o que não foi salvo neles será perdido.</string>
+    <string name="phone_points_short">%1$d pt</string>
+</resources>

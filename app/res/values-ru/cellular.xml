@@ -1,0 +1,6 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="cellular_status">Мобильный сигнал</string>
+    <string name="cellular_status_detail">Показывает сигнал, оператора и тип сети этого телефона в строке состояния iOS. Только отображение.</string>
+    <string name="cellular_status_denied">Разрешите iDroid доступ к телефону в настройках Android, затем вернитесь и включите «Мобильный сигнал».</string>
+</resources>

@@ -54,6 +54,44 @@ final class PackageDownloadTest {
         expectIOError(() -> PackageDownload.parse("a\\b\t1\t" + digest + "\thttps://example.com/a"), "backslash rejected");
         expectIOError(() -> PackageDownload.parse("a\rb\t1\t" + digest + "\thttps://example.com/a"), "CR rejected");
         expectIOError(() -> PackageDownload.parse("a\0b\t1\t" + digest + "\thttps://example.com/a"), "NUL rejected");
+        expectIOError(() -> PackageDownload.parse("pkg.deb\t1\t" + digest + "\thttps://example.com/a\t"),
+                "trailing tab rejected");
+        expectIOError(() -> PackageDownload.parse("pkg.deb\t1\t" + digest + "\thttps://"),
+                "empty https host rejected");
+        expectIOError(() -> PackageDownload.parse("pkg.deb\t1\t" + digest + "\thttps://:443/a"),
+                "missing https host rejected");
+        expectIOError(() -> PackageDownload.parse("pkg.deb\t1\t" + digest + "\thttps://example.com/a\r\n"),
+                "trailing CR in URL rejected");
+        expectIOError(() -> PackageDownload.parse("pkg.deb\t1\t" + digest + "\thttps://example.com/a b"),
+                "whitespace in URL rejected");
+        check(PackageDownload.parse(
+                "bootstrap-iphoneos-arm64.tar.zst\t20772810\t" + digest
+                + "\thttps://apt.procurs.us/bootstraps/1900/bootstrap-iphoneos-arm64.tar.zst\n"
+                + "org.coolstar.sileo_2.5.1_iphoneos-arm64.deb\t2909972\t" + digest
+                + "\thttps://github.com/Sileo/Sileo/releases/download/2.5.1/"
+                + "org.coolstar.sileo_2.5.1_iphoneos-arm64.deb\n").size() == 2,
+                "real fwprep URLs accepted");
+
+        byte[] buf = new byte[64];
+        PackageDownload.Item item = parsed.get(0);
+        check(PackageDownload.matchesCached(new ByteArrayInputStream(payload), item, buf, new AtomicBoolean(false)),
+                "matching cached stream accepted");
+        check(!PackageDownload.matchesCached(
+                new ByteArrayInputStream("short".getBytes(StandardCharsets.UTF_8)),
+                item, buf, new AtomicBoolean(false)),
+                "truncated cached stream triggers re-fetch");
+        check(!PackageDownload.matchesCached(
+                new ByteArrayInputStream("package-payload-extra".getBytes(StandardCharsets.UTF_8)),
+                item, buf, new AtomicBoolean(false)),
+                "grown cached stream triggers re-fetch");
+        expectIOError(() -> PackageDownload.matchesCached(
+                new InputStream() {
+                    @Override public int read() throws IOException { throw new IOException("disk error"); }
+                }, item, buf, new AtomicBoolean(false)),
+                "real I/O error still propagates");
+        expectIOError(() -> PackageDownload.matchesCached(
+                new ByteArrayInputStream(payload), item, buf, new AtomicBoolean(true)),
+                "cancellation still propagates");
 
         Path tmp = Files.createTempDirectory("package-dl-test-");
         try {
@@ -120,6 +158,28 @@ final class PackageDownloadTest {
             check(fakeFwprep.setExecutable(true), "chmod fake-fwprep.sh");
             expectIOError(() -> PackageDownload.items(fakeFwprep), "non-zero fwprep bootstrap list exit rejected");
 
+            // 4b. items() must not stall when the helper writes more than a pipe buffer to stderr.
+            File noisyFwprep = tmp.resolve("noisy-fwprep.sh").toFile();
+            Files.write(noisyFwprep.toPath(), ("#!/bin/sh\nhead -c 262144 /dev/zero >&2\nprintf '"
+                    + validLine.replace("\n", "\\n") + "'\n").getBytes(StandardCharsets.UTF_8));
+            check(noisyFwprep.setExecutable(true), "chmod noisy-fwprep.sh");
+            List<PackageDownload.Item> noisyItems = PackageDownload.items(noisyFwprep);
+            check(noisyItems.size() == 1 && "pkg.deb".equals(noisyItems.get(0).name),
+                    "items() succeeds despite 256 KiB stderr");
+
+            // 4c. Repeated items() failures must not accumulate open pipe descriptors.
+            File fdDir = new File("/proc/self/fd");
+            if (!fdDir.isDirectory()) fdDir = new File("/dev/fd");
+            String[] beforeFds = fdDir.list();
+            for (int i = 0; i < 16; i++) {
+                expectIOError(() -> PackageDownload.items(fakeFwprep), "repeated non-zero exit rejected");
+            }
+            String[] afterFds = fdDir.list();
+            if (beforeFds != null && afterFds != null) {
+                check(afterFds.length - beforeFds.length <= 2,
+                        "fd count grew after repeated failures: " + beforeFds.length + " -> " + afterFds.length);
+            }
+
             // 5. archive().close() must reap child process and report non-zero exit.
             File fakeTar = tmp.resolve("fake-tar.sh").toFile();
             Files.write(fakeTar.toPath(), "#!/bin/sh\necho hi\nexit 3\n".getBytes(StandardCharsets.UTF_8));
@@ -132,6 +192,40 @@ final class PackageDownloadTest {
                     while (in.read(b) != -1) { }
                 }
             }, "non-zero fwprep bootstrap tar exit reported");
+
+            // 5b. Closing archive() before EOF must stop a lingering helper promptly without a spurious error.
+            File slowTar = tmp.resolve("slow-tar.sh").toFile();
+            Files.write(slowTar.toPath(), "#!/bin/sh\nprintf hi\nexec sleep 30\n".getBytes(StandardCharsets.UTF_8));
+            check(slowTar.setExecutable(true), "chmod slow-tar.sh");
+            PackageBootstrap.Archive slowArchive = PackageDownload.archive(slowTar, dir.toFile());
+            check(slowArchive != null, "slow archive created");
+            long t0 = System.nanoTime();
+            InputStream slowIn = slowArchive.open();
+            check(slowIn.read() == 'h', "first byte read before early close");
+            slowIn.close();
+            slowIn.close(); // idempotent double close
+            long elapsedMs = (System.nanoTime() - t0) / 1_000_000L;
+            check(elapsedMs < 5000L, "early close hung for " + elapsedMs + " ms");
+
+            // 5c. Repeated archive() opens/closes must not accumulate pipe descriptors.
+            String[] archiveBeforeFds = fdDir.list();
+            for (int i = 0; i < 16; i++) {
+                expectIOError(() -> {
+                    try (InputStream in = archive.open()) {
+                        byte[] b = new byte[16];
+                        while (in.read(b) != -1) { }
+                    }
+                }, "repeated non-zero archive exit rejected");
+                try (InputStream in = slowArchive.open()) {
+                    check(in.read() == 'h', "early close iteration read");
+                }
+            }
+            String[] archiveAfterFds = fdDir.list();
+            if (archiveBeforeFds != null && archiveAfterFds != null) {
+                check(archiveAfterFds.length - archiveBeforeFds.length <= 2,
+                        "fd count grew after repeated archive closes: "
+                                + archiveBeforeFds.length + " -> " + archiveAfterFds.length);
+            }
         } finally {
             Files.walk(tmp).sorted((a, b) -> b.compareTo(a)).forEach(p -> p.toFile().delete());
         }

@@ -27,6 +27,7 @@ int create_host_thread(pthread_t* t, const pthread_attr_t* attr, void* (*fn)(voi
 }
 void probes_before_fork() {}
 void probes_after_fork() {}
+namespace start_order { void after_fork() {} void begin(const char*) {} void end() {} }
 namespace battery { void before_fork() {} void after_fork(bool) {} }
 namespace bluetooth::audio { void closed(int) {} void reset_after_fork() {} }
 namespace gpu { void before_fork() {} void after_fork(bool) {} }

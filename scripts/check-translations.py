@@ -18,10 +18,10 @@ FORMAT = re.compile(r'%%|%n|%(?:([1-9][0-9]*)\$)?([bBhHsScCdoxXeEfgGaA])')
 
 def arguments(node, *, expect_format=False):
     text = ''.join(node.itertext())
-    # Decode whitespace before checking for blank text, even for formatted="false".
-    # Consume doubled backslashes in the same pass so a literal \\u0025 stays literal.
-    escapes = {r'\\': '\\', r'\n': '\n', r'\t': '\t'}
-    text = re.sub(r'\\(?:[\\nt]|u([0-9a-fA-F]{4}))',
+    # Android removes unescaped double quotes used to preserve whitespace.
+    # Decode in one pass so \" and \u0022 stay visible and \\u0025 stays literal.
+    escapes = {r'\\': '\\', r'\n': '\n', r'\t': '\t', r'\"': '"', '"': ''}
+    text = re.sub(r'\\(?:[\\"nt]|u([0-9a-fA-F]{4}))|"',
                   lambda m: chr(int(m[1], 16)) if m[1] else escapes[m[0]], text)
     if not text.strip():
         raise ValueError('empty text (omit an untranslated resource to allow fallback)')

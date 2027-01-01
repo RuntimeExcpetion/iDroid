@@ -1,0 +1,10 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="tv_remote">Télécommande</string>
+    <string name="tv_remote_hint">Glisse pour déplacer · Touche pour choisir</string>
+    <string name="tv_show_here">Afficher sur cet appareil</string>
+    <string name="tv_show_external">Afficher sur %1$s</string>
+    <string name="tv_external_unnamed">Écran externe</string>
+    <string name="tv_back">Retour</string>
+    <string name="tv_home">Accueil</string>
+</resources>

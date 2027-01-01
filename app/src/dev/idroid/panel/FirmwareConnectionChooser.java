@@ -2,12 +2,11 @@
 
 package dev.idroid.panel;
 
-import android.app.Activity;
 import android.content.Context;
 
 /**
  * The firmware download connection count as the Settings and the guide's download step
- * show it: one preference, one chooser.
+ * show it: one preference, one name for each count.
  */
 final class FirmwareConnectionChooser {
     private FirmwareConnectionChooser() { }
@@ -21,21 +20,5 @@ final class FirmwareConnectionChooser {
         count = FirmwareConnections.sanitize(count);
         return count == 1 ? c.getString(R.string.settings_download_connections_one)
                 : c.getString(R.string.settings_download_connections_many, count);
-    }
-
-    static void show(Activity a, Ui ui, Runnable changed) {
-        int current = get(a);
-        int[] choices = FirmwareConnections.CHOICES;
-        String[] labels = new String[choices.length];
-        int checked = 0;
-        for (int i = 0; i < choices.length; i++) {
-            labels[i] = label(a, choices[i]);
-            if (choices[i] == current) checked = i;
-        }
-        ui.choose(a.getString(R.string.settings_download_connections), labels, checked, which -> {
-            a.getSharedPreferences("panel", Context.MODE_PRIVATE).edit()
-                    .putInt(FirmwareConnections.KEY, choices[which]).apply();
-            changed.run();
-        });
     }
 }

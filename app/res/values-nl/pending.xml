@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <plurals name="settings_waiting">
+        <item quantity="one">%1$d wijziging wacht</item>
+        <item quantity="other">%1$d wijzigingen wachten</item>
+    </plurals>
+    <string name="settings_waiting_detail">Van kracht na herstart van iOS</string>
+    <string name="settings_waiting_restart">Herstarten</string>
+    <string name="settings_waiting_restart_detail">Apps die in %1$s open zijn, worden gesloten en niet-bewaard werk gaat verloren.</string>
+    <string name="phone_points_short">%1$d pt</string>
+</resources>

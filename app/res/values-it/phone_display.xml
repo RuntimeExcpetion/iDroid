@@ -1,12 +1,11 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="phone_display">Schermo</string>
-    <string name="display_next_boot">Si applica al prossimo avvio dell’iPhone.</string>
     <string name="phone_zoom">Dimensione dell’interfaccia</string>
     <string name="phone_quality">Qualità di rendering</string>
     <string name="phone_pixel_perfect">Visualizzazione pixel-perfect</string>
     <string name="phone_pixel_perfect_detail">Centra lo schermo dell’iPhone a 1:1 con bande nere quando c’è spazio. Lo riduce per adattarlo a finestre più piccole.</string>
-    <string name="phone_points">%1$d pt di larghezza · meno punti ingrandiscono l’interfaccia</string>
+    <string name="phone_zoom_detail">Meno punti ingrandiscono l’interfaccia</string>
     <string name="phone_points_native">%1$d pt di larghezza · corrisponde alla risoluzione di questo schermo a 3×</string>
     <string name="phone_points_auto">Automatico · %1$d pt (%2$s a %3$d×, entra nello schermo)</string>
     <string name="phone_points_auto_native">Automatico · %1$d pt (%2$s a %3$d×, nativo 1:1)</string>
@@ -17,10 +16,9 @@
     <string name="settings_dynamic_island_off">Spento</string>
     <string name="settings_dynamic_island_activities">Con le Attività in tempo reale</string>
     <string name="settings_dynamic_island_always">Sempre</string>
-    <string name="settings_dynamic_island_detail">iOS mostra la propria Dynamic Island dove l’iPhone 14 ha il notch, dimensionata per l’interfaccia. Con le Attività in tempo reale, l’isola appare solo mentre una è in corso; Sempre mostra la pillola anche a riposo, come su un iPhone. Si applica al prossimo avvio dell’iPhone.</string>
     <string name="phone_immersive">Immersivo</string>
-    <string name="phone_immersive_detail">Offre al layout dell’iPhone più spazio verticale sui telefoni più alti di 21:9, fino a 22,5:9, così l’immagine mantiene le proporzioni e riempie lo schermo invece di lasciare bande nere. Il profilo dimensioni interfaccia iPhone 14 resta 390 × 844 pt, quindi quella scelta può ancora lasciare bande. Si applica al prossimo avvio dell’iPhone. La visualizzazione pixel-perfect centra comunque l’immagine a 1:1 e può lasciare bande nere.</string>
+    <string name="phone_immersive_detail">Offre al layout dell’iPhone più spazio verticale sui telefoni più alti di 21:9, fino a 22,5:9, così l’immagine mantiene le proporzioni e riempie lo schermo invece di lasciare bande nere.</string>
     <string name="phone_points_iphone14">iPhone 14 · 390 × 844 pt per app con tastiera sovrapposta</string>
     <string name="settings_lock_screen">Schermata di blocco</string>
-    <string name="settings_lock_screen_detail">Blocca iOS quando esci da iDroid o lo schermo di Android si spegne e lo risveglia sulla propria Schermata di blocco quando torni. Scorri verso l’alto per sbloccare. Non è presente alcun codice ospite, quindi non offre protezione; la protezione è il blocco di Android. Riavvia iOS dopo aver attivato o disattivato questa opzione.</string>
+    <string name="settings_lock_screen_detail">Blocca iOS quando esci da iDroid o lo schermo di Android si spegne e lo risveglia sulla propria Schermata di blocco quando torni. Non è presente alcun codice ospite, quindi non offre protezione; la protezione è il blocco di Android.</string>
 </resources>

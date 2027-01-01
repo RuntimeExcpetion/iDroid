@@ -107,6 +107,11 @@ func prepareData(root, ikernel string, lockscreen bool, islandFill string) error
 				map[string]any{"WatchListButtonEnabled": false}); err != nil {
 				return err
 			}
+			// Never auto-sleep tvOS: Android owns screen power, and PineBoard's HDMI/CEC
+			// idle sleep overlay can stall input on wake. Preserve any choice in Settings.
+			if err := ensureTVNoAutoSleep(root); err != nil {
+				return err
+			}
 		}
 		if err := disableTVEnhanceDialogue(root); err != nil {
 			fmt.Fprintf(os.Stderr, "fwprep: cannot disable TV EnhanceDialogue DSP: %v\n", err)
@@ -117,6 +122,9 @@ func prepareData(root, ikernel string, lockscreen bool, islandFill string) error
 		}
 	} else if !isWatch(root) {
 		seedScreenRecording(root)
+		if err := preparePadSpeakerAudio(root); err != nil {
+			fmt.Fprintf(os.Stderr, "fwprep: cannot prepare iPad speaker audio: %v\n", err)
+		}
 	}
 	// No lock screen: the phone is a window on an Android device, which has its own. With
 	// SpringBoard's SBDontLockEver the boot ends at the Home Screen, the screen stays on (no
@@ -177,7 +185,7 @@ func prepareData(root, ikernel string, lockscreen bool, islandFill string) error
 	if err := ensureOwnJobs(root); err != nil {
 		return err
 	}
-	return disableDaemons(filepath.Join(v, "db/com.apple.xpc.launchd"), isWatch(root))
+	return disableSystemDaemons(filepath.Join(v, "db/com.apple.xpc.launchd"), isWatch(root), isTV(root), false, nil)
 }
 
 const (
@@ -683,10 +691,10 @@ func disableDaemons(dir string, watch bool) error { return disableDaemonsBut(dir
 // disableDaemonsBut leaves enabled the jobs a package's IOKit service brings back
 // (iokitsvc.go, restoredJobs).
 func disableDaemonsBut(dir string, watch bool, restored map[string]bool) error {
-	return disableSystemDaemons(dir, watch, false, restored)
+	return disableSystemDaemons(dir, watch, false, false, restored)
 }
 
-func disableSystemDaemons(dir string, watch, vision bool, restored map[string]bool) error {
+func disableSystemDaemons(dir string, watch, tv, vision bool, restored map[string]bool) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -714,7 +722,7 @@ func disableSystemDaemons(dir string, watch, vision bool, restored map[string]bo
 		// 125/3 Mach timebase. ikernel now scales host ticks to 24 MHz.
 		delete(disabled, "com.apple.healthlited")
 	}
-	for _, label := range systemDisabledLabels(watch, vision) {
+	for _, label := range systemDisabledLabels(watch, tv, vision) {
 		if restored[label] {
 			delete(disabled, label)
 			continue
@@ -981,6 +989,68 @@ func dataCmd(args []string) error {
 // ReplayKit otherwise asks for HEVC at the first sample, which the guest
 // cannot encode (AVFoundation -11834). Its SDR H.264 writer is available.
 // Keep explicit choices, and never make a bad override prevent a boot.
+// ensureTVNoAutoSleep seeds SleepTimeoutInSeconds=-1 in com.apple.PineBoard.plist when the key
+// is absent, preserving unrelated preferences, file permissions, guest metadata xattrs, and any
+// explicit sleep timeout chosen in Settings. Leaves malformed or non-dictionary preference files
+// untouched with a warning, skips HomeView (BreadBoard.app) roots, and rejects symlinks.
+func ensureTVNoAutoSleep(root string) error {
+	if _, err := os.Stat(filepath.Join(root, "System/Library/CoreServices/BreadBoard.app")); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	path := filepath.Join(root, "private/var/mobile/Library/Preferences/com.apple.PineBoard.plist")
+	doc := map[string]any{}
+	var info os.FileInfo
+	var xattrs map[string][]byte
+	linfo, lerr := os.Lstat(path)
+	if lerr == nil {
+		if linfo.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("refusing symlink at %s", path)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		info, err = f.Stat()
+		if err != nil {
+			f.Close()
+			return err
+		}
+		xattrs = readGuestMetaXattrs(int(f.Fd()))
+		raw, err := io.ReadAll(f)
+		f.Close()
+		if err != nil {
+			return err
+		}
+		if _, err := plist.Unmarshal(raw, &doc); err != nil {
+			fmt.Fprintf(os.Stderr, "fwprep: skipping malformed %s: %v\n", path, err)
+			return nil
+		}
+		if doc == nil {
+			fmt.Fprintf(os.Stderr, "fwprep: skipping non-dictionary %s\n", path)
+			return nil
+		}
+		if _, exists := doc["SleepTimeoutInSeconds"]; exists {
+			return nil
+		}
+	} else if !errors.Is(lerr, os.ErrNotExist) {
+		return lerr
+	}
+	doc["SleepTimeoutInSeconds"] = -1
+	data, err := plist.Marshal(doc, plist.BinaryFormat)
+	if err != nil {
+		return err
+	}
+	if info != nil {
+		return writeFileAtomicWithXattrs(path, data, info.Mode().Perm(), xattrs)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return writeFileAtomic(path, data)
+}
+
 func seedScreenRecording(root string) {
 	if err := seedRecordingCodec(root); err != nil {
 		fmt.Fprintf(os.Stderr, "fwprep: cannot set the screen recording codec: %v\n", err)

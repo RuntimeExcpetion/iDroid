@@ -208,6 +208,8 @@ class PrHygieneTest(unittest.TestCase):
 
     def test_spdx_valid_positions_and_zones(self):
         self.write("kernel/new.cpp", "// SPDX-License-Identifier: GPL-3.0-or-later\nint x;\n")
+        self.write("app/src/Page.kt", "// SPDX-License-Identifier: GPL-3.0-or-later\nclass Page\n")
+        self.write("app/build.gradle.kts", "// SPDX-License-Identifier: GPL-3.0-or-later\nplugins {}\n")
         self.write("tests/guest/shader.metal", "// SPDX-License-Identifier: GPL-3.0-or-later\nkernel void k() {}\n")
         self.write("gpu/host/fns.inc", "// SPDX-License-Identifier: GPL-3.0-or-later\nFN(Foo)\n")
         self.write("scripts/tool.sh", "#!/bin/sh\n# SPDX-License-Identifier: GPL-3.0-or-later\necho hi\n")
@@ -251,6 +253,8 @@ class PrHygieneTest(unittest.TestCase):
     def test_spdx_missing_wrong_zone_and_misplaced(self):
         cases = [
             ("kernel/missing.cpp", "int x;\n", "missing SPDX-License-Identifier: GPL-3.0-or-later"),
+            ("app/src/Page.kt", "class Page\n", "missing SPDX-License-Identifier: GPL-3.0-or-later"),
+            ("app/build.gradle.kts", "plugins {}\n", "missing SPDX-License-Identifier: GPL-3.0-or-later"),
             (
                 "tests/guest/missing.metal",
                 "kernel void k() {}\n",

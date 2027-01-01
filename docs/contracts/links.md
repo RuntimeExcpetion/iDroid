@@ -25,7 +25,7 @@ headers are the normative text; this table is the index. All integers are little
 | Wi-Fi | `--wifi-socket PATH` | `ikernel` (the first process) | in: state and scan tables. out: scan requests and other commands | `kernel/wifi.h` |
 | Bluetooth | `--bluetooth-socket PATH` | see [architecture.md](../architecture.md#bluetooth-discovery-pairing-and-gatt) | discovery, pairing, GATT, audio | `kernel/bluetooth.h`, `bluetooth_audio.h` |
 | GPU | `--gpu SOCKET` | the GPU host | the Metal driver's calls, memory grants, swaps | `kernel/gpu_link.h`, [gpu.md](gpu.md) |
-| Display | none (abstract socket `idroid-display`) | the host backend | GPU frames as buffer handles, with fences and timing | `kernel/display_link.h`, [gpu.md](gpu.md) |
+| Display | none (abstract socket `idroid-display-<uid>`) | the host backend | GPU frames as buffer handles, with fences and timing | `kernel/display_link.h`, [gpu.md](gpu.md) |
 
 ### What holds for every link
 
@@ -82,6 +82,64 @@ These are facts about the present, and the reason for the planned work below.
   surface RAM, the display link's buffer handles and fences. These cannot cross a virtual
   machine or a browser boundary as they are.
 - **The battery link carries three unrelated things** (battery, location, cellular).
+
+### Camera stream zoom
+
+The first byte on `camera.sock` selects a mode. Capture modes 5, 6 and 7
+open the back, ultra-wide and front streams. The host sends four little-endian
+32-bit dimensions once, width and height for preview then still. Switching
+lenses preserves these dimensions and the connection.
+
+On rear streams `fwprep` copies the inventory field `opticalZoomMax` (1 through
+128) into the profile as `iDroidOpticalZoomMax`. Older profiles omit it and
+send no new commands.
+
+* Guest command 7 followed by a little-endian float32 requests an optical
+  factor relative to the original lens, capped at `opticalZoomMax`. The first
+  request opts in to frame tag 3 and disables the legacy mode 10 zoom socket
+  for this stream.
+* Host tag 3 followed by a little-endian float32 precedes the first frame
+  at a new factor, including the initial value. It reports the native
+  field-of-view ratio of the selected output until the next tag 3. It
+  has no timestamp or pixel payload. Tags 0, 1 and 2 retain their layout.
+* The host selects the longest usable lens at or below the request, with
+  a small dead band when zooming out. Unavailable lenses and close focus
+  can keep the original source active. The provider crops each frame by
+  the calibrated capture factor divided by its reported optical factor,
+  with a minimum of 1. The main rear stream [maps the guest's 3× mark
+  to a native 3.2× stop](../../guest/camera/README.md#capture-stream-zoom)
+  before sending command 7. Both directions use physical factors on the
+  wire. Front streams crop locally without command 7 or tag 3.
+
+### Torch controller ownership
+
+The host torch link keeps its 12-byte `IDTR` requests and 16-byte `IDTS`
+status records (`kernel/torch.h`). Host status flags occupy bits 0 through 4:
+available, on, has flash, capability known and bridge enabled. `ikernel`
+rejects other bits from the host. A read-only `/dev/idroid-torch` observer
+receives this shared hardware status.
+
+On an `O_RDWR` guest controller, `ikernel` adds two descriptor-specific
+status flags: bit 5 (`OWNERSHIP_KNOWN`) and bit 6 (`REQUEST_OWNED`). The latter
+means that this descriptor still owns the latest guest ON request, regardless
+of whether hardware has lit yet. An explicit OFF from any controller, a new
+ON from another descriptor, owner close or owner process exit revokes it.
+Ownership changes wake status readers even if hardware status is unchanged.
+The flags and hardware fields are sampled together under the shared torch lock.
+These two bits are added only at the guest device boundary; the host link and
+read-only observers retain their existing flags and record sizes.
+
+The camera provider uses the ownership acknowledgement to retain an uncancelled
+torch level while a lens handoff is pending. Its optimistic level readback still
+expires after 500 ms; a later hardware ON can restore the requested level only
+while that controller retains ownership. Once acknowledged ownership is lost,
+another controller's ON cannot restore the earlier request, and restarting the
+camera stream consumes pending status before resending its own request. An
+unowned status already queued when ON was sent does not revoke the new request
+before acknowledgement; without acknowledgement the normal 500 ms expiry
+discards it. On an older kernel without `OWNERSHIP_KNOWN`, the provider keeps
+the original 500 ms behavior and does not retain expired intent. Earlier camera
+providers ignore the new flags.
 
 ### Unknown records
 

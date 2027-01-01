@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -22,6 +23,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -87,13 +89,13 @@ final class PackageDownload {
         Set<String> seen = new HashSet<>();
         for (String line : listing.split("\n")) {
             if (line.isEmpty()) continue;
-            String[] f = line.split("\t");
+            String[] f = line.split("\t", -1);
             try {
                 if (f.length != 4 || f[0].isEmpty() || f[0].contains("/") || f[0].contains("\\")
                         || f[0].startsWith(".") || f[0].indexOf('\0') >= 0 || f[0].indexOf('\r') >= 0
                         || !seen.add(f[0])
                         || !f[2].matches("[0-9a-fA-F]{64}")
-                        || !f[3].startsWith("https://")) {
+                        || !validHttpsUrl(f[3])) {
                     throw new IOException("unexpected line from fwprep: " + line);
                 }
                 long size = Long.parseLong(f[1]);
@@ -107,24 +109,64 @@ final class PackageDownload {
         return items;
     }
 
+    private static boolean validHttpsUrl(String url) {
+        if (!url.startsWith("https://") || url.indexOf('\r') >= 0 || url.indexOf('\0') >= 0) return false;
+        try {
+            URI uri = URI.create(url);
+            return "https".equals(uri.getScheme()) && uri.getHost() != null && !uri.getHost().isEmpty();
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
     static List<Item> items(File fwprep) throws IOException {
-        Process p = new ProcessBuilder(Pin.wrap(fwprep.getPath(), "bootstrap", "list")).start();
+        Process p = new ProcessBuilder(Pin.wrap(fwprep.getPath(), "bootstrap", "list"))
+                .redirectError(new File("/dev/null"))
+                .start();
         try (InputStream in = p.getInputStream()) {
+            try {
+                p.getOutputStream().close();
+            } catch (IOException ignored) {
+            }
             java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[4096];
-            for (int n; (n = in.read(buf)) > 0; ) all.write(buf, 0, n);
+            for (int n; (n = in.read(buf)) != -1; ) {
+                if (n > 0) all.write(buf, 0, n);
+            }
             int status;
             try {
                 status = p.waitFor();
             } catch (InterruptedException e) {
-                p.destroyForcibly();
+                reap(p);
                 Thread.currentThread().interrupt();
                 throw new InterruptedIOException("interrupted waiting for fwprep bootstrap list");
             }
             if (status != 0) throw new IOException("fwprep bootstrap list failed (exit " + status + ")");
             return parse(new String(all.toByteArray(), StandardCharsets.UTF_8));
         } finally {
-            p.destroy();
+            try {
+                p.getErrorStream().close();
+            } catch (IOException ignored) {
+            }
+            reap(p);
+        }
+    }
+
+    private static void reap(Process p) {
+        if (!p.isAlive()) return;
+        p.destroy();
+        try {
+            if (p.waitFor(500, TimeUnit.MILLISECONDS)) return;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            p.destroyForcibly();
+            return;
+        }
+        p.destroyForcibly();
+        try {
+            p.waitFor(500, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -180,7 +222,7 @@ final class PackageDownload {
             File file = new File(dir, item.name);
             if (Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS) && file.length() == item.size) {
                 try (InputStream in = Files.newInputStream(file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-                    if (item.sha256.equals(sha256(in, null, item.size, buf, cancelled, null, 0, 0))) {
+                    if (matchesCached(in, item, buf, cancelled)) {
                         done += item.size;
                         progress.at(done, total);
                         continue;
@@ -206,6 +248,24 @@ final class PackageDownload {
         if (!ready.createNewFile()) throw new IOException("cannot create " + ready);
     }
 
+    private static final class SizeMismatchException extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        SizeMismatchException(String message) {
+            super(message);
+        }
+    }
+
+    /** True if {@code in} has exactly {@code item.size} bytes and {@code item.sha256}. */
+    static boolean matchesCached(InputStream in, Item item, byte[] buf, AtomicBoolean cancelled)
+            throws IOException {
+        try {
+            return item.sha256.equals(sha256(in, null, item.size, buf, cancelled, null, 0, 0));
+        } catch (SizeMismatchException changed) {
+            return false;
+        }
+    }
+
     /** Reads exactly {@code size} bytes to the end of the stream, for their SHA-256 in hex. */
     private static String sha256(InputStream in, OutputStream out, long size, byte[] buf,
             AtomicBoolean cancelled, Progress progress, long before, long total) throws IOException {
@@ -219,12 +279,12 @@ final class PackageDownload {
         for (int n; (n = in.read(buf)) != -1; ) {
             if (cancelled.get()) throw new InterruptedIOException("cancelled");
             got += n;
-            if (got > size) throw new IOException("more data than expected");
+            if (got > size) throw new SizeMismatchException("more data than expected");
             digest.update(buf, 0, n);
             if (out != null) out.write(buf, 0, n);
             if (progress != null) progress.at(before + got, total);
         }
-        if (got != size) throw new IOException("less data than expected");
+        if (got != size) throw new SizeMismatchException("less data than expected");
         StringBuilder hex = new StringBuilder(64);
         for (byte b : digest.digest()) hex.append(String.format(java.util.Locale.ROOT, "%02x", b & 0xff));
         return hex.toString();
@@ -236,29 +296,61 @@ final class PackageDownload {
         return () -> {
             Process p = new ProcessBuilder(Pin.wrap(fwprep.getPath(), "bootstrap", "tar", dir.getPath()))
                     .redirectError(new File(dir, "fwprep.log")).start();
+            closeQuietly(p.getOutputStream());
             return new FilterInputStream(p.getInputStream()) {
+                private boolean closed;
+                private boolean sawEof;
+
+                @Override public int read() throws IOException {
+                    int b = super.read();
+                    if (b == -1) sawEof = true;
+                    return b;
+                }
+
+                @Override public int read(byte[] b, int off, int len) throws IOException {
+                    int n = super.read(b, off, len);
+                    if (n == -1) sawEof = true;
+                    return n;
+                }
+
                 @Override public void close() throws IOException {
+                    if (closed) return;
+                    closed = true;
                     IOException closeErr = null;
                     try {
                         super.close();
                     } catch (IOException e) {
                         closeErr = e;
-                        p.destroyForcibly();
                     } finally {
-                        try {
-                            int status = p.waitFor();
-                            if (closeErr == null && status != 0) {
-                                closeErr = new IOException("fwprep bootstrap tar failed (" + dir + "/fwprep.log)");
+                        closeQuietly(p.getOutputStream());
+                        closeQuietly(p.getErrorStream());
+                        if (!sawEof || closeErr != null) {
+                            reap(p);
+                        } else {
+                            try {
+                                int status = p.waitFor();
+                                if (status != 0) {
+                                    closeErr = new IOException("fwprep bootstrap tar failed (" + dir + "/fwprep.log)");
+                                }
+                            } catch (InterruptedException e) {
+                                reap(p);
+                                Thread.currentThread().interrupt();
+                                closeErr = new InterruptedIOException();
                             }
-                        } catch (InterruptedException e) {
-                            p.destroyForcibly();
-                            Thread.currentThread().interrupt();
-                            if (closeErr == null) closeErr = new InterruptedIOException();
                         }
                     }
                     if (closeErr != null) throw closeErr;
                 }
             };
         };
+    }
+
+    private static void closeQuietly(java.io.Closeable c) {
+        if (c == null) return;
+        try {
+            c.close();
+        } catch (IOException ignored) {
+            // Closing helper pipes during cleanup must not mask the archive result or error.
+        }
     }
 }

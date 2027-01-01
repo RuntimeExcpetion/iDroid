@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="ipa_history">ประวัติการติดตั้ง IPA</string>
-    <string name="ipa_history_detail">ความคืบหน้า การลงทะเบียน และผลการย้อนกลับ</string>
     <string name="ipa_status_error">ไม่สามารถบันทึกสถานะการติดตั้งได้</string>
     <string name="ipa_none">ยังไม่มีการติดตั้งในสภาพแวดล้อมนี้</string>
     <string name="ipa_note">การลงทะเบียนไม่ได้ยืนยันการเปิดใช้งานครั้งแรก คุณสามารถปิดแผงนี้ได้ขณะกำลังติดตั้ง</string>

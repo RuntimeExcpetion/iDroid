@@ -7,9 +7,11 @@
 #include <pthread.h>
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
 #include <sys/un.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cassert>
 #include <cerrno>
 #include <cstdio>
@@ -19,6 +21,32 @@
 
 #include "../../kernel/bluetooth.h"
 #include "../../kernel/signals.h"
+
+namespace {
+std::atomic<int> g_send_eintr{0};
+std::atomic<int> g_recv_peek_eintr{0};
+
+bool consume_eintr(std::atomic<int>& count) {
+  int left = count.load(std::memory_order_relaxed);
+  while (left > 0) {
+    if (count.compare_exchange_weak(left, left - 1, std::memory_order_relaxed)) {
+      errno = EINTR;
+      return true;
+    }
+  }
+  return false;
+}
+}  // namespace
+
+extern "C" ssize_t send(int fd, const void* buf, size_t len, int flags) {
+  if (consume_eintr(g_send_eintr)) return -1;
+  return syscall(SYS_sendto, fd, buf, len, flags, nullptr, 0);
+}
+
+extern "C" ssize_t recv(int fd, void* buf, size_t len, int flags) {
+  if ((flags & MSG_PEEK) && consume_eintr(g_recv_peek_eintr)) return -1;
+  return syscall(SYS_recvfrom, fd, buf, len, flags, nullptr, nullptr);
+}
 
 namespace idroid {
 int create_host_thread(pthread_t* t, const pthread_attr_t* attr, void* (*main)(void*), void* arg) {
@@ -81,6 +109,7 @@ int main() {
   assert(bound && listen(server, 3) == 0);
 
   assert(open_endpoint(false, O_RDONLY) == -1 && errno == ENXIO);
+  g_send_eintr.store(2);
   int tx = open_endpoint(true, O_WRONLY);
   int rx = open_endpoint(false, O_RDONLY | O_NONBLOCK);
   assert(tx >= 0 && rx >= 0 && (fcntl(rx, F_GETFL) & O_NONBLOCK));
@@ -94,6 +123,7 @@ int main() {
     close(signal);
   };
   power_on();
+  assert(g_send_eintr.load() == 0);
   auto command = [&](unsigned op, const Bytes& params = {}, unsigned status = 0) {
     send_bytes(tx, {1, uint8_t(op), uint8_t(op >> 8), uint8_t(params.size())});
     if (!params.empty()) send_bytes(tx, params);
@@ -270,9 +300,11 @@ int main() {
   int offer = accept_offer();
   br = accept_inquiry();
   assert(!ready(offer, 25));  // a system dialog must not preempt the search
+  g_send_eintr.store(2);
   assert(event(rx) == Bytes({4,1,1,0}));
   ended(br);
   assert(ready(offer) && read(offer, &byte, 1) == 1 && byte == 'D');
+  assert(g_send_eintr.load() == 0);
   inquiry(4, 1);
   br = accept_inquiry();
   assert(!ready(server, 25));
@@ -478,7 +510,11 @@ int main() {
   assert(event(rx)[1] == 0x31);
   command(0x042b, {6,5,4,3,2,1,1,0,4});
   assert(event(rx)[1] == 0x33);
+  g_recv_peek_eintr.store(2);
+  g_send_eintr.store(2);
   confirm();
+  assert(g_recv_peek_eintr.load() == 0 && g_send_eintr.load() == 0);
+  g_send_eintr.store(2);
   send_bytes(offer, {'A',16});
   verifyKey();
   auto fromGuest = [&](const Bytes& data) {
@@ -487,6 +523,7 @@ int main() {
     assert(std::equal(data.begin(), data.end(), packet.begin()));
   };
   fromGuest({6,0,1,0,10,1,2,0,2,0});  // queued during SSP
+  assert(g_send_eintr.load() == 0);
   command(0x0c37, {1,0,0,32});
   command(0x1408, {1,0}, 0x0c);
   send_bytes(tx, {1,0x13,4,3,1,0,1});
@@ -502,9 +539,11 @@ int main() {
   send_bytes(tx, {2,1,32,6,0,5,0,66,0,11,12});
   assert(event(rx) == Bytes({4,19,5,1,1,0,1,0}));
   assert(!ready(offer, 25));
+  g_send_eintr.store(2);
   send_bytes(tx, {2,1,16,3,0,13,14,15});
   assert(event(rx) == Bytes({4,19,5,1,1,0,1,0}));
   fromGuest({5,0,66,0,11,12,13,14,15});
+  assert(g_send_eintr.load() == 0);
   command(0x0c1a, {0});  // an audio route can outlive Settings
   command(0x0c03, {1}, 0x12);  // malformed Reset does not close it
   send_bytes(offer, {2,0,65,0,2,1});
@@ -686,11 +725,13 @@ int main() {
   send_bytes(tx, {2,2,0x20,7,0,3,0,6,0,10,3,0});  // no SMP passthrough
   assert(event(rx) == Bytes({4,19,5,1,2,0,1,0}));
   assert(!ready(link, 25));
+  g_send_eintr.store(2);
   send_bytes(tx, {2,2,0x20,7});
   send_bytes(tx, {0,3,0,4,0,10,3,0});
   assert(event(rx) == Bytes({4,19,5,1,2,0,1,0}));
   Bytes payload(6);
   assert(ready(link) && read(link, payload.data(), 6) == 3 && payload == Bytes({10,3,0,0,0,0}));
+  assert(g_send_eintr.load() == 0);
   send_bytes(link, {11,42,43});
   Bytes acl(12);
   assert(ready(rx) && read(rx, acl.data(), acl.size()) == 12);

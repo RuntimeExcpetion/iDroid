@@ -114,6 +114,7 @@ final class MotionSensors implements SensorEventListener {
     }
 
     private void rateOnHandler(int sensor, int us) {
+        if (us < 0) us = 0;
         if (sensor == AMBIENT_LIGHT) {
             light.rate(us);
             return;
@@ -186,38 +187,67 @@ final class MotionSensors implements SensorEventListener {
         } else {
             if (sensors[sensor] == null) return;
             if (micros[sensor] != 0) manager.unregisterListener(this, sensors[sensor]);
-            micros[sensor] = us;
-            gates[sensor] = us == 0 ? null : new MotionAxes.RateGate();
-            if (us != 0) manager.registerListener(this, sensors[sensor], Math.max(us, FASTEST_US), handler);
+            if (us == 0) {
+                micros[sensor] = 0;
+                gates[sensor] = null;
+                return;
+            }
+            if (manager.registerListener(this, sensors[sensor], Math.max(us, FASTEST_US), handler)) {
+                micros[sensor] = us;
+                gates[sensor] = new MotionAxes.RateGate();
+            } else {
+                micros[sensor] = 0;
+                gates[sensor] = null;
+            }
         }
     }
 
     private void applyCompassMotionRate(int us) {
         if (compassRotation == null || compassMag == null || appliedCompassUs == us) return;
         if (appliedCompassUs != 0) manager.unregisterListener(compass);
-        appliedCompassUs = us;
         if (us == 0) {
+            appliedCompassUs = 0;
             resetCompassState();
             return;
         }
         int at = Math.max(us, FASTEST_US);
-        manager.registerListener(compass, compassRotation, at, handler);
-        boolean magOk = manager.registerListener(compass, compassMag, at, handler);
+        boolean rotOk = manager.registerListener(compass, compassRotation, at, handler);
+        boolean magOk = rotOk && manager.registerListener(compass, compassMag, at, handler);
+        if (!rotOk || !magOk) {
+            manager.unregisterListener(compass);
+            appliedCompassUs = 0;
+            micros[COMPASS_MOTION] = 0;
+            resetCompassState();
+            return;
+        }
+        appliedCompassUs = us;
         if (compassCalMag != null && compassCalMag != compassMag) {
             compassCalMagRegistered = manager.registerListener(compass, compassCalMag, at, handler);
         } else {
-            compassCalMagRegistered = compassCalMag != null && magOk;
+            compassCalMagRegistered = compassCalMag != null;
         }
         if (rate != null) manager.registerListener(compass, rate, at, handler);
         if (userAcceleration != null) manager.registerListener(compass, userAcceleration, at, handler);
     }
 
-    private void resetCompassState() {
+    void resetCompassState() {
         hasCompassMag = false;
         hasCompassCalMag = false;
         compassCalMagRegistered = false;
+        loggedFirstCompass = false;
+        compassRateTime = -1L;
+        compassAccelTime = -1L;
+        compassMagTime = -1L;
+        java.util.Arrays.fill(compassRate, 0f);
+        java.util.Arrays.fill(compassAccel, 0f);
+        java.util.Arrays.fill(compassMagRaw, 0f);
+        java.util.Arrays.fill(compassMagBias, 0f);
         compassCalMagAccuracy = SensorManager.SENSOR_STATUS_NO_CONTACT;
         compassRotationAccuracy = SensorManager.SENSOR_STATUS_NO_CONTACT;
+    }
+
+    static boolean isFreshCompassSample(long eventNs, long sampleNs, long windowNs) {
+        return sampleNs >= 0L && Math.abs(eventNs - sampleNs) < windowNs;
     }
 
     /** Refresh cached portrait sensor rotation (e.g. when the activity moves between displays). */
@@ -452,7 +482,7 @@ final class MotionSensors implements SensorEventListener {
     private final float[] compassQuat = new float[4], compassEnuQuat = new float[4], compassNwuQuat = new float[4];
     private final float[] compassSample = new float[18];
     private final float[] compassAccDegOut = new float[1];
-    private long compassRateTime, compassAccelTime, compassMagTime;
+    private long compassRateTime = -1L, compassAccelTime = -1L, compassMagTime = -1L;
     private boolean hasCompassMag, hasCompassCalMag, compassCalMagRegistered, loggedFirstCompass;
     private int compassCalMagAccuracy = SensorManager.SENSOR_STATUS_NO_CONTACT;
     private int compassRotationAccuracy = SensorManager.SENSOR_STATUS_NO_CONTACT;
@@ -488,7 +518,7 @@ final class MotionSensors implements SensorEventListener {
                 return;
             }
             compassRotationAccuracy = e.accuracy;
-            if (!hasCompassMag || Math.abs(e.timestamp - compassMagTime) >= 500_000_000L) return;
+            if (!hasCompassMag || !isFreshCompassSample(e.timestamp, compassMagTime, 500_000_000L)) return;
             boolean hasCalMag = compassCalMagRegistered;
             float estRad = e.values.length >= 5 ? e.values[4] : -1f;
             int calLevel = MotionAxes.compassCalibration(
@@ -504,13 +534,13 @@ final class MotionSensors implements SensorEventListener {
             float[] cm = compassSample;
             java.util.Arrays.fill(cm, 0f);
             System.arraycopy(compassNwuQuat, 0, cm, 0, 4);
-            boolean hasGyro = rate != null && Math.abs(e.timestamp - compassRateTime) < 100_000_000L;
+            boolean hasGyro = rate != null && isFreshCompassSample(e.timestamp, compassRateTime, 100_000_000L);
             if (hasGyro) {
                 cm[4] = MotionAxes.remapX(rot, compassRate[0], compassRate[1]);
                 cm[5] = MotionAxes.remapY(rot, compassRate[0], compassRate[1]);
                 cm[6] = compassRate[2];
             }
-            if (Math.abs(e.timestamp - compassAccelTime) < 100_000_000L) {
+            if (isFreshCompassSample(e.timestamp, compassAccelTime, 100_000_000L)) {
                 cm[7] = MotionAxes.remapX(rot, compassAccel[0], compassAccel[1]);
                 cm[8] = MotionAxes.remapY(rot, compassAccel[0], compassAccel[1]);
                 cm[9] = compassAccel[2];

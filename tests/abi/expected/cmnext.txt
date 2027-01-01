@@ -8,4 +8,5 @@ relpath absolute: 1
 relpath length: 1
 relpath without extended option: -22
 fork totalsize with extended option: -22
+extended flags: 12
 end: reached

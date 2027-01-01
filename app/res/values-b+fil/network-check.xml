@@ -1,10 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="net_lan">Lokal na network</string>
-    <string name="net_lan_on">Pinapayagan · Pamahalaan ang access sa mga setting ng Android</string>
-    <string name="net_lan_off">Payagan ang mga guest app na kumonekta sa mga device sa iyong lokal na network</string>
     <string name="net_check">Mga diagnostic ng network</string>
-    <string name="net_check_detail">Suriin ang koneksyon ng Android, guest DNS at HTTPS</string>
     <string name="net_host">Android · %s</string>
     <string name="net_validated">Na-verify ang internet</string>
     <string name="net_unverified">Hindi na-verify ang internet</string>

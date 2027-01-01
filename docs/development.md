@@ -103,6 +103,28 @@ IDROID_TARGET=local scripts/test-guest.sh
 - **Run a different guest binary instead of `launchd` in the app:** put the guest executable
   path in `files/ikernel.run`.
 
+### Testing the local DNS bridge on an IPv4-only LAN
+
+Some clients wait for a completion callback after an IPv6 connection has already
+failed with `ENETUNREACH`. To test a client on an IPv4-only Wi-Fi or Ethernet
+network, create this marker and restart the iPhone guest. For iPad use
+`files/pad/network-dns-bridge-only` instead.
+
+```sh
+adb shell run-as dev.idroid.panel touch files/network-dns-bridge-only
+```
+
+The guest advertises only its Android-backed DNS bridge while the route qualifies.
+The bridge answers A queries for external names. Clients that need other record
+types may lose those answers. The setting affects the entire guest, is off by
+default and leaves Android's DNS settings alone. It does not apply to VPNs,
+Private DNS, cellular networks or links with non-local IPv6 addresses or routes.
+To return to the default, remove the marker and restart the guest.
+
+```sh
+adb shell run-as dev.idroid.panel rm files/network-dns-bridge-only
+```
+
 ### Checking Mac app registration
 
 Build [mac-app-probe](../spikes/mac-app-probe.m) with the command at the top of the file.
@@ -141,12 +163,12 @@ Options accepted by `ikernel` (via `scripts/boot.sh [options]`, `scripts/run.sh`
 | `--hevc-decoder` | Experimental [Android HEVC decoder](../spikes/avplayer/README.md#exercise-hevc) for the same guests, including supported macOS Aerial movies. Off by default. |
 | `--vp9-decoder`, `--av1-decoder` | Experimental [macOS video playback](../spikes/avplayer/README.md#macos-video-playback) through Android hardware. Off by default. Each decoder flag can be used independently. |
 | `--pacga-trap` | On a core without PAuth, keep emulating every `pacga` in the SIGILL handler instead of rewriting the cache's trapping sites to stubs ([pacga.md](pacga.md)); for A/B measurements |
-| `--rcv-spin US` | How long, at most, a thread about to sleep for a Mach message in `mach_msg`, or for work as an idle workqueue thread, first watches for it (default `200`; `0`: never, as with one online CPU). What arrives meanwhile wakes no sleeping thread on another CPU. Each thread learns per port whether watching pays and stops where it keeps finding nothing. For A/B measurements |
+| `--rcv-spin US` | How long, at most, a thread about to sleep for a Mach message in `mach_msg`, or for work as an idle workqueue thread, first watches for it (default `200`, and `50` for an iPhone; `0`: never, as with one online CPU). Of the idle workqueue threads only the last to go idle watches, as it gets the next work. What arrives meanwhile wakes no sleeping thread on another CPU. Each thread learns per port whether watching pays and stops where it keeps finding nothing. For A/B measurements |
 | `--scratch DIR` | Separate directory for this run's shared arena, allowing a guest run beside a booted system on the same root |
 | `--casefold-volume PATH` | On macOS, give an existing case-insensitive directory under `/Users/darwin/` a distinct filesystem ID for clients that cache lookup rules per volume. The mount reports its backing directory as its source so Launch Services can distinguish it from the Data mount. Use a canonical guest path without symlinks or casefold ancestors. While mounted, the path and its ancestors cannot be moved or removed. Renames and hard links across the boundary return EXDEV. The host directory must already have the Linux casefold flag. This option does not convert files or set flags. |
 | `--gpu SOCKET`, `--gpu-not PROG`, `--gpu-record FILE` | Hardware rendering ([gpu/README.md](../gpu/README.md)): GPU host socket; programs excluded from GPU; replay device answers from a record with no host |
 | `--refresh HZ` | Panel refresh rate (default `60`): sets Core Animation's display beat for the boot, read from the argument once at startup. The Android app also requests that rate for its window and panel layer, and it moves those requests with battery saver while the guest runs (60 Hz with saver on, back to the guest's own rate with saver off). The guest's own beat stays at the boot value until reboot, which is the capped peak whether saver was on at boot or not. While saver is on the guest may pace above the 60 Hz panel until saver turns off |
-| `--home-cores` | Opt-in Home Screen latency experiment. From a primary touch until the next SwapBegin, lift, cancel or 80 ms deadline, try to run SpringBoard's main thread on the faster CPUs in its existing mask. Requires at least two allowed faster CPUs. If an inactive CPU is dropped during restore, the watcher rechecks with backoff and retries when the original CPUs are available again. This reacts to touches even inside an app and may cost power. Compare Home to App Library and back separately after idle. Omit the flag to restore normal scheduling. |
+| `--home-cores` | Opt-in Home Screen latency experiment. For a normal iPhone boot, turn on **Settings → Navigation and input → Advanced → Home Screen touch boost** before starting iOS. The switch is off by default and ignored in safe mode, for custom programs and with options in `ikernel.args`. From a primary touch until the next SwapBegin, lift, cancel or 80 ms deadline, try to run SpringBoard's main thread on the faster CPUs in its existing mask. Requires at least two allowed faster CPUs. If an inactive CPU is dropped during restore, the watcher rechecks with backoff and retries when the original CPUs are available again. This reacts to touches even inside an app and may cost power. Compare Home to App Library and back separately after idle. The restored mask is the one saved at touch down. On Android it may stay narrower than the masks other threads get later. For normal scheduling, turn off the switch and omit the flag at the next boot. |
 | `--p-cores PROGRAMS` | Optional comma-separated executable names, e.g. `--p-cores WindowServer,Finder,WindowManager`. On heterogeneous hosts, restrict these guests to the performance cores already available to the process (at least two). An unlisted program started by one of them gets the original affinity back on exec. Leave unset for normal host scheduling. Measure sustained frame timing and temperature on the target before choosing programs. |
 | `--e-cores PROGRAMS` | Same selection rules for the efficiency cores. Useful when a render loop outruns the GPU and keeps too many frames in flight. Measure frame times and memory across several minutes. Leave unset by default. The performance list wins for a program in both lists. |
 | `--adaptive-phase` | Experimental hardware rendering on Android 13+. Use Android frame deadlines and buffer readiness to adjust the phase reported to Core Animation. Requires a matching app and GPU host. Falls back to measured latch timing without usable feedback. A fixed `--glass-lead US` or `--no-frame-pace` disables it. With `--log frames`, compare `frame phase:` slack and coverage with `frame info:` lead and measured latch lead. |

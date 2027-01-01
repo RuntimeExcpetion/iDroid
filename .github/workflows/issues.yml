@@ -103,7 +103,7 @@ jobs:
 
       - name: Discover issues needing triage
         id: discover
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           ISSUE_NUMBER: ${{ inputs.issue_number || '' }}
           RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name || '' }}
@@ -146,7 +146,7 @@ jobs:
 
       - name: Prepare the issue's snapshot
         id: prepare
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           ISSUE_NUMBER: ${{ matrix.issue_number }}
           RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name || '' }}
@@ -235,7 +235,7 @@ jobs:
       - name: Check and publish the triage
         id: publish
         if: steps.fetch.outcome == 'success'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           ISSUE_NUMBER: ${{ matrix.issue_number }}
           TRIAGE_DIR: ${{ runner.temp }}/issue-triage
@@ -250,7 +250,7 @@ jobs:
       # A failed triage gets triage:error so the sweeps do not retry it in a loop.
       - name: Mark a failed triage
         if: failure() && steps.fetch.outcome == 'success'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           ISSUE_NUMBER: ${{ matrix.issue_number }}
           TRIAGE_DIR: ${{ runner.temp }}/issue-triage
@@ -285,7 +285,7 @@ jobs:
           persist-credentials: false
 
       - name: Close reports without logs
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           NO_LOGS: ${{ needs.discover.outputs.no_logs || '[]' }}
           SWEEP: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.release_tag == '') }}
@@ -297,7 +297,7 @@ jobs:
 
       - name: Close what waits too long for its reporter
         if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.release_tag == '')) }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           STALE_DAYS: ${{ vars.ISSUE_TRIAGE_STALE_DAYS }}
           SWEEP_HOURS: ${{ vars.ISSUE_TRIAGE_SWEEP_HOURS }}

@@ -6,6 +6,12 @@
 #
 # Only main's newest run: an older one would take the place of a newer that waits. When a run of
 # main fails, and hourly for what that misses.
+#
+# `waiting` is for the other runs (pull requests, tags): one that looked for kept parts before
+# main kept them waits for a Mac to make them again, though they are there by now, or has failed
+# as GitHub gave it none. When a run of main ends, those are started again, cancelled first where
+# they still wait (.github/scripts/mac-waiting.cjs), which finds the parts and leaves the Macs to
+# the runs that need them.
 name: Mac retry
 
 on:
@@ -16,6 +22,12 @@ on:
   schedule:
     - cron: '41 * * * *'
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Only log which waiting runs would be started again'
+        required: false
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -23,7 +35,7 @@ jobs:
   retry:
     # A pull request's branch may be called main as well.
     if: >-
-      github.event_name != 'workflow_run'
+      (github.event_name != 'workflow_run' && !inputs.dry_run)
       || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -51,3 +63,32 @@ jobs:
               fi
             done
           done
+
+  waiting:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # One at a time: main's APK and Test may end together, and two would start the same run again.
+    # Each looks at every run, so a newer one may take a waiting one's place; one that is skipped
+    # has a group of its own, and takes none.
+    concurrency:
+      group: >-
+        mac-waiting-${{ github.event_name == 'workflow_run' && github.event.workflow_run.event != 'push'
+        && github.run_id || 'all' }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: read   # which are open
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch || 'main' }}
+          sparse-checkout: .github/scripts
+      - uses: actions/github-script@v9
+        env:
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        with:
+          script: |
+            const { rerunWaiting } = require('./.github/scripts/mac-waiting.cjs');
+            await rerunWaiting({ github, context, core, dryRun: process.env.DRY_RUN === 'true' });

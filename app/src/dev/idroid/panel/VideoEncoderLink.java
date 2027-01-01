@@ -372,6 +372,15 @@ final class VideoEncoderLink {
         codec.queueInputBuffer(index, 0, buffer.position(), pts, 0);
     }
 
+    static byte[] copyOutput(ByteBuffer out, MediaCodec.BufferInfo info, byte[] dst) throws IOException {
+        if (out == null) throw new IOException("Missing encoder output buffer");
+        if (info.size <= 0 || out.remaining() < info.size)
+            throw new IOException("Invalid encoder output bounds");
+        if (info.size > dst.length) dst = new byte[info.size];
+        out.get(dst, 0, info.size);
+        return dst;
+    }
+
     private void receive(long pts, long deadline) throws IOException {
         for (;;) {
             int index = codec.dequeueOutputBuffer(info, waitUs(deadline));
@@ -380,8 +389,7 @@ final class VideoEncoderLink {
             try {
                 if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) continue;
                 if (info.size <= 0 || info.presentationTimeUs != pts) throw new IOException("Delayed output");
-                if (info.size > encoded.length) encoded = new byte[info.size];
-                codec.getOutputBuffer(index).get(encoded, 0, info.size);
+                encoded = copyOutput(codec.getOutputBuffer(index), info, encoded);
                 return;
             } finally {
                 codec.releaseOutputBuffer(index, false);

@@ -1,0 +1,23 @@
+the program, size and whether its path is there: 1272, 1
+the program, not as stat's: nothing
+the directory /, size: 2352
+the directory /, not as stat's: nothing
+a directory, size: 2352
+a directory, not as stat's: nothing
+a file, without its path, not as stat's: nothing
+a file, not as stat's: nothing
+a file, sizes: 176 1200
+a file of the system, without its path, not as stat's: nothing
+a file of the system, not as stat's: nothing
+a file of the system, sizes: 176 1200
+the directory / opened, without its path, not as stat's: nothing
+the directory / opened, not as stat's: nothing
+the directory / opened, sizes: 176 1200
+/dev/null, without its path, not as stat's: nothing
+/dev/null, not as stat's: nothing
+/dev/null, sizes: 176 1200
+an unlinked file, size: 176
+an unlinked file, not as stat's: nothing
+an unlinked file of a child, size: 176
+an unlinked file of a child, not as stat's: nothing
+end: reached

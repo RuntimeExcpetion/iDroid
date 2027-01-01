@@ -1,15 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #import <Foundation/Foundation.h>
 #import <FileProvider/FileProvider.h>
+#include "folder_link_io.h"
 #include <sys/socket.h>
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <fcntl.h>
 
+enum { kFolderLinkTimeoutMs = 30000 };
+
 static BOOL transfer(int fd, void *buffer, size_t size, BOOL sending) {
-  uint8_t *p = buffer;
+  return folder_link_transfer_all(fd, buffer, size, sending != NO,
+                                  kFolderLinkTimeoutMs)
+             ? YES
+             : NO;
+}
+
+static BOOL transferFile(int fd, const void *buffer, size_t size) {
+  const uint8_t *p = buffer;
   while (size) {
-    ssize_t n = sending ? write(fd, p, size) : read(fd, p, size);
+    ssize_t n = write(fd, p, size);
     if (n < 0 && errno == EINTR) continue;
     if (n <= 0) return NO;
     p += n;
@@ -30,8 +40,9 @@ NSDictionary *folderRequest(NSString *op, NSArray *path, NSURL *target, NSProgre
     if (fd < 0) return nil;
     int yes = 1;
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof yes);
-    struct timeval timeout = {30, 0};
+    struct timeval timeout = {kFolderLinkTimeoutMs / 1000, 0};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
     NSMutableData *json = [[NSJSONSerialization dataWithJSONObject:@{@"op":op, @"path":path}
                                                        options:0 error:error] mutableCopy];
     uint32_t size = htonl((uint32_t)json.length);
@@ -63,7 +74,7 @@ NSDictionary *folderRequest(NSString *op, NSArray *path, NSURL *target, NSProgre
         size = ntohl(size);
         if (!size) break;
         if (size > buffer.length || !transfer(fd, buffer.mutableBytes, size, NO)) return nil;
-        if (!transfer(output, buffer.mutableBytes, size, YES)) {
+        if (!transferFile(output, buffer.mutableBytes, size)) {
           *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:errno userInfo:nil];
           return nil;
         }

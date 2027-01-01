@@ -19,6 +19,7 @@ int64_t getdirentries64(int fd, uint8_t* out, size_t cap, int64_t* base, int* er
 struct Listed {
   uint64_t ino;
   uint16_t namlen;
+  uint8_t type;  // DT_*
   const char* name;
 };
 

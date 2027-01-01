@@ -1,0 +1,605 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: jackie099 <jackie099@me.com>
+Date: Thu, 31 Dec 2026 01:39:28 +0800
+Subject: [PATCH] Runtime: let transient colours read in place share an image
+
+A pass that reads in place on Adreno renders the pooled fallback of each
+transient colour, an image for every Memoryless texture. iOS makes a new
+RGBA16Float and R32Float pair of the screen's size for every picture and
+keeps each up to several seconds, so on a 2241x2487 canvas 30 pairs, 2 GB,
+lived at once as Control Center opened and apps changed, and Android's
+low-memory killer ended iDroid.
+
+A pass finds nothing in a Memoryless texture and leaves nothing there,
+and passes that render one image are ordered as those of one texture:
+in a command buffer by its barriers, between command buffers by the
+barrier that ends each segment. A pass with such a texture is never cut
+in two (KeptWhole::Memoryless). So a pass that reads such textures in
+place now renders one image for all of one descriptor. It lives while a
+texture or a command buffer holds it. Of two textures in one pass, the
+second stays in its transient image.
+
+The image has no index, so no draw reads it but in place: the second
+element of an index names one view for as long as its texture lives, and
+cannot name a shared image in one pass and another image in the next. A
+pass that cannot read a texture in place renders the texture's own
+fallback, as before, and so does every pass on a device with the
+attachment feedback loop, whose element reads it.
+
+On a Galaxy Z Fold7 (Adreno 830), opening Today View, icon menus and
+Control Center and then 30 apps, with every other change alike:
+  most memory the pool held     4702 MB (killed) -> 3223 MB (all done)
+  graphics after the menus      4648 MB          -> 2870 MB
+  least memory Android had free  below 1284 MB   -> 2111 MB
+At most 49 pairs lived then.
+
+The memoryless device test covers two textures of a descriptor in passes
+of their own, and in one pass that reads in place and one that cannot,
+the texels of one read alone and beside the other in turn where neither
+is read in place, and that the image goes with the last of them.
+
+Upstream-Status: Pending
+Signed-off-by: jackie099 <jackie099@me.com>
+---
+ crates/metal2vulkan-runtime/README.md         |   5 +-
+ crates/metal2vulkan-runtime/src/device.rs     |   3 +
+ crates/metal2vulkan-runtime/src/pass.rs       |  61 +++++---
+ .../src/tests/memoryless.rs                   | 142 +++++++++++++++---
+ crates/metal2vulkan-runtime/src/texture.rs    | 107 +++++++++++--
+ 5 files changed, 269 insertions(+), 49 deletions(-)
+
+diff --git a/crates/metal2vulkan-runtime/README.md b/crates/metal2vulkan-runtime/README.md
+index 32c95ee260486822ff78d6e48f7eeb8339851cba..0cc2185479855b97f98504ee03be235da88d234f 100644
+--- a/crates/metal2vulkan-runtime/README.md
++++ b/crates/metal2vulkan-runtime/README.md
+@@ -3221,7 +3221,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
+   colour in place on a driver that commits the target's memory for the read
+   (`floor::DriverBug::TransientInputMemory`), the texture lazily creates a
+   non-transient Private fallback image that borrows its index's second element for attachment
+-  reads. Otherwise, or where the transient creation fails for want of memory or unfit memory
++  reads. On a device without the attachment feedback loop, a pass of the last kind renders an image
++  that all such targets of one descriptor share instead, as no contents outlive a pass; it has no
++  index, for no draw reads it but in place. Of two in one pass, the second stays in its transient
++  image. Otherwise, or where the transient creation fails for want of memory or unfit memory
+   types, a texture of `Memoryless` storage is made as a Private one is, an image in device memory
+   of its own (Known gaps of textures), and in a heap of either class it is such an image too, at
+   any offset, past the heap's end included, in the heap's use and aliasing nothing there, as plain
+diff --git a/crates/metal2vulkan-runtime/src/device.rs b/crates/metal2vulkan-runtime/src/device.rs
+index b36ae353355f96c0e20f38b0d00f340973e45ab4..f647eab1f9fd6c65d9044a4cebf126fd90f3e510 100644
+--- a/crates/metal2vulkan-runtime/src/device.rs
++++ b/crates/metal2vulkan-runtime/src/device.rs
+@@ -435,6 +435,8 @@ pub(crate) struct Core {
+     pub(crate) claims: Mutex<HashMap<BlockId, Weak<Claim>, BuildHasherDefault<AddressHasher>>>,
+     /// The blocks textures are placed in.
+     pub(crate) places: Places,
++    /// The images that the fallbacks of transient `Memoryless` colours share.
++    pub(crate) scratch: crate::texture::Scratch,
+     /// The zero source, once the block-maker thread made it ([`crate::fill::zeros`]).
+     pub(crate) zero_source: Made<OwnBuffer>,
+     pub(crate) recorders: Recorders,
+@@ -1298,6 +1300,7 @@ impl Device {
+             exports,
+             claims: Mutex::default(),
+             places: Places::new(),
++            scratch: crate::texture::Scratch::default(),
+             zero_source: Made::default(),
+             recorders: Recorders::new(family, rendering_limit),
+             work,
+diff --git a/crates/metal2vulkan-runtime/src/pass.rs b/crates/metal2vulkan-runtime/src/pass.rs
+index 26b3d3dc497157d350bf291d6bda40f96e247da9..c5d21da943ef459da24fc6d80004994adabb6b2e 100644
+--- a/crates/metal2vulkan-runtime/src/pass.rs
++++ b/crates/metal2vulkan-runtime/src/pass.rs
+@@ -1953,10 +1953,11 @@ impl Pass {
+             t.layout = rendered_in(t.attachment.home);
+             y.floats = Some(floats);
+         }
+-        // A transient `Memoryless` colour target past the colours the device takes as inputs, in a
+-        // pass without `own_inputs`, or in one that reads in place on a driver that would commit
+-        // its memory for the read, swaps in its lazy non-transient fallback before `pass.objects`
+-        // is built.
++        // A transient `Memoryless` colour target past the colours the device takes as inputs or in
++        // a pass without `own_inputs` swaps in its lazy non-transient fallback before
++        // `pass.objects` is built. In a pass that reads in place on a driver that would commit its
++        // memory for the read, it swaps in the image it shares with others of its descriptor,
++        // which no draw reads another way, but where another colour of the pass has it already.
+         let commits = reads
+             && device.core().use_inputs(self.samples.as_raw())
+             && (device.core()).has_bug(crate::floor::DriverBug::TransientInputMemory);
+@@ -1965,26 +1966,48 @@ impl Pass {
+             let t = self.colors.get(bound + j)?.as_ref();
+             t.map(|t| t.texture.hazard_id())
+         });
++        // The colours that render the image they share with others, by slot.
++        let mut sharing: [Option<Texture>; MAX_COLOR_ATTACHMENTS] = Default::default();
+         loop {
+             let no_inputs = device.core().use_inputs(self.samples.as_raw())
+                 && !crate::render_pass::own_inputs(device.core(), self);
+             let mut swapped = false;
+-            for (i, slot) in self.colors.iter_mut().enumerate() {
+-                let Some(t) = slot else { continue };
+-                if t.texture.needs_transient_fetch()
+-                    && (no_inputs
+-                        || commits
+-                        || i >= bound
+-                        || past.contains(&Some(t.texture.hazard_id())))
+-                {
+-                    let fallback = t.texture.transient_fetch_fallback(device)?;
+-                    let (lv, ly, lys) =
+-                        (t.attachment.level, t.attachment.layer, t.attachment.layers);
+-                    t.attachment = fallback.attachment(lv, ly, None, lys)?;
+-                    t.layout = rendered_in(t.attachment.home);
+-                    t.texture = fallback;
+-                    swapped = true;
++            for i in 0..self.colors.len() {
++                let Some(t) = &self.colors[i] else { continue };
++                let colour = sharing[i].as_ref().unwrap_or(&t.texture).clone();
++                if !colour.needs_transient_fetch() {
++                    continue;
+                 }
++                let hazard = Some(colour.hazard_id());
++                let fallback = if no_inputs || i >= bound || past.contains(&hazard) {
++                    sharing[i] = None;
++                    colour.transient_fetch_fallback(device)?
++                } else if !commits || sharing[i].is_some() {
++                    continue;
++                } else if let Some(shared) = colour.transient_shared(device)? {
++                    // Another colour of the pass renders it already: this one stays as it is.
++                    let taken = (self.colors.iter().zip(&sharing)).any(|(other, of)| {
++                        (other.as_ref())
++                            .is_some_and(|o| Arc::ptr_eq(o.texture.object(), shared.object()))
++                            && !(of.as_ref())
++                                .is_some_and(|of| Arc::ptr_eq(of.object(), colour.object()))
++                    });
++                    if taken {
++                        continue;
++                    }
++                    sharing[i] = Some(colour);
++                    shared
++                } else {
++                    colour.transient_fetch_fallback(device)?
++                };
++                let Some(t) = &mut self.colors[i] else {
++                    continue;
++                };
++                let (lv, ly, lys) = (t.attachment.level, t.attachment.layer, t.attachment.layers);
++                t.attachment = fallback.attachment(lv, ly, None, lys)?;
++                t.layout = rendered_in(t.attachment.home);
++                t.texture = fallback;
++                swapped = true;
+             }
+             if !swapped {
+                 break;
+diff --git a/crates/metal2vulkan-runtime/src/tests/memoryless.rs b/crates/metal2vulkan-runtime/src/tests/memoryless.rs
+index 3884e6a50830e8c70bebb8eeae4088498a19bf4d..e6e693e1f7eb616c8051c482c02a7c28d49bd944 100644
+--- a/crates/metal2vulkan-runtime/src/tests/memoryless.rs
++++ b/crates/metal2vulkan-runtime/src/tests/memoryless.rs
+@@ -45,7 +45,8 @@
+ //!   `Capabilities::in_place_colors`, and lazily materialise a non-transient fallback when attached
+ //!   at or past it (including when the parent handle drops before the command buffer retires, and
+ //!   on a device capped at 4), in a pass without `own_inputs`, or, under
+-//!   `DriverBug::TransientInputMemory`, in a pass that says a draw reads a colour in place.
++//!   `DriverBug::TransientInputMemory`, in a pass that says a draw reads a colour in place, where
++//!   those of one descriptor share an image, but one of a pass and none that is read another way.
+ 
+ #[cfg(any(m2v_gpu, m2v_cpu_icd))]
+ mod on_device {
+@@ -1170,6 +1171,15 @@ define <{ <4 x i32> }> @fold_c4(<4 x i32> noundef %0) local_unnamed_addr {
+   %2 = insertvalue <{ <4 x i32> }> undef, <4 x i32> %0, 0
+   ret <{ <4 x i32> }> %2
+ }
++define <{ <4 x i32> }> @step_c5(<4 x i32> noundef %0) local_unnamed_addr {
++  %2 = add <4 x i32> %0, <i32 1, i32 2, i32 3, i32 4>
++  %3 = insertvalue <{ <4 x i32> }> undef, <4 x i32> %2, 0
++  ret <{ <4 x i32> }> %3
++}
++define <{ <4 x i32> }> @fold_c5(<4 x i32> noundef %0) local_unnamed_addr {
++  %2 = insertvalue <{ <4 x i32> }> undef, <4 x i32> %0, 0
++  ret <{ <4 x i32> }> %2
++}
+ define <{ <4 x float> }> @step_x1(<4 x float> noundef %0) local_unnamed_addr {
+   %2 = fadd <4 x float> %0, <float 0x3FC99999A0000000, float 0x3FD99999A0000000, float 0xBFC99999A0000000, float 0.000000e+00>
+   %3 = insertvalue <{ <4 x float> }> undef, <4 x float> %2, 0
+@@ -1180,7 +1190,7 @@ define <{ <4 x i32> }> @fold_x1(<4 x float> noundef %0) local_unnamed_addr {
+   %3 = insertvalue <{ <4 x i32> }> undef, <4 x i32> %2, 0
+   ret <{ <4 x i32> }> %3
+ }
+-!air.fragment = !{!0, !5, !9, !14, !21, !26}
++!air.fragment = !{!0, !5, !9, !14, !21, !26, !27, !32}
+ !air.compile_options = !{!18}
+ !air.version = !{!19}
+ !air.language_version = !{!20}
+@@ -1206,7 +1216,13 @@ define <{ <4 x i32> }> @fold_x1(<4 x float> noundef %0) local_unnamed_addr {
+ !23 = !{!"air.render_target", i32 1, i32 0, !"air.arg_type_name", !"float4", !"air.arg_name", !"tag"}
+ !24 = !{!25}
+ !25 = !{i32 0, !"air.render_target", i32 1, !"air.arg_type_name", !"float4", !"air.arg_name", !"tag"}
+-!26 = !{ptr @fold_x1, !6, !24}"#,
++!26 = !{ptr @fold_x1, !6, !24}
++!27 = !{ptr @step_c5, !28, !30}
++!28 = !{!29}
++!29 = !{!"air.render_target", i32 5, i32 0, !"air.arg_type_name", !"uint4", !"air.arg_name", !"tag"}
++!30 = !{!31}
++!31 = !{i32 0, !"air.render_target", i32 5, !"air.arg_type_name", !"uint4", !"air.arg_name", !"tag"}
++!32 = !{ptr @fold_c5, !6, !30}"#,
+         );
+         let lib = Library::from_air(&bitcode).expect("transient fetch library");
+         let format = PixelFormat::RGBA32Uint;
+@@ -1225,17 +1241,26 @@ define <{ <4 x i32> }> @fold_x1(<4 x float> noundef %0) local_unnamed_addr {
+             ("fold_c4", 4),
+         ]
+         .map(|(e, s)| described(e, s, format));
+-        let expected = [2u32, 4, 6, 8]
+-            .map(u32::to_le_bytes)
+-            .concat()
+-            .repeat((SIDE * SIDE) as usize);
++        // Two scratch targets in one pass, whose draws read the second.
++        let pair_descs = ["step_c5", "fold_c5"].map(|e| {
++            let mut d = described(e, 5, format);
++            d.color_attachments[4] = Some(ColorAttachmentDescriptor::new(format));
++            d
++        });
++        // What a fold leaves after that many steps.
++        let after = |steps: u32| {
++            ([1u32, 2, 3, 4].map(|step| (step * steps).to_le_bytes()))
++                .concat()
++                .repeat((SIDE * SIDE) as usize)
++        };
++        let expected = after(2);
+ 
+         let check_device = |name: &str, device: Device| {
+             let core = device.core();
+             core.stands
+                 .simulate_lazily_allocated
+                 .store(true, Ordering::Relaxed);
+-            device.grant_indices(IndexClass::Texture, 4096, 9).unwrap();
++            device.grant_indices(IndexClass::Texture, 4096, 10).unwrap();
+             let output = readable(&device, format, 1, 4096);
+             let mut td = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
+             td.usage = TextureUsage::RENDER_TARGET;
+@@ -1247,25 +1272,30 @@ define <{ <4 x i32> }> @fold_x1(<4 x float> noundef %0) local_unnamed_addr {
+             let queue = device.new_command_queue(4).unwrap();
+             // Whether the pass says beforehand that a draw reads a colour in place.
+             let told = std::cell::Cell::new(false);
+-            let run_pair = |out: &Texture,
+-                            slot: usize,
+-                            target: Texture,
+-                            step: &RenderPipelineState,
+-                            fold: &RenderPipelineState| {
++            // The targets move into the pass: a handle no caller keeps goes with its descriptor, before
++            // the command buffer is committed.
++            let run_steps = |out: &Texture,
++                             targets: Vec<(usize, Texture)>,
++                             steps: usize,
++                             step: &RenderPipelineState,
++                             fold: &RenderPipelineState| {
+                 let mut p = RenderPassDescriptor {
+                     prefer_own_inputs: told.get(),
+                     ..Default::default()
+                 };
+                 p.color_attachments[0].texture = Some(out.clone());
+-                p.color_attachments[slot].texture = Some(target);
+-                p.color_attachments[slot].load_action = LoadAction::Clear;
+-                p.color_attachments[slot].clear_color = ClearColor::new(0.0, 0.0, 0.0, 0.0);
+-                p.color_attachments[slot].store_action = StoreAction::DontCare;
++                for (slot, target) in targets {
++                    let a = &mut p.color_attachments[slot];
++                    a.texture = Some(target);
++                    a.load_action = LoadAction::Clear;
++                    a.clear_color = ClearColor::new(0.0, 0.0, 0.0, 0.0);
++                    a.store_action = StoreAction::DontCare;
++                }
+                 let cmd = queue.command_buffer().unwrap();
+                 let mut enc = cmd.render_command_encoder(&p).unwrap();
+                 enc.set_vertex_buffer(Some(&positions), 0, 0).unwrap();
+                 enc.set_vertex_buffer(Some(&colors), 0, 1).unwrap();
+-                for (pso, n) in [(step, 2), (fold, 1)] {
++                for (pso, n) in [(step, steps), (fold, 1)] {
+                     enc.set_render_pipeline_state(pso).unwrap();
+                     for _ in 0..n {
+                         let tri = PrimitiveType::Triangle;
+@@ -1276,6 +1306,13 @@ define <{ <4 x i32> }> @fold_x1(<4 x float> noundef %0) local_unnamed_addr {
+                 drop(p);
+                 ran(name, &cmd);
+             };
++            let run_pair = |out: &Texture,
++                            slot: usize,
++                            target: Texture,
++                            step: &RenderPipelineState,
++                            fold: &RenderPipelineState| {
++                run_steps(out, vec![(slot, target)], 2, step, fold);
++            };
+             let run_fetch = |out: &Texture, slot: usize, target: Texture| match slot {
+                 1 => run_pair(out, slot, target, &sc1, &fc1),
+                 _ => run_pair(out, slot, target, &sc4, &fc4),
+@@ -1395,11 +1432,78 @@ define <{ <4 x i32> }> @fold_x1(<4 x float> noundef %0) local_unnamed_addr {
+                     let read_in_place = device.new_texture(&td, Some(4104)).unwrap();
+                     run_fetch(&output, 1, read_in_place.clone());
+                     assert_eq!(read(&output, 16), expected, "{name}: told, row {row}");
++                    let shares = core.has_bug(bug) && !core.capabilities.feedback_loop;
++                    let image = read_in_place.transient_shared_image();
++                    assert_eq!(image.is_some(), shares, "{name}: told, row {row}");
+                     assert_eq!(
+                         read_in_place.has_transient_fallback(),
+-                        core.has_bug(bug),
++                        core.has_bug(bug) && !shares,
+                         "{name}: told, row {row}"
+                     );
++                    if !shares {
++                        continue;
++                    }
++                    // Another texture of the descriptor renders the same image, in its own passes,
++                    // each of which finds its own contents.
++                    let another = device.new_texture(&td, Some(4105)).unwrap();
++                    for scratch in [&another, &read_in_place, &another] {
++                        run_fetch(&output, 1, scratch.clone());
++                        assert_eq!(read(&output, 16), expected, "{name}: shared image");
++                    }
++                    assert_eq!(another.transient_shared_image(), image, "{name}");
++                    // Not in one pass: the second of the two stays in its transient image where the
++                    // pass can read it there. Where it cannot, each takes an image of its own.
++                    let bound = core.capabilities.in_place_colors as usize;
++                    for own_inputs in [true, false] {
++                        let mut d = RenderPassDescriptor {
++                            prefer_own_inputs: true,
++                            render_target_array_length: 1,
++                            ..Default::default()
++                        };
++                        let slots = match own_inputs {
++                            true => [0, 1],
++                            false => [bound, bound + 1],
++                        };
++                        if slots[1] >= crate::pass::MAX_COLOR_ATTACHMENTS {
++                            continue;
++                        }
++                        for (slot, scratch) in slots.into_iter().zip([&read_in_place, &another]) {
++                            let a = &mut d.color_attachments[slot];
++                            a.texture = Some(scratch.clone());
++                            a.load_action = LoadAction::Clear;
++                            a.store_action = StoreAction::DontCare;
++                        }
++                        let mut pass = crate::pass::Pass::default();
++                        pass.check(core, &d).unwrap();
++                        pass.floats(&device, true).unwrap();
++                        let held = slots.map(|slot| {
++                            let target = pass.colors[slot].as_ref().expect("a target");
++                            (target.texture.image(), is_tr(&target.texture))
++                        });
++                        assert_eq!(
++                            held.map(|(held, _)| Some(held) == image),
++                            [own_inputs, false],
++                            "{name}: inputs {own_inputs}"
++                        );
++                        assert_ne!(held[0].0, held[1].0, "{name}: inputs {own_inputs}");
++                        assert_eq!(held[1].1, own_inputs, "{name}: inputs {own_inputs}");
++                    }
++                    // Where neither can be read in place, one read alone, then beside the other,
++                    // then alone again finds its own contents each time.
++                    if bound == 4 {
++                        let [step, fold] =
++                            std::array::from_fn(|i| state(name, &device, &pair_descs[i]));
++                        for turn in 0..3 {
++                            run_fetch(&output, 4, another.clone());
++                            assert_eq!(read(&output, 16), expected, "{name}: alone, turn {turn}");
++                            let both = vec![(4, read_in_place.clone()), (5, another.clone())];
++                            run_steps(&output, both, 1, &step, &fold);
++                            assert_eq!(read(&output, 16), after(1), "{name}: both, turn {turn}");
++                        }
++                    }
++                    // The image goes with the last texture that has it.
++                    drop((another, read_in_place));
++                    assert_eq!(core.scratch.live(), 0, "{name}");
+                 }
+                 told.set(false);
+             }
+diff --git a/crates/metal2vulkan-runtime/src/texture.rs b/crates/metal2vulkan-runtime/src/texture.rs
+index 2db88ec63c05df3fafade20728f03bd06f99e7b1..cf006bab884b132871fde4460dddb117428e9de9 100644
+--- a/crates/metal2vulkan-runtime/src/texture.rs
++++ b/crates/metal2vulkan-runtime/src/texture.rs
+@@ -88,7 +88,7 @@ use metal2vulkan::pipeline::{
+ use metal2vulkan::vk::ComponentMapping;
+ use std::ops::Range;
+ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+-use std::sync::{Arc, Mutex, OnceLock};
++use std::sync::{Arc, Mutex, OnceLock, Weak};
+ 
+ mod contents;
+ 
+@@ -363,11 +363,37 @@ pub(crate) struct TextureInner {
+     stencil: Made<vk::ImageView>,
+ }
+ 
++/// The images that passes reading transient `Memoryless` colours in place render in their stead,
++/// one of a descriptor (`Device::shared_scratch`): a pass finds nothing in a `Memoryless` texture
++/// and leaves nothing there, and passes that render one image are ordered as those of one texture
++/// are, so an image serves any number of textures. Each lives while a texture or a command buffer
++/// holds it. No shader reaches one: it has no index, and no second element for a read that is not
++/// in place, which an index holds one view for.
++#[derive(Default)]
++pub(crate) struct Scratch(Mutex<Vec<(TextureDescriptor, Weak<TextureInner>)>>);
++
++impl Scratch {
++    /// For the device tests: how many shared images live.
++    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
++    pub(crate) fn live(&self) -> usize {
++        lock(&self.0)
++            .iter()
++            .filter(|(_, held)| held.strong_count() > 0)
++            .count()
++    }
++}
++
+ /// Lazy non-transient fallback state held on a transient `Memoryless` colour target (`Parent`) and
+ /// its lazily created non-transient fallback (`Fallback`), which borrows the parent's
+ /// `(index, owner)` for its second element in set 1.
+ enum TransientFetch {
+-    Parent(Made<Arc<TextureInner>>),
++    Parent {
++        /// The fallback of its own.
++        own: Made<Arc<TextureInner>>,
++        /// The image it shares with others of its descriptor ([`Scratch`]), for a pass that reads
++        /// it in place.
++        shared: Made<Arc<TextureInner>>,
++    },
+     Fallback((u32, Owner)),
+ }
+ 
+@@ -2762,7 +2788,7 @@ impl Drop for TextureInner {
+                 // a pass made it; a transient `Memoryless` colour target's holds its fallback.
+                 let floats = (self.planes.as_ref()).is_some_and(|p| p.floats.is_some());
+                 let fetched = match &self.transient_fetch {
+-                    Some(TransientFetch::Parent(fallback)) => fallback.get().is_some(),
++                    Some(TransientFetch::Parent { own, .. }) => own.get().is_some(),
+                     _ => false,
+                 };
+                 let stencil = stencil.is_some();
+@@ -3919,6 +3945,7 @@ impl Device {
+         answered: Option<Answered>,
+     ) -> Result<Texture, Error> {
+         let d = *descriptor;
++        let scratch = matches!(reach, Reach::Scratch);
+         let (shape, mut plan, usage) = match &source {
+             Source::Passing(held, aspect, rendered) => {
+                 self.prepare_passing(&d, held, *aspect, *rendered)?
+@@ -3937,6 +3964,7 @@ impl Device {
+             Reach::Index(index) => (index, None),
+             Reach::Views => (None, None),
+             Reach::TransientFallback(at) => (None, Some(at)),
++            Reach::Scratch => (None, None),
+         };
+         let core = self.core();
+         // A texture of a format with a second plane that shaders read or a pass renders holds the
+@@ -4136,7 +4164,7 @@ impl Device {
+         };
+         let pre_reads = plan.attachment_reads;
+         let mut is_transient = false;
+-        let tr = (placed && answered.is_none() && borrowed_index.is_none())
++        let tr = (placed && answered.is_none() && borrowed_index.is_none() && !scratch)
+             .then(|| transient_plan(core, &d, usage, &shape, &plan))
+             .flatten();
+         // Where the linear image with the feedback usage does not lie as the texture's bytes do,
+@@ -4504,7 +4532,10 @@ impl Device {
+             transient_fetch: match borrowed_index {
+                 Some(at) => Some(TransientFetch::Fallback(at)),
+                 None if is_transient && index.is_some() && pre_reads => {
+-                    Some(TransientFetch::Parent(Made::default()))
++                    Some(TransientFetch::Parent {
++                        own: Made::default(),
++                        shared: Made::default(),
++                    })
+                 }
+                 None => None,
+             },
+@@ -8175,6 +8206,8 @@ enum Reach {
+     Views,
+     /// Lazy non-transient fallback borrowing its parent texture's `(index, owner)`.
+     TransientFallback((u32, Owner)),
++    /// By no shader: the image that transient colours share ([`Scratch`]).
++    Scratch,
+ }
+ 
+ /// What a texture's image is made from.
+@@ -15187,7 +15220,7 @@ impl Device {
+                 return refused(Refusal::TextureIndex { index });
+             }
+             Reach::Index(index) => index,
+-            Reach::Views | Reach::TransientFallback(_) => None,
++            Reach::Views | Reach::TransientFallback(_) | Reach::Scratch => None,
+         };
+         let form = texel_form(core, d.pixel_format, d.usage)?;
+         let alignment = core.texels.alignment(u64::from(form.element));
+@@ -15691,6 +15724,26 @@ impl Device {
+     }
+ }
+ 
++impl Device {
++    /// The texture that transient colours of `descriptor` share, made where none lives
++    /// ([`Scratch`]).
++    ///
++    /// Err: as [`Device::new_texture`].
++    fn shared_scratch(&self, descriptor: &TextureDescriptor) -> Result<Arc<TextureInner>, Error> {
++        let mut held = lock(&self.core().scratch.0);
++        held.retain(|(_, texture)| texture.strong_count() > 0);
++        let live = (held.iter())
++            .filter(|(d, _)| d == descriptor)
++            .find_map(|(_, texture)| texture.upgrade());
++        if let Some(texture) = live {
++            return Ok(texture);
++        }
++        let made = self.texture(descriptor, Reach::Scratch, Source::Plain, None)?;
++        held.push((*descriptor, Arc::downgrade(&made.inner)));
++        Ok(made.inner)
++    }
++}
++
+ impl Texture {
+     /// The texture's image, for an upload to hold.
+     pub(crate) fn held_image(&self) -> Arc<Image> {
+@@ -15701,19 +15754,22 @@ impl Texture {
+     /// materialises a non-transient fallback when attached past the colours the device reads in place
+     /// or without `own_inputs`.
+     pub(crate) fn needs_transient_fetch(&self) -> bool {
+-        matches!(self.inner.transient_fetch, Some(TransientFetch::Parent(_)))
++        matches!(
++            self.inner.transient_fetch,
++            Some(TransientFetch::Parent { .. })
++        )
+     }
+ 
+     /// The non-transient Private fallback texture for a standalone transient `Memoryless` colour
+     /// target, made once and cached on the parent while borrowing its index's second element in
+     /// set 1.
+     pub(crate) fn transient_fetch_fallback(&self, device: &Device) -> Result<Texture, Error> {
+-        let (Some(TransientFetch::Parent(slot)), Some(at)) =
++        let (Some(TransientFetch::Parent { own, .. }), Some(at)) =
+             (&self.inner.transient_fetch, self.inner.index)
+         else {
+             return Ok(self.clone());
+         };
+-        let made = slot.ensure(|| {
++        let made = own.ensure(|| {
+             let reach = Reach::TransientFallback(at);
+             let fallback = device.texture(&self.inner.descriptor, reach, Source::Plain, None)?;
+             let image = fallback.inner.imaged();
+@@ -15732,11 +15788,42 @@ impl Texture {
+         })
+     }
+ 
++    /// The texture this transient `Memoryless` colour target shares with others of its descriptor
++    /// ([`Scratch`]), for a pass that reads it in place; `None` where a read of it is not in place:
++    /// of its format, or on a device with the attachment feedback loop.
++    pub(crate) fn transient_shared(&self, device: &Device) -> Result<Option<Texture>, Error> {
++        let Some(TransientFetch::Parent { shared, .. }) = &self.inner.transient_fetch else {
++            return Ok(None);
++        };
++        let d = &self.inner.descriptor;
++        if self.inner.core.capabilities.feedback_loop
++            || !fetched_in_place(d.pixel_format, self.inner.emulation)
++        {
++            return Ok(None);
++        }
++        let made = shared.ensure(|| device.shared_scratch(d));
++        made.map(|inner| {
++            Some(Texture {
++                inner: Arc::clone(inner),
++                device: device.clone(),
++            })
++        })
++    }
++
++    /// For the device tests: the image it shares, once a pass rendered it.
++    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
++    pub(crate) fn transient_shared_image(&self) -> Option<vk::Image> {
++        match &self.inner.transient_fetch {
++            Some(TransientFetch::Parent { shared, .. }) => shared.get().map(|t| t.imaged().image),
++            _ => None,
++        }
++    }
++
+     /// For the device tests: whether this transient `Memoryless` colour target has lazily created
+     /// its non-transient fallback.
+     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+     pub(crate) fn has_transient_fallback(&self) -> bool {
+-        matches!(&self.inner.transient_fetch, Some(TransientFetch::Parent(s)) if s.get().is_some())
++        matches!(&self.inner.transient_fetch, Some(TransientFetch::Parent { own, .. }) if own.get().is_some())
+     }
+ }
+ 

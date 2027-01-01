@@ -6,5 +6,7 @@
     <string name="clip_failed">Metin yok veya pano kullanılamıyor</string>
     <string name="clip_long">Metin 4087 UTF-8 baytını aşıyor</string>
     <string name="clip_title">Pano</string>
-    <string name="clip_detail">Düz metni iDroid Yardımcısı üzerinden aktarın</string>
+    <string name="clip_send_mac">Android metnini Mac panosuna kopyala</string>
+    <string name="clip_get_mac">Mac metnini Android panosuna kopyala</string>
+    <string name="clip_long_mac">Metin 65.534 UTF-8 baytı aşıyor</string>
 </resources>

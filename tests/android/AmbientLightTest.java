@@ -5,6 +5,7 @@ package dev.idroid.panel;
 import android.content.Context;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -61,6 +62,96 @@ public final class AmbientLightTest {
             return new ArrayList<>(events);
         }
     }
+
+    private static final class FakeSensorPort implements AmbientLight.SensorPort {
+        final List<Sensor> registered = new ArrayList<>();
+        int unregisters;
+        boolean allowLux = true;
+        boolean allowCct = true;
+        private final Sensor lux;
+
+        FakeSensorPort(Sensor lux) {
+            this.lux = lux;
+        }
+
+        @Override
+        public boolean register(SensorEventListener listener, Sensor sensor, int periodUs, Handler handler) {
+            registered.add(sensor);
+            return sensor == lux ? allowLux : allowCct;
+        }
+
+        @Override
+        public void unregister(SensorEventListener listener) {
+            unregisters++;
+        }
+
+        void resetLog() {
+            registered.clear();
+            unregisters = 0;
+        }
+    }
+
+    private static void checkRegistrationAndNegativeRate(Sensor lux, Sensor other, Handler h) {
+        FakeSensorPort port = new FakeSensorPort(lux);
+        RecordingSink sink = new RecordingSink();
+        AmbientLight al = new AmbientLight(port, lux, other, sink, h);
+
+        // Negative rate while stopped must not register either sensor or accept samples.
+        al.rate(-100);
+        check(port.registered.isEmpty() && port.unregisters == 0, "negative rate while stopped must be ignored");
+        check(al.updateSample(false, 50f) == null, "negative rate while stopped must not enable updates");
+
+        // Declined lux registration must not register CCT, leave micros at 0, and allow retry.
+        port.allowLux = false;
+        al.rate(50_000);
+        check(port.registered.size() == 1 && port.registered.get(0) == lux,
+                "declined lux registration must not register cct: " + port.registered);
+        check(al.updateSample(false, 120f) == null, "declined lux registration must keep updates disabled");
+
+        port.resetLog();
+        port.allowLux = true;
+        al.rate(50_000);
+        check(port.registered.size() == 2 && port.registered.get(0) == lux && port.registered.get(1) == other,
+                "retrying same rate after lux refusal must register lux and cct");
+        float[] seeded = al.updateSample(false, 300f);
+        check(seeded != null && close(seeded[1], 300f), "retry must enable lux delivery");
+        al.updateSample(true, 3000f);
+
+        // Failed re-registration must unregister old listeners, clear cached state, and allow retry.
+        port.resetLog();
+        port.allowLux = false;
+        al.rate(100_000);
+        check(port.unregisters == 1 && port.registered.size() == 1 && port.registered.get(0) == lux,
+                "rate change failure must unregister previous listeners and skip cct");
+        check(al.updateSample(false, 80f) == null, "rate change failure must stop delivery");
+
+        port.resetLog();
+        port.allowLux = true;
+        port.allowCct = false;
+        al.rate(100_000);
+        check(port.registered.size() == 2 && port.registered.get(0) == lux && port.registered.get(1) == other,
+                "failed re-registration must allow retry at same interval");
+        check(al.updateSample(true, 500f) == null, "cct after failed re-registration must not emit stale lux");
+        float[] resetDay = al.updateSample(false, 150f);
+        float[] expectedDay = daylightXyz(150f);
+        check(resetDay != null && close(resetDay[0], expectedDay[0]) && close(resetDay[1], expectedDay[1])
+                && close(resetDay[2], expectedDay[2]),
+                "optional cct refusal must keep lux active with reset daylight Kelvin");
+
+        // Negative rate while running must behave like rate(0): unregister and clear state.
+        port.resetLog();
+        al.updateSample(true, 3000f);
+        al.rate(-1);
+        check(port.unregisters == 1 && port.registered.isEmpty(), "negative rate while running must unregister");
+        check(al.updateSample(false, 90f) == null, "negative rate while running must drop samples");
+        al.rate(50_000);
+        float[] afterNeg = al.updateSample(false, 100f);
+        float[] expAfterNeg = daylightXyz(100f);
+        check(afterNeg != null && close(afterNeg[0], expAfterNeg[0]) && close(afterNeg[1], expAfterNeg[1])
+                && close(afterNeg[2], expAfterNeg[2]), "restart after negative rate must use reset daylight Kelvin");
+        al.off();
+    }
+
     private static void check(boolean cond, String msg) {
         if (!cond) throw new AssertionError(msg);
     }
@@ -106,6 +197,17 @@ public final class AmbientLightTest {
             Sensor lux = (Sensor) luxF.get(al);
             Sensor cct = (Sensor) cctF.get(al);
             check(lux != null, "expected a light sensor on device");
+            Sensor fakeCct = cct;
+            if (fakeCct == null) {
+                for (Sensor s : sm.getSensorList(Sensor.TYPE_ALL)) {
+                    if (s != lux) {
+                        fakeCct = s;
+                        break;
+                    }
+                }
+            }
+            check(fakeCct != null && fakeCct != lux, "expected a second sensor for registration tests");
+            checkRegistrationAndNegativeRate(lux, fakeCct, h);
 
             // Hold the sensor handler thread so live HAL callbacks cannot race deterministic assertions.
             h.post(() -> {

@@ -2,7 +2,6 @@
 
 package dev.idroid.panel;
 
-import android.app.AlertDialog;
 import android.content.DialogInterface;
 
 import java.io.DataInputStream;
@@ -19,7 +18,7 @@ import java.nio.ByteOrder;
 final class CompanionRemote {
     static void show(MainActivity activity, Device peer) {
         boolean watch = peer == Device.WATCH;
-        AlertDialog dialog = new AlertDialog.Builder(activity)
+        Dialogs.Modal dialog = Dialogs.builder(activity)
                 .setTitle(watch ? "Apple Watch" : "iPhone")
                 .setMessage(R.string.companion_connecting)
                 .setPositiveButton(watch ? R.string.companion_crown : R.string.companion_home, null)
@@ -33,7 +32,7 @@ final class CompanionRemote {
         query(dialog, path, 0);
     }
 
-    private static void query(AlertDialog dialog, File path, int usage) {
+    private static void query(Dialogs.Modal dialog, File path, int usage) {
         android.widget.Button send = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
         android.widget.Button refresh = dialog.getButton(DialogInterface.BUTTON_NEUTRAL);
         send.setEnabled(false);

@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="cellular_status">Mobile signal</string>
-    <string name="cellular_status_detail">Shows this phone’s signal, carrier and network type in iOS’s status bar. Display only. Turning it on takes effect the next time iOS starts.</string>
-    <string name="cellular_status_revoked">On, permission missing. Tap to turn off.</string>
+    <string name="cellular_status_detail">Shows this phone’s signal, carrier and network type in iOS’s status bar. Display only.</string>
     <string name="cellular_status_denied">Allow the Phone permission for iDroid in Android settings, then return here and turn on Mobile signal.</string>
 </resources>

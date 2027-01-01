@@ -1,28 +1,17 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
-    <string name="nav_wifi">无线网络设置</string>
-    <string name="nav_location">定位设置</string>
-    <string name="nav_switch">切换系统</string>
     <string name="nav_restart">按住重启 iOS</string>
     <string name="nav_unavailable">此快捷操作不可用</string>
-    <string name="nav_control">控制中心</string>
-    <string name="nav_offline">未连接</string>
-    <string name="nav_mobile">移动网络</string>
-    <string name="nav_ethernet">以太网</string>
-    <string name="nav_network">网络</string>
-    <string name="nav_online">已联网</string>
-    <string name="nav_limited">未验证互联网</string>
-    <string name="nav_enable_assist">开启 iOS 原生悬浮球</string>
     <string name="nav_control_hint">轻点打开控制中心，长按打开通知中心</string>
     <string name="nav_title">客体快捷操作</string>
-    <string name="nav_detail">辅助触控、Wi-Fi、定位及客体控制</string>
     <string name="nav_button">快捷操作悬浮球</string>
     <string name="nav_button_detail">轻点打开快捷操作，长按回到 iOS 主屏幕，拖动调整位置。</string>
+    <string name="nav_home_cores">主屏幕触控加速（实验性）</string>
+    <string name="nav_home_cores_detail">下次启动 iOS 后，触摸屏幕时让主屏幕进程短暂优先使用大核。在应用内触摸也会触发，可能增加耗电。</string>
     <string name="nav_confirm_restart">重新启动当前 iOS 客体？</string>
     <string name="nav_back">返回</string>
     <string name="nav_switcher">多任务</string>
-    <string name="nav_output">安卓媒体输出</string>
-    <string name="nav_pin">固定屏幕（阻止安卓手势）</string>
+    <string name="nav_pin">固定屏幕</string>
     <string name="nav_unpin">取消固定屏幕</string>
     <string name="nav_pin_unavailable">请先在安卓的安全设置中开启“固定应用”</string>
     <string name="companion_auto_float">随 iPhone 打开 Apple Watch</string>
@@ -46,5 +35,5 @@
     <string name="companion_pip">小窗</string>
     <string name="companion_pip_failed">无法使用画中画，请检查 Android 的 iDroid 画中画权限。</string>
     <string name="companion_alarms">同步 Apple Watch 新闹钟</string>
-    <string name="companion_alarms_detail">重启两个系统后，打开两边的闹钟列表。连接期间同步新建单次闹钟的时间、开关和删除操作。响铃后一分钟内停止一边可同时停止两边。稍后提醒仅在本机生效，断开后两边仍可能响铃。</string>
+    <string name="companion_alarms_detail">连接期间，两边新建的单次闹钟保持一致。重启后，请先分别打开两边的闹钟列表。响铃后一分钟内停止一边，另一边也可能停止。</string>
 </resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <plurals name="settings_waiting">
+        <item quantity="one">%1$d pagbabagong naghihintay</item>
+        <item quantity="other">%1$d pagbabagong naghihintay</item>
+    </plurals>
+    <string name="settings_waiting_detail">Magkakabisa pagka-restart ng iOS</string>
+    <string name="settings_waiting_restart">I-restart</string>
+    <string name="settings_waiting_restart_detail">Magsasara ang mga app na tumatakbo sa %1$s, at mawawala ang hindi pa na-save na gawa sa mga ito.</string>
+
+    <string name="phone_points_short">%1$d pt</string>
+</resources>

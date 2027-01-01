@@ -1,10 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="net_lan">Red local</string>
-    <string name="net_lan_on">Permitida · Gestiona el acceso en los ajustes de Android</string>
-    <string name="net_lan_off">Permite que las apps del sistema invitado se conecten a dispositivos de tu red local</string>
     <string name="net_check">Diagnóstico de red</string>
-    <string name="net_check_detail">Comprueba la conexión de Android y el DNS y HTTPS del sistema invitado</string>
     <string name="net_host">Android · %s</string>
     <string name="net_validated">Internet verificado</string>
     <string name="net_unverified">Internet sin verificar</string>

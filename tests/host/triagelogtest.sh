@@ -39,6 +39,10 @@ ikernel: --gpu /data/z: not a socket
 ikernel: the GPU's host at /data/g is gone
 ikernel: no thread for the display's swaps
 ikernel: IOSurface 3: no surface RAM here for its 4096 bytes at 0x0
+ikernel: WindowServer: IOSurface create refused (surface table full): 512x512 fmt 0x42475241 'BGRA' planes 0 bpr 2048 bpe 4 ew 1 eh 1 off 0 size 0x100000: 0xe00002bd
+ikernel: WindowServer: IOSurface create refused (surface table full): 512x512 fmt 0x42475241 'BGRA' planes 0 bpr 2048 bpe 4 ew 1 eh 1 off 0 size 0x100000: 0xe00002bd (no more of these from this process)
+ikernel: Foo: IOSurface create refused (compressed format, retried linear): 512x512 fmt 0
+ikernel: os_fault_with_payload (pid 9): WindowServer: IOSurface create refused (surface table full): 512x512 fmt 0
 ikernel: jetsam: pid 44 (Foo) shed at memory level 2
 ikernel: jetsam: pid 45 (Bar) shed at memory level 1
 ikernel: reboot(0x1)
@@ -48,9 +52,15 @@ ikernel: reboot(0x8) from pid 1: shut down
 ikernel: cannot load /usr/lib/foo: errno 2
 ikernel: no IOKit registry at /x
 ikernel: fatal: something broke
+ikernel: fatal:
+ipc: out of ports
+ikernel: fatal:
+ipc: out of ports
+ikernel: fatal:
 ikernel: panel link: gone
 ikernel: wifi link: no initial reading
 ikernel: os_fault_with_payload (pid 7): fault 1
+ikernel: fatal:
 SAMPLE
 : >"$tmp/empty.log"
 printf 'ikernel: --gpu /data/x: no host there\n' >"$tmp/gpu-only.log"
@@ -92,12 +102,17 @@ cmp -s "$tmp/sample.out" "$tmp/all.out" &&
 for s in "display and GPU (empty or frozen screen, no crash)" "memory pressure (jetsam) and reboots" "firmware and links that did not come up"; do
   grep -qF "== $s" "$tmp/sample.out" && ok "sample log: section '$s'" || bad "sample log: no section '$s'"
 done
-[ "$(section_lines 'display and GPU (empty or frozen screen, no crash)' "$tmp/sample.out")" = 7 ] &&
-  ok "sample log: 7 display/GPU lines" || bad "sample log: display/GPU lines"
+[ "$(section_lines 'display and GPU (empty or frozen screen, no crash)' "$tmp/sample.out")" = 8 ] &&
+  grep -Eq '^ *2 WindowServer: IOSurface create refused \(surface table full\): 512x512 ' "$tmp/sample.out" &&
+  ok "surface refusals grouped without fallback or quoted messages" || bad "surface refusals"
 [ "$(section_lines 'memory pressure (jetsam) and reboots' "$tmp/sample.out")" = 5 ] &&
   ok "sample log: 5 memory lines" || bad "sample log: memory lines"
-[ "$(section_lines 'firmware and links that did not come up' "$tmp/sample.out")" = 5 ] &&
-  ok "sample log: 5 firmware/link lines" || bad "sample log: firmware/link lines"
+[ "$(section_lines 'firmware and links that did not come up' "$tmp/sample.out")" = 7 ] &&
+  grep -Eq '^ *2 fatal: ipc: out of ports$' "$tmp/sample.out" &&
+  grep -Eq '^ *1 fatal: something broke$' "$tmp/sample.out" &&
+  grep -Eq '^ *2 fatal:$' "$tmp/sample.out" &&
+  grep -Eq '^ *1 panel link: gone$' "$tmp/sample.out" &&
+  ok "split, inline, interrupted and truncated fatal records" || bad "fatal records"
 for outcome in '/System/Library/ExtensionKit/Extensions/Poster.appex/Poster  by runningboardd  signal 9' \
     '/usr/libexec/helper  by gone  signal 9' '/x/baz  host signal 9' '/x/other  host signal 15' '/Applications/Fixture.app/Fixture  exit status 78'; do
   grep -qF "$outcome" "$tmp/sample.out" && ok "sample log: $outcome" || bad "sample log: missing $outcome"
@@ -110,7 +125,7 @@ grep -qF 'wifi link: no initial reading' "$tmp/sample.out" &&
   ok "sample log: includes wifi link line" || bad "sample log: wifi link line"
 [ "$(section_lines "ended by a guest's signal (program, sender)" "$tmp/sample.out")" = 2 ] &&
   ok "sample log: 2 lines ended by a guest" || bad "sample log: lines ended by a guest"
-grep -qF 'crashes 2  aborts 2  host SIGKILL reports 1  ended by a guest 2  reported faults 1' "$tmp/sample.out" &&
+grep -qF 'crashes 2  aborts 2  host SIGKILL reports 1  ended by a guest 2  reported faults 2' "$tmp/sample.out" &&
   ok "sample log: crash totals" || bad "sample log: crash totals"
 grep -qF 'CPU-only window server 1  jetsam 2  reboots 3' "$tmp/sample.out" &&
   ok "sample log: display/memory totals" || bad "sample log: display/memory totals"
@@ -133,6 +148,30 @@ else
 fi
 [ "$(section_lines 'display and GPU (empty or frozen screen, no crash)' "$tmp/gpu-only.out")" = 1 ] &&
   ok "one-line log: 1 display/GPU line" || bad "one-line log: display/GPU line"
+
+# The refusal counter doubles between reports and resets after a successful handshake.
+# Keep other hosts, other errors and old records in the same five-row table.
+{
+  for n in 1 2 4 8 16 1 2; do
+    echo "ikernel: the GPU's host at /gpu one is gone (errno 111), refusals so far: $n"
+  done
+  echo "ikernel: the GPU's host at /gpu one is gone (errno 111)"
+  for n in 1 2; do
+    echo "ikernel: the GPU's host at /gpu two is gone (errno 111), refusals so far: $n"
+    echo "ikernel: the GPU's host at /gpu one is gone (errno 2)"
+    echo "ikernel: the GPU's host at /old is gone"
+    echo "ikernel: the GPU's host at /other is gone (errno 32)"
+  done
+  echo "ikernel: the GPU's host at /rare is gone"
+} >"$tmp/refusals.log"
+"$TRIAGE" "$tmp/refusals.log" >"$tmp/refusals.out"
+[ "$(section_lines 'display and GPU (empty or frozen screen, no crash)' "$tmp/refusals.out")" = 5 ] &&
+  grep -Eq "^ *8 the GPU's host at /gpu one is gone \(errno 111\), highest logged refusal count: 16$" "$tmp/refusals.out" &&
+  grep -Eq "^ *2 the GPU's host at /gpu two is gone \(errno 111\), highest logged refusal count: 2$" "$tmp/refusals.out" &&
+  grep -Eq "^ *2 the GPU's host at /gpu one is gone \(errno 2\)$" "$tmp/refusals.out" &&
+  grep -Eq "^ *2 the GPU's host at /old is gone$" "$tmp/refusals.out" &&
+  ! grep -qF '/rare' "$tmp/refusals.out" &&
+  ok "GPU host rows count records and show the highest logged refusal count" || bad "GPU host refusal groups"
 
 # Thirty twice-seen groups fill the normal table, hiding the one-off crash.
 awk 'BEGIN {

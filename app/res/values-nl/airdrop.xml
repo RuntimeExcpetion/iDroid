@@ -1,0 +1,7 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="airdrop_looking">Zoeken naar apparaten in de buurt…</string>
+    <string name="airdrop_not_opened">Kan Quick Share niet openen.</string>
+    <string name="airdrop_cannot_send">Deze inhoud kan niet worden verzonden.</string>
+    <string name="airdrop_partial">Een deel van deze inhoud kan niet worden verzonden. Er is niets verzonden.</string>
+</resources>

@@ -56,6 +56,54 @@ inline uint32_t command_at(const uint8_t* cmds, uint32_t sizeofcmds, uint32_t of
   return size;
 }
 
+// A Mac executable can leave a gap between an explicit __PAGEZERO and its
+// high image. Return zero to keep the ordinary floor on all other layouts.
+// Inspect the selected slice's unslid commands. Field offsets and sizes are
+// from mach-o/loader.h (segment_command_64, section_64, build_version_command).
+inline uint64_t small_mac_pagezero(const Header& h, const uint8_t* cmds, uint64_t slice_size,
+                                   uint64_t page, uint64_t floor) {
+  if (h.filetype != 2 /* MH_EXECUTE */ || !commands_in_file(h.sizeofcmds, slice_size)) return 0;
+  constexpr char guard[16] = "__PAGEZERO", text[16] = "__TEXT";
+  uint64_t zero = 0, end = floor;
+  bool have_text = false, mac = false;
+  uint32_t off = 0;
+  for (uint32_t i = 0; i < h.ncmds; ++i) {
+    uint32_t cmd, size = command_at(cmds, h.sizeofcmds, off, &cmd);
+    if (!size || (size & 7)) return 0;
+    const uint8_t* c = cmds + off;
+    off += size;
+    auto u32 = [c](int at) { uint32_t v; __builtin_memcpy(&v, c + at, 4); return v; };
+    auto u64 = [c](int at) { uint64_t v; __builtin_memcpy(&v, c + at, 8); return v; };
+    if (cmd == 0x32 /* LC_BUILD_VERSION */) {
+      if (mac || size < 24 || u32(8) != 1 /* PLATFORM_MACOS */ || u32(20) != (size - 24) / 8)
+        return 0;
+      mac = true;
+    } else if (cmd == 0x19 /* LC_SEGMENT_64 */) {
+      if (size < 72 || (size - 72) != 80ull * u32(64)) return 0;
+      const uint64_t addr = u64(24), len = u64(32), fileoff = u64(40), bytes = u64(48);
+      if (!__builtin_memcmp(c + 8, guard, 16)) {
+        if (zero || have_text || addr || !len || len >= floor || (len & (page - 1)) ||
+            fileoff || bytes || u32(56) || u32(60) || u32(64) || u32(68)) return 0;
+        zero = len;
+        continue;
+      }
+      if (!zero || addr < end || !len || ((addr | len) & (page - 1)) || len > UINT64_MAX - addr ||
+          bytes > len || fileoff > slice_size || bytes > slice_size - fileoff) return 0;
+      end = addr + len;
+      if (!__builtin_memcmp(c + 8, text, 16)) {
+        if (have_text || fileoff || bytes < uint64_t{kHeaderSize} + h.sizeofcmds ||
+            !(u32(56) & 4) || !(u32(60) & 4)) return 0;
+        have_text = true;
+      } else if (!have_text || (bytes && !fileoff)) {
+        return 0;
+      }
+    } else if (cmd == 1 /* LC_SEGMENT */ || cmd == 0x24 || cmd == 0x25 || cmd == 0x2f || cmd == 0x30) {
+      return 0;  // Mixed segment widths or a second platform declaration (LC_VERSION_MIN_*).
+    }
+  }
+  return off == h.sizeofcmds && mac && have_text ? zero : 0;
+}
+
 // LC_ENCRYPTION_INFO and LC_ENCRYPTION_INFO_64 share their first five fields: cmd,
 // cmdsize, cryptoff, cryptsize, cryptid.
 inline constexpr uint32_t kEncryptionInfo = 0x21;

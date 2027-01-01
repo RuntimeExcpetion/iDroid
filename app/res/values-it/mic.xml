@@ -1,8 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="mic_input">Microfono</string>
-    <string name="mic_disabled">Spento · Nascosto a iOS. L’audio della fotocamera si aggiorna al prossimo riavvio.</string>
-    <string name="mic_enabled">Acceso · Disponibile finché iDroid ha il focus. L’audio della fotocamera si aggiorna al prossimo riavvio.</string>
     <string name="mic_denied">Consenti l’accesso al microfono per iDroid nelle impostazioni di Android, poi torna qui e attiva il microfono.</string>
-    <string name="mic_revoked">Acceso, autorizzazione mancante. Tocca per spegnere.</string>
 </resources>

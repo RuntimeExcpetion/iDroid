@@ -2,10 +2,8 @@
 
 package dev.idroid.panel;
 
-import android.net.LocalSocket;
-import android.net.LocalSocketAddress;
-
 import java.io.DataInputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -31,7 +29,7 @@ final class VolumeLink {
     private final Runnable onConnected;  // optional: the answer said before a record is read
     private final LinkedBlockingQueue<Float> outgoing = new LinkedBlockingQueue<>();
     private volatile boolean running = true;
-    private volatile LocalSocket socket;
+    private volatile HostSocket socket;
     private volatile Thread writer;
     private Thread thread;
 
@@ -51,37 +49,53 @@ final class VolumeLink {
     }
 
     void start() {
-        thread = new Thread(this::run, "volume-link");
-        thread.start();
+        synchronized (this) {
+            if (!running || thread != null) return;
+            thread = new Thread(this::run, "volume-link");
+            thread.start();
+        }
     }
 
     void stop() {
-        running = false;
-        LocalSocket s = socket;
+        HostSocket s;
+        Thread w;
+        Thread t;
+        synchronized (this) {
+            running = false;
+            s = socket;
+            w = writer;
+            t = thread;
+        }
         if (s != null) {
             try { s.close(); } catch (IOException ignored) { }
         }
-        Thread w = writer;
         if (w != null) w.interrupt();
-        if (thread != null) thread.interrupt();
+        if (t != null) t.interrupt();
     }
 
     private void run() {
         byte[] record = new byte[8];
         int attempt = 0;
         while (running) {
-            LocalSocket s = new LocalSocket();
+            HostSocket s = null;
             Thread w = null;
             try {
-                s.connect(new LocalSocketAddress(path, LocalSocketAddress.Namespace.FILESYSTEM));
+                s = HostSocket.connect(new File(path));
                 attempt = 0;
-                socket = s;
+                synchronized (this) {
+                    if (!running) break;
+                    socket = s;
+                }
                 outgoing.clear();  // a step of a link that went is not this link's
                 if (onConnected != null) onConnected.run();
-                w = new Thread(() -> write(s), "volume-link-out");
-                writer = w;
-                w.start();
-                DataInputStream in = new DataInputStream(new LocalSocketInput(s.getInputStream()));
+                final HostSocket connected = s;
+                synchronized (this) {
+                    if (!running) break;
+                    w = new Thread(() -> write(connected), "volume-link-out");
+                    writer = w;
+                    w.start();
+                }
+                DataInputStream in = new DataInputStream(s.getInputStream());
                 while (running) {
                     in.readFully(record);
                     java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(record).order(java.nio.ByteOrder.LITTLE_ENDIAN);
@@ -93,12 +107,14 @@ final class VolumeLink {
             } catch (IOException e) {
                 // Not up yet, or gone: try again.
             } finally {
-                socket = null;
-                if (w != null) {
-                    if (writer == w) writer = null;
-                    w.interrupt();
+                synchronized (this) {
+                    if (socket == s) socket = null;
+                    if (w != null && writer == w) writer = null;
                 }
-                try { s.close(); } catch (IOException ignored) { }
+                if (w != null) w.interrupt();
+                if (s != null) {
+                    try { s.close(); } catch (IOException ignored) { }
+                }
             }
             try {
                 Thread.sleep(BootWait.retryDelayMs(attempt++, 500));
@@ -108,7 +124,7 @@ final class VolumeLink {
         }
     }
 
-    private void write(LocalSocket s) {
+    private void write(HostSocket s) {
         try {
             OutputStream out = s.getOutputStream();
             while (running && socket == s) {

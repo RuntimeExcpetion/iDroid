@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="ipa_history">Cronologia installazioni IPA</string>
-    <string name="ipa_history_detail">Avanzamento, registrazione e risultati del rollback</string>
     <string name="ipa_status_error">Impossibile salvare lo stato dell’installazione.</string>
     <string name="ipa_none">Ancora nessuna installazione in questo ambiente.</string>
     <string name="ipa_note">La registrazione non verifica il primo avvio. Puoi chiudere questo pannello mentre l’installazione continua.</string>

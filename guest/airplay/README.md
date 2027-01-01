@@ -2,27 +2,28 @@
 
 iOS does the whole of it but the video encoder. Control Center's Screen Mirroring finds the
 receiver (`mDNSResponder`), `airplayd` pairs with it and sets the session up, and
-`avconferenced` captures the screen, encodes it as HEVC and sends it. On an iPhone the encoder
-is Apple's hardware behind VideoToolbox, which has no counterpart under `ikernel`; here it is
-the Android phone's.
+`avconferenced` captures the screen, encodes it as HEVC and sends it. On an iPhone or iPad the
+encoder is Apple's hardware behind VideoToolbox, which has no counterpart under `ikernel`; here it
+is the Android device's. An iPhone guest gets HEVC and H.264, an iPad guest H.264 alone.
 
 - **The plug-in** (`plugin.m`, with the camera's `guest/camera/encoder.m` and CarPlay's
   `guest/carplay/display.m`) is installed as `/System/Library/VideoEncoders/H264H7.videoencoder`.
-  That name is in VideoToolbox's own list of encoder plug-ins and the phone's firmware has no file
-  there. Every process that looks for encoders loads it; it registers HEVC in `avconferenced`, and
-  `ftvc` (H.264) in `airplayd`.
+  That name is in VideoToolbox's own list of encoder plug-ins and the phone's and iPad's firmware
+  have no file there. Every process that looks for encoders loads it; it registers HEVC in
+  `avconferenced`, and `ftvc` (H.264) in `airplayd`.
 - **The device** `/dev/idroid-screen-encoder` is the app's `camera.sock` in mode 9. `ikernel`
-  opens it for `avconferenced` alone. The app (`VideoEncoderLink.java`) encodes with
+  opens it for an iPhone's `avconferenced` alone. The app (`VideoEncoderLink.java`) encodes with
   `MediaCodec`, in hardware or not at all: without a hardware HEVC encoder that takes NV12, or
   before Android 10 (API 29), the plug-in declines the session and mirroring does not start.
 - **H.264.** With some receivers `airplayd` does not hand the screen to `avconferenced` and
-  encodes it as H.264 itself, asking for `ftvc`. On an iPhone guest it gets
+  encodes it as H.264 itself, asking for `ftvc`. On an iPhone or iPad guest it gets
   `/dev/idroid-carplay-encoder`, the app's `camera.sock` in mode 11 (compatible with camera
   mode 8's wire format), also with `--no-carplay`
   ([CarPlay display encoder](../carplay/README.md)). This too is hardware only, on Android 10 or
   later.
 - **The cache patch** (`codePatches` in `tools/fwprep/cache.go`, VideoProcessing) takes HEVC
-  streams past a rate control that needs each frame's statistics from Apple's encoder.
+  streams past a rate control that needs each frame's statistics from Apple's encoder. It is made
+  in the iPhone's cache alone, so on an iPad the plug-in declines an HEVC session.
 - **Finding the receiver** takes the app's local network access (Settings → Hardware and
   permissions → Local network, Android's `ACCESS_LOCAL_NETWORK`). Without it Android refuses
   `mDNSResponder`'s multicast queries (`EPERM`), and Screen Mirroring keeps loading its list.

@@ -1,26 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
-    <string name="nav_wifi">Настройки Wi-Fi</string>
-    <string name="nav_location">Настройки геолокации</string>
-    <string name="nav_switch">Переключить систему</string>
     <string name="nav_restart">Удерживайте для перезапуска iOS</string>
     <string name="nav_unavailable">Ярлык недоступен</string>
-    <string name="nav_control">Пункт управления</string>
-    <string name="nav_offline">Не в сети</string>
-    <string name="nav_mobile">Сотовая связь</string>
-    <string name="nav_ethernet">Ethernet</string>
-    <string name="nav_network">Сеть</string>
-    <string name="nav_online">В сети</string>
-    <string name="nav_limited">Не проверено</string>
-    <string name="nav_enable_assist">Включить AssistiveTouch iOS</string>
     <string name="nav_control_hint">Нажмите для Пункта управления, удерживайте для Центра уведомлений</string>
     <string name="nav_title">Быстрые действия гостевой системы</string>
-    <string name="nav_detail">AssistiveTouch, Wi-Fi, геолокация и управление гостевой системой</string>
     <string name="nav_button">Плавающая кнопка быстрых действий</string>
     <string name="nav_button_detail">Нажмите для открытия быстрых действий гостевой системы. Удерживайте для перехода на Домашний экран iOS. Перетаскивайте для перемещения кнопки.</string>
     <string name="nav_back">Назад</string>
     <string name="nav_confirm_restart">Перезапустить текущую гостевую систему iOS?</string>
-    <string name="nav_output">Медиавыход Android</string>
     <string name="nav_switcher">Переключатель приложений</string>
+
+    <string name="nav_pin">Закрепить экран</string>
+    <string name="nav_unpin">Открепить экран</string>
+    <string name="nav_pin_unavailable">Сначала включите закрепление приложений в настройках безопасности Android</string>
+    <string name="companion_auto_float">Открывать Apple Watch вместе с iPhone</string>
+    <string name="companion_auto_float_detail">Показывать часы в отдельном окне при запуске iPhone. Одновременная работа обеих систем расходует больше памяти и батареи.</string>
+    <string name="companion_open">Открыть Apple Watch</string>
+    <string name="companion_remote">Пульт</string>
+    <string name="companion_return">iPhone</string>
+    <string name="companion_failed">Не удалось запустить часы-компаньон. Проверьте, что iPhone работает и watchOS настроен.</string>
+    <string name="companion_crown">Нажмите Digital Crown</string>
+    <string name="companion_home">На домашний экран</string>
+    <string name="companion_refresh">Обновить</string>
+    <string name="companion_sending">Ожидание второго устройства…</string>
+    <string name="companion_received">Пульт получил нажатие кнопки. %1$s.</string>
+    <string name="companion_unconfirmed">Нажатие не подтверждено. Проверьте второе устройство, прежде чем повторять.</string>
+    <string name="companion_connecting">Проверка экрана…</string>
+    <string name="companion_on">Экран включён</string>
+    <string name="companion_off">Экран выключен</string>
+    <string name="companion_unavailable">Нет подключения. Сначала запустите обе системы.</string>
+    <string name="companion_switch">Переключение систем выключит и iPhone, и Apple Watch. Сначала сохраните работу на обоих устройствах. Система без прошивки загрузит её.</string>
+    <string name="companion_restart">Перезапустить iPhone и выключить Apple Watch? Сначала сохраните работу на обоих устройствах.</string>
+    <string name="companion_pip">В окне</string>
+    <string name="companion_pip_failed">Картинка в картинке недоступна. Проверьте разрешение Android для iDroid.</string>
+    <string name="companion_alarms">Синхронизировать новые будильники Apple Watch</string>
+    <string name="companion_alarms_detail">Новые разовые будильники синхронизируются, пока подключены оба устройства. После перезапуска сначала откройте список будильников на каждом из них. Остановка будильника в первую минуту может остановить оба.</string>
+    <string name="nav_home_cores">Ускорение касаний на Домашнем экране (экспериментально)</string>
+    <string name="nav_home_cores_detail">Со следующего запуска iOS при касании экрана для Домашнего экрана ненадолго предпочитаются более быстрые ядра CPU. Это касается и касаний в приложениях, и может расходовать больше энергии.</string>
 </resources>

@@ -5,6 +5,8 @@
 // into it are valid in every process. Holds the IPC tables, messages and the process
 // table. Locks and futexes in it are process-shared.
 #pragma once
+#include <sys/types.h>
+
 #include <cstddef>
 #include <cstdint>
 
@@ -47,6 +49,11 @@ struct Hold {
   Lock& l_;
 };
 
+// Sends SIGCONT to host process `pid` for the guest; what kill() returns, and its errno. The
+// process may be on its way to stop itself again, having been stopped with a lock held
+// (continue_owner): this one is for good.
+int continue_process(pid_t pid);
+
 // Process-local exit coordination: blocks sibling threads in this host process from
 // acquiring a new outermost shm::Lock and waits briefly for any sibling currently inside
 // a shm::Lock to finish and park on unlock, so _exit() does not abandon shared locks
@@ -60,6 +67,8 @@ void wait_for_signal();
 void reset_after_fork();
 // Invalidates the calling thread's cached TID (used around CLONE_VM|CLONE_VFORK helpers).
 void clear_tid_cache();
+// The calling thread's host TID, from that cache.
+int tid();
 
 // Retains process-local quiescence participation across post-unlock shared-state work
 // (such as flushing deferred IPC futex wakes and handles after releasing ipc::g->lock).
@@ -91,6 +100,12 @@ bool wait_raw(std::atomic<uint32_t>* word, uint32_t expect, int64_t timeout_ns,
 // sleeping thread on another, often idle and slowly clocked, CPU, and the waiter no switch out
 // and back in. The most a wait is watched, in microseconds; 0: never (nor with one online CPU).
 extern uint32_t g_spin_cap_us;
+// The cap for an iPhone, whose host is a phone too and pays for a watch in heat: about what the
+// wake it saves costs. On a Galaxy Z Fold7 (Snapdragon 8 Elite, 120 Hz) half of backboardd's watches
+// found their work, two thirds of those within 40 us, and the other half took over 80% of the time
+// at 200 us. Over four minutes of use backboardd took 89-92 s of processor time at 50 and 107 s at
+// 200, with as many pictures a second.
+constexpr uint32_t kPhoneSpinCapUs = 50;
 
 // Whether a thread's waits on one object are watched, learned from how its recent watches
 // went (as adaptive mutexes learn whether to spin). A watch is the full cap: watches cut to
@@ -130,8 +145,9 @@ constexpr uint64_t ticks_to_ns(uint64_t ticks, uint64_t freq) {
 // Before sleeping on *word (while it holds expect): watches it, if this thread's waits on
 // (site, key) are worth it, for up to g_spin_cap_us and never past *timeout_ns (null or
 // negative: none), which is shortened by the time spent. True: the word changed or a signal
-// came, so the caller looks again instead of sleeping.
+// came, so the caller looks again instead of sleeping. With `last`, of several waiters the last
+// to come is served first: this one watches only while *last is `mine`.
 bool spin_for_change(SpinSite site, uint32_t key, std::atomic<uint32_t>* word, uint32_t expect,
-                     int64_t* timeout_ns);
+                     int64_t* timeout_ns, const std::atomic<uint32_t>* last = nullptr, uint32_t mine = 0);
 
 }  // namespace idroid::shm

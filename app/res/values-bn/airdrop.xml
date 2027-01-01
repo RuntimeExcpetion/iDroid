@@ -1,0 +1,7 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="airdrop_looking">কাছের ডিভাইস খোঁজা হচ্ছে…</string>
+    <string name="airdrop_not_opened">Quick Share খোলা যায়নি।</string>
+    <string name="airdrop_cannot_send">এই কনটেন্ট পাঠানো যাবে না।</string>
+    <string name="airdrop_partial">এর কিছু অংশ পাঠানো যাবে না। কিছুই পাঠানো হয়নি।</string>
+</resources>

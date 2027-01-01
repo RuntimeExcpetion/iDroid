@@ -14,8 +14,9 @@ import sys
 
 COMMENT = re.compile(r'^\s*(/\*|\*|//|#|;|--)')
 MARKER = re.compile(r'^\s*(/\*+|\*+(?!/)|//+|#+|;+|--)\s?')
-# A copyright line: the word and a year, a (c) or a "by"; not "copyright notice" in a clause.
-HOLDER = re.compile(r'(?i)^\s*(copyright\s*(\(c\)|©|\d|by\b)|\(c\)\s*\d)')
+# A copyright line starts with Copyright, or a (c) or © followed by a year.
+# Don't count "copyright notice" in a clause.
+HOLDER = re.compile(r'(?i)^\s*(copyright\s*(\(c\)|©|\d|by\b)|(?:\(c\)|©)\s*\d)')
 TERMS = re.compile(r'(?i)permission|redistribution|licen[cs]e')
 
 
@@ -84,8 +85,10 @@ def main():
             seen.setdefault(found[1], [found[0], []])[1].append(path)
     for body, paths in seen.values():
         more = ' and %d more' % (len(paths) - 1) if len(paths) > 1 else ''
-        shown = (os.path.relpath(os.path.abspath(paths[0]), root) if root
-                 else re.sub(r'^.*?/mesa/', '', paths[0])).replace(os.sep, '/')
+        shown = (os.path.relpath(os.path.abspath(paths[0]), root) if root else paths[0]).replace(os.sep, '/')
+        if not root:
+            # Strip through the first mesa directory, including in mesa/src/mesa/...
+            shown = re.sub(r'^(?:mesa/|.*?/mesa/)', '', shown)
         print('--- %s%s' % (shown, more))
         print(body)
         print()

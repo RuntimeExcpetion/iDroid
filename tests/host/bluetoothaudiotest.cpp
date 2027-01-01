@@ -7,11 +7,14 @@
 #include <pthread.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <array>
+#include <atomic>
 #include <cassert>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -86,6 +89,32 @@ namespace d = idroid::darwin;
 using Id = std::array<uint8_t, 16>;
 constexpr const char* server = "/usr/sbin/bluetoothd";
 constexpr const char* client = "/usr/libexec/audiomxd";
+
+// Deterministic EINTR fault injection for Channel::sync() send/recv (works under -static).
+static std::atomic<int> g_inject_send_eintr{0};
+static std::atomic<int> g_inject_recv_eintr{0};
+static std::atomic<int> g_send_eintr_hits{0};
+static std::atomic<int> g_recv_eintr_hits{0};
+
+extern "C" ssize_t send(int fd, const void* buf, size_t len, int flags) {
+  int left = g_inject_send_eintr.load(std::memory_order_acquire);
+  if (left > 0 && g_inject_send_eintr.fetch_sub(1, std::memory_order_acq_rel) > 0) {
+    g_send_eintr_hits.fetch_add(1, std::memory_order_acq_rel);
+    errno = EINTR;
+    return -1;
+  }
+  return syscall(SYS_sendto, fd, buf, len, flags, nullptr, 0);
+}
+
+extern "C" ssize_t recv(int fd, void* buf, size_t len, int flags) {
+  int left = g_inject_recv_eintr.load(std::memory_order_acquire);
+  if (left > 0 && g_inject_recv_eintr.fetch_sub(1, std::memory_order_acq_rel) > 0) {
+    g_recv_eintr_hits.fetch_add(1, std::memory_order_acq_rel);
+    errno = EINTR;
+    return -1;
+  }
+  return syscall(SYS_recvfrom, fd, buf, len, flags, nullptr, 0);
+}
 
 static uint64_t ptr(void* p) { return reinterpret_cast<uint64_t>(p); }
 
@@ -445,6 +474,68 @@ static void check_partial_sync(int controller, Id provider, Id previous, int pid
   assert(invoke(server, B___nexus_destroy, controller, ptr(&instance), 16) == 0);
 }
 
+static void check_eintr_retry(int controller, Id provider, const Id& previous, int pid) {
+  Id instance{};
+  assert(invoke(server, B___nexus_create, controller, ptr(&provider), 16, ptr(&instance), 16) == 0);
+  assert(instance != Id{} && instance != previous);
+  Id keys[2]{};
+  for (unsigned port = 0; port < 2; ++port) {
+    keys[port][0] = static_cast<uint8_t>(port + 21);
+    uint8_t binding[56]{};
+    put(binding, 0, instance);
+    put(binding, 16, uint16_t(port));
+    put(binding, 20, 4u);
+    put(binding, 40, ptr(&keys[port]));
+    put(binding, 48, 16u);
+    assert(invoke(server, B___nexus_set_opt, controller, 21, ptr(binding), 56) == 0);
+  }
+  int sfd = connect(server, 1, instance, keys[1]);
+  assert(sfd >= 0);
+  uint8_t* smem = rings(server, sfd);
+  int task = ipc::task_create_for_spawn(pid, ipc::current_task());
+  assert(task >= 0);
+  fileport::before_fork();
+  pid_t child = fork();
+  if (!child) audio::reset_after_fork();
+  fileport::after_fork(child == 0);
+  assert(child >= 0);
+  if (!child) {
+    drop(sfd);
+    drop(controller);
+    ipc::become_task(task);
+    int cfd = connect(client, 0, instance, keys[0]);
+    assert(cfd >= 0);
+    uint8_t* cmem = rings(client, cfd);
+    auto* tx = cmem + get<uint64_t>(cmem, 368);
+    stage_tx(cmem, 0, 4u, 0xE1770001u);
+    put(tx, 0, 1u);
+    g_send_eintr_hits.store(0, std::memory_order_release);
+    g_inject_send_eintr.store(2, std::memory_order_release);
+    assert(invoke(client, B___channel_sync, cfd, 0) == 0);
+    assert(g_send_eintr_hits.load(std::memory_order_acquire) == 2);
+    assert(get<unsigned>(tx, 4) == 0u && get<unsigned>(tx, 8) == 1u);
+    drop(cfd);
+    _exit(0);
+  }
+  pollfd p{sfd, POLLIN, 0};
+  assert(poll(&p, 1, 3000) == 1 && (p.revents & POLLIN));
+  auto* srx = smem + get<uint64_t>(smem, 384);
+  g_recv_eintr_hits.store(0, std::memory_order_release);
+  g_inject_recv_eintr.store(2, std::memory_order_release);
+  assert(invoke(server, B___channel_sync, sfd, 1) == 0);
+  assert(g_recv_eintr_hits.load(std::memory_order_acquire) == 2);
+  assert(get<unsigned>(srx, 4) == 1u && get<unsigned>(srx, 8) == 0u);
+  auto* sdesc = srx + get<uint64_t>(srx, 56);
+  unsigned idx = get<unsigned>(sdesc, 0);
+  auto* smd = srx + get<uint64_t>(srx, 48) + idx * get<uint16_t>(srx, 24);
+  auto* sbuf = srx + get<uint64_t>(srx, 32) + get<unsigned>(smd, 68) * get<unsigned>(srx, 16);
+  assert(get<unsigned>(smd, 32) == 4u && get<unsigned>(sbuf, 0) == 0xE1770001u);
+  int status = 0;
+  assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+  drop(sfd);
+  assert(invoke(server, B___nexus_destroy, controller, ptr(&instance), 16) == 0);
+}
+
 int main() {
   rlimit was, now;
   assert(fileport::raise_open_files(was, now));
@@ -481,6 +572,7 @@ int main() {
   Id first = round_trip(controller, provider, {}, 101);
   Id second = round_trip(controller, provider, first, 102);
   check_partial_sync(controller, provider, second, 103);
+  check_eintr_retry(controller, provider, second, 104);
   assert(invoke(server, B___nexus_deregister, controller, ptr(&provider), 16) == 0);
   drop(controller);
   assert(invoke(server, B___nexus_register, controller, ptr(reg), sizeof reg, ptr(&provider), 16)

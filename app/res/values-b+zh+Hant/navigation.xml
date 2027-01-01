@@ -1,27 +1,14 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
-    <string name="nav_wifi">無線網路設定</string>
-    <string name="nav_location">定位設定</string>
-    <string name="nav_switch">切換系統</string>
     <string name="nav_restart">按住重啟 iOS</string>
     <string name="nav_unavailable">此快捷操作不可用</string>
-    <string name="nav_control">控制中心</string>
-    <string name="nav_offline">未連線</string>
-    <string name="nav_mobile">行動網路</string>
-    <string name="nav_ethernet">乙太網</string>
-    <string name="nav_network">網路</string>
-    <string name="nav_online">已聯網</string>
-    <string name="nav_limited">未驗證網際網路</string>
-    <string name="nav_enable_assist">開啟 iOS 原生懸浮球</string>
     <string name="nav_control_hint">輕點開啟控制中心，長按開啟通知中心</string>
     <string name="nav_title">客體快捷操作</string>
-    <string name="nav_detail">輔助觸控、Wi-Fi、定位及客體控制</string>
     <string name="nav_button">快捷操作懸浮球</string>
     <string name="nav_button_detail">輕點開啟快捷操作，長按回到 iOS 主螢幕，拖動調整位置。</string>
     <string name="nav_confirm_restart">重新啟動當前 iOS 客體？</string>
     <string name="nav_back">返回</string>
     <string name="nav_switcher">多工</string>
-    <string name="nav_output">Android 媒體輸出</string>
     <string name="companion_auto_float">隨 iPhone 開啟 Apple Watch</string>
     <string name="companion_auto_float_detail">iPhone 啟動後自動顯示手錶浮動視窗。同時執行兩個系統會增加記憶體用量和耗電量。</string>
     <string name="companion_open">打開 Apple Watch</string>
@@ -43,8 +30,10 @@
     <string name="companion_pip">小窗</string>
     <string name="companion_pip_failed">無法使用子母畫面，請檢查 Android 的 iDroid 子母畫面權限。</string>
     <string name="companion_alarms">同步 Apple Watch 新鬧鐘</string>
-    <string name="companion_alarms_detail">重新啟動兩個系統後，開啟兩邊的鬧鐘列表。連線期間同步新增單次鬧鐘的時間、開關和刪除操作。響鈴後一分鐘內停止一邊可同時停止兩邊。稍後提醒僅在本機生效，中斷連線後兩邊仍可能響鈴。</string>
-    <string name="nav_pin">釘選畫面（封鎖 Android 手勢）</string>
+    <string name="companion_alarms_detail">連線期間，兩邊新增的單次鬧鐘保持一致。重新啟動後，請先分別開啟兩邊的鬧鐘列表。響鈴後一分鐘內停止一邊，另一邊也可能停止。</string>
+    <string name="nav_pin">釘選畫面</string>
     <string name="nav_pin_unavailable">請先在 Android 安全性設定中啟用應用程式釘選</string>
     <string name="nav_unpin">取消釘選畫面</string>
+    <string name="nav_home_cores">主螢幕觸控加速（實驗性）</string>
+    <string name="nav_home_cores_detail">從下次啟動 iOS 起，觸控螢幕時會短暫優先使用較快的 CPU 核心來處理主螢幕。App 內的觸控也適用，且可能更耗電。</string>
 </resources>

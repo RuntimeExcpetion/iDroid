@@ -260,8 +260,8 @@ en: (5.10 with PAC key control backported, 4.19 without PAuth)
 ru: (5.10 с перенесённым управлением ключами PAC, 4.19 без PAuth)
 en: Memory
 ru: Память
-en: 6 GB, 8 GB recommended. Support for 4 GB is experimental. Enable memory expansion if available.
-ru: 6 ГБ, рекомендуется 8 ГБ. Поддержка 4 ГБ экспериментальная. Включите расширение памяти, если оно есть.
+en: 6 GB minimum, 8 GB recommended. Devices with 4 GB or less are not supported.
+ru: Минимум 6 ГБ, рекомендуется 8 ГБ. Устройства с 4 ГБ и меньше не поддерживаются.
 en: Free storage
 ru: Свободное место
 en: 50 GB
@@ -334,8 +334,8 @@ en: No. iDroid is an ordinary app and every iOS process runs inside its sandbox,
 ru: Нет. iDroid — обычное приложение, и каждый процесс iOS работает в его песочнице, с его разрешениями. Нужно лишь один раз снять ограничение Android на дочерние процессы: в настройках разработчика (Android 13 и новее) или через ADB (Android 12).
 en: Which phones can run it?
 ru: На каких телефонах он работает?
-en: An arm64 phone whose processor has LSE atomics, with Linux 5.13 or later (5.10 with PAC key control backported, 4.19 without PAuth), 6 GB of memory (8 GB recommended) and 50 GB of free storage. Support for 4 GB is experimental. The processor does not need PAuth, RCpc or JSCVT, so phones such as the Pixel 6 run it too. Hardware rendering needs Android 11 or later and a supported GPU: most Adreno GPUs, and the Mali and PowerVR models tested so far. Other devices are not supported: CPU rendering can be chosen there, and is slow. Older cores without LSE atomics, such as Cortex-A53 and A73, are not supported.
-ru: На телефонах arm64, процессор которых поддерживает атомарные инструкции LSE, с ядром Linux 5.13 или новее (5.10 с перенесённым управлением ключами PAC, 4.19 без PAuth), 6 ГБ памяти (рекомендуется 8 ГБ) и 50 ГБ свободного места. Поддержка 4 ГБ экспериментальная. PAuth, RCpc и JSCVT процессору не нужны, поэтому подойдут и такие телефоны, как Pixel 6. Для аппаратной отрисовки нужны Android 11 или новее и поддерживаемый GPU: большинство Adreno, а также уже проверенные модели Mali и PowerVR. Другие устройства не поддерживаются: на них можно выбрать отрисовку на CPU, но она медленная. Старые ядра без атомарных инструкций LSE, например Cortex-A53 и A73, не поддерживаются.
+en: An arm64 phone whose processor has LSE atomics, with Linux 5.13 or later (5.10 with PAC key control backported, 4.19 without PAuth), at least 6 GB of memory (8 GB recommended) and 50 GB of free storage. Phones with 4 GB of memory or less are not supported. The processor does not need PAuth, RCpc or JSCVT, so phones such as the Pixel 6 run it too. Hardware rendering needs Android 11 or later and a supported GPU: most Adreno GPUs, and the Mali and PowerVR models tested so far. Other devices are not supported: CPU rendering can be chosen there, and is slow. Older cores without LSE atomics, such as Cortex-A53 and A73, are not supported.
+ru: На телефонах arm64, процессор которых поддерживает атомарные инструкции LSE, с ядром Linux 5.13 или новее (5.10 с перенесённым управлением ключами PAC, 4.19 без PAuth), не менее 6 ГБ памяти (рекомендуется 8 ГБ) и 50 ГБ свободного места. Телефоны с 4 ГБ памяти и меньше не поддерживаются. PAuth, RCpc и JSCVT процессору не нужны, поэтому подойдут и такие телефоны, как Pixel 6. Для аппаратной отрисовки нужны Android 11 или новее и поддерживаемый GPU: большинство Adreno, а также уже проверенные модели Mali и PowerVR. Другие устройства не поддерживаются: на них можно выбрать отрисовку на CPU, но она медленная. Старые ядра без атомарных инструкций LSE, например Cortex-A53 и A73, не поддерживаются.
 en: Why 50 GB of storage?
 ru: Зачем нужно 50 ГБ?
 en: The firmware is a whole phone's system: unpacked and prepared, iOS takes over 20 GB, and setup needs room for the download beside it while it works. With an IPSW file already on the phone there is nothing to download, and about 39 GB is enough.
@@ -544,15 +544,15 @@ en: Swipe in from the left edge
 ru: Смахните от левого края
 en: Go to the Home Screen
 ru: Перейти на экран «Домой»
-en: Swipe up from the bottom edge, or press Android's Back button
-ru: Смахните вверх от нижнего края или нажмите кнопку «Назад» в Android
+en: Swipe up from the bottom edge, press Android's Back button, or hold the floating button
+ru: Смахните вверх от нижнего края, нажмите кнопку «Назад» в Android или удерживайте плавающую кнопку
 en: Open iDroid's settings
 ru: Открыть настройки iDroid
-en: Go to Android's home screen, long-press the iDroid icon and choose <b>Settings</b>
-ru: Перейдите на главный экран Android, нажмите и удерживайте значок iDroid и выберите <b>Настройки</b>
-en: Get a floating button for Home and quick actions
-ru: Включить плавающую кнопку для экрана «Домой» и быстрых действий
-en: In iDroid's settings: <b>Navigation and input → Floating quick actions button</b>
-ru: В настройках iDroid: <b>Навигация и ввод → Плавающая кнопка быстрых действий</b>
+en: Tap the floating button and choose <b>Settings</b>, or long-press the iDroid icon on Android's home screen
+ru: Нажмите плавающую кнопку и выберите <b>Настройки</b> или удерживайте значок iDroid на главном экране Android
+en: Hide the floating button
+ru: Скрыть плавающую кнопку
+en: In iDroid's settings, turn off <b>Navigation and input → Floating quick actions button</b>
+ru: В настройках iDroid выключите <b>Навигация и ввод → Плавающая кнопка быстрых действий</b>
 en: Next: <a href="/install-ipa/">install apps from IPA files</a>.
 ru: Дальше: <a href="/install-ipa/">установка приложений из файлов IPA</a>.

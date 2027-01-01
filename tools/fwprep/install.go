@@ -367,6 +367,11 @@ func install(args []string) error {
 	if err := patchCache(cacheDir); err != nil {
 		return fmt.Errorf("shared cache: %w", err)
 	}
+	if HostOptions().NoLse {
+		if err := rewriteLse(cacheDir); err != nil {
+			return fmt.Errorf("shared cache: %w", err)
+		}
+	}
 
 	step("registry")
 	if _, err := ensureDeviceIdentity(*root); err != nil {

@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="vision_gpu_required">visionOS нужен драйвер Vulkan, способный отрисовать весь экран. Попробуйте другой драйвер GPU в настройках. Рендеринг на CPU недоступен.</string>
+    <string name="vision_intro">Экспериментальный одиночный экран 1920 × 1080. Нажимайте или щёлкайте для выбора, перетаскивайте для прокрутки, двумя пальцами масштабируйте и перемещайте. Кнопки справа открывают «Домой», переключают масштаб, поворачивают экран и показывают компактную клавиатуру.</string>
+    <string name="vision_prepare_failed">Не удалось подготовить visionOS 27.2.1 (24N124). Проверьте прошивку и журналы подготовки.</string>
+    <string name="vision_home">Домой</string>
+    <string name="vision_home_hint">Нажмите на приложение, когда появятся значки «Домой». Первая сцена может рисоваться не сразу.</string>
+    <string name="vision_zoom">Масштаб или вписать экран</string>
+    <string name="vision_rotate">Повернуть экран Android</string>
+    <string name="vision_keys">Показать компактную клавиатуру</string>
+    <string name="vision_hide_keys">Скрыть компактную клавиатуру</string>
+    <string name="vision_space">Пробел</string>
+    <string name="vision_keys_busy">Нет свободного слота клавиатуры. Повторите, когда экран подключён, или отключите внешнюю клавиатуру.</string>
+    <string name="vision_wait">Ожидание экрана visionOS</string>
+    <string name="vision_wait_detail">Первая загрузка может занять несколько минут. Если экран остаётся чёрным, проверьте журналы загрузки и GPU.</string>
+</resources>

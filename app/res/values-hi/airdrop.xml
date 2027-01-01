@@ -1,0 +1,7 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="airdrop_looking">आस-पास के डिवाइस खोजे जा रहे हैं…</string>
+    <string name="airdrop_not_opened">Quick Share नहीं खोला जा सका।</string>
+    <string name="airdrop_cannot_send">यह सामग्री भेजी नहीं जा सकती।</string>
+    <string name="airdrop_partial">इसका कुछ हिस्सा भेजा नहीं जा सकता। कुछ भी नहीं भेजा गया।</string>
+</resources>

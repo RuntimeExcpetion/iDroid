@@ -3,6 +3,7 @@
 // Host test of the frame hint's timing, thread selection and fallback on service refusal.
 //   scripts/test-host.sh
 #include <pthread.h>
+#include <sys/wait.h>
 
 #include <algorithm>
 #include <chrono>
@@ -1305,9 +1306,64 @@ void test_parse_proc_stat() {
   for (const char* bad : {static_cast<const char*>(nullptr), "10 no-parens S 1 1 1 0 -1 0 0 0 0 0 1 2\n",
                           "10 )flipped( S 1 1 1 0 -1 0 0 0 0 0 1 2\n", "10 (nospace)S 1 1 1 0 -1 0 0 0 0 0 1 2\n",
                           "10 (short) S 1 1 1 0 -1 0 0 0 0 0 1\n", "10 (short) S 1 1 1 0 -1\r\n18 7\n",
-                          "10 (neg) S 1 1 1 0 -1 0 0 0 0 0 -1 2\n", "10 (ws) S 1 1 1 0 -1 0 0 0 0 0 \v1 2\n"})
+                          "10 (neg) S 1 1 1 0 -1 0 0 0 0 0 -1 2\n", "10 (ws) S 1 1 1 0 -1 0 0 0 0 0 \v1 2\n",
+                          "10 (zombie) Z 1 1 1 0 -1 0 0 0 0 0 5 3\n", "10 (dead) X 1 1 1 0 -1 0 0 0 0 0 5 3\n",
+                          "10 (dead2) x 1 1 1 0 -1 0 0 0 0 0 5 3\n"})
     accepted_bad |= FrameHint::parse_proc_stat(bad, &comm, &ticks);
-  check(!accepted_bad, "proc stat rejects malformed lines");
+  check(!accepted_bad, "proc stat rejects malformed and zombie/dead ('Z'/'X'/'x') lines");
+  check(FrameHint::parse_proc_stat("4203 (worker) Z) S 1 1 1 0 -1 0 0 0 0 0 3 4 0 0\n", &comm, &ticks) &&
+            comm == "worker) Z" && ticks == 7,
+        "proc stat accepts 'Z' inside comm when task state is live ('S')");
+
+  // Verify any_thread_comm reads live child comm and rejects an unreaped Linux zombie child
+  // even while /proc/<pid>/comm still succeeds before waitpid().
+  int pipe_fds[2] = {-1, -1};
+  if (pipe(pipe_fds) == 0) {
+    const pid_t child = fork();
+    if (child == 0) {
+      close(pipe_fds[1]);
+      char c = 0;
+      const ssize_t r = read(pipe_fds[0], &c, 1);
+      (void)r;
+      close(pipe_fds[0]);
+      _exit(0);
+    }
+    close(pipe_fds[0]);
+    if (child > 0) {
+      char live_comm[64] = {};
+      check(FrameHint::any_thread_comm(static_cast<int32_t>(child), live_comm) && live_comm[0] != '\0',
+            "any_thread_comm succeeds for a live child process");
+      close(pipe_fds[1]);  // let child _exit(0) into EXIT_ZOMBIE without reaping yet
+      char stat_path[48];
+      snprintf(stat_path, sizeof stat_path, "/proc/%d/stat", static_cast<int>(child));
+      bool reached_zombie = false;
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+      while (std::chrono::steady_clock::now() < deadline) {
+        const int fd = open(stat_path, O_RDONLY | O_CLOEXEC);
+        if (fd >= 0) {
+          char buf[512];
+          const ssize_t n = read(fd, buf, sizeof buf - 1);
+          close(fd);
+          if (n > 0) {
+            buf[n] = '\0';
+            const char* rp = strrchr(buf, ')');
+            if (rp && (rp[1] == ' ' || rp[1] == '\t') && rp[2] == 'Z') {
+              reached_zombie = true;
+              break;
+            }
+          }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+      char zombie_comm[64] = {};
+      check(reached_zombie && !FrameHint::any_thread_comm(static_cast<int32_t>(child), zombie_comm),
+            "any_thread_comm rejects an unreaped Linux zombie child before waitpid");
+      int status = 0;
+      (void)waitpid(child, &status, 0);
+    } else {
+      close(pipe_fds[1]);
+    }
+  }
   check(FrameHint::classify_vgpu_role("rvg-control") == FrameHint::VgpuRole::kControl &&
             FrameHint::classify_vgpu_role("rvg-refresh") == FrameHint::VgpuRole::kControl &&
             FrameHint::classify_vgpu_role("rvg-ring0-2") == FrameHint::VgpuRole::kControl &&
@@ -2478,6 +2534,42 @@ void test_active_gpu_client_outranks_sleeping_queues() {
         "active gpu-client-4 displaces sleeping rvg-queue without displacing core kFrame threads");
 }
 
+void test_pineboard_and_needs_snapshot() {
+  Fake fake;
+  g = &fake;
+  fake.self = 10;
+  fake.threads = {10, 11};
+  fake.guests[200] = "backboardd";
+  fake.guests[201] = "PineBoard";  // seam_guest_comm appends '\n'
+  for (int32_t tid = 202; tid < 240; ++tid) fake.guests[tid] = "App";
+  FrameHint hint(seam_say, test_seams(), &fake);
+  hint.add_guest(200, true);
+  hint.add_guest(201, false);
+  for (int32_t tid = 202; tid < 240; ++tid) hint.add_guest(tid, false);
+  hint.report(4000000, 16666666, true, true);
+  const auto& gmade = fake.made.back();
+  check(std::find(gmade.begin(), gmade.end(), 200) != gmade.end() &&
+            std::find(gmade.begin(), gmade.end(), 201) != gmade.end(),
+        "capped guest session keeps compositor and PineBoard");
+  check(!hint.needs_snapshot(2000000), "needs_snapshot is false before kThreadRefreshNs");
+  fake.now += 2000000000;
+  check(hint.needs_snapshot(2000000), "needs_snapshot asks for a fresh placement scan once overdue");
+  check(!hint.needs_snapshot(2000000), "needs_snapshot throttles duplicate requests within kThreadRefreshNs");
+  hint.offer_threads({{10, "reporter"}, {11, "worker"}});
+  // Sustained cheap 10 Hz idle updates (>2s) must not trigger periodic placement scans.
+  bool idle_requested = false;
+  for (int i = 0; i < 25; ++i) {
+    fake.now += 100000000;  // 100 ms (10 Hz)
+    if (hint.needs_snapshot(2000000)) idle_requested = true;
+    hint.report(2000000, 16666666, true, true);
+  }
+  check(!idle_requested, "needs_snapshot stays suppressed during >2s of cheap 10 Hz idle frames");
+  // Resumed active rendering (16 ms gap) immediately triggers an overdue snapshot scan.
+  fake.now += 16000000;
+  check(hint.needs_snapshot(2000000), "needs_snapshot re-triggers when active rendering resumes");
+  check(!hint.needs_snapshot(2000000), "needs_snapshot throttles immediately after resumed trigger");
+}
+
 int main() {
   test_frame_policy();
   test_timeout_samples();
@@ -2525,6 +2617,7 @@ int main() {
   test_no_import_workers_and_fresh_other_priority();
   test_guest_cold_launch_boost();
   test_active_gpu_client_outranks_sleeping_queues();
+  test_pineboard_and_needs_snapshot();
   if (failures) {
     fprintf(stderr, "%d failed\n", failures);
     return 1;

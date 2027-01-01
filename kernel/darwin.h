@@ -18,7 +18,7 @@ enum : int {
   EALREADY_ = 37, ENOTSOCK_ = 38, ENOPROTOOPT_ = 42, EPROTONOSUPPORT_ = 43,
   ENOTSUP_ = 45, EAFNOSUPPORT_ = 47, EADDRNOTAVAIL_ = 49, ENOTCONN_ = 57, ETIMEDOUT_ = 60,
   ECONNREFUSED_ = 61, ELOOP_ = 62, ENAMETOOLONG_ = 63, ENOTEMPTY_ = 66, ENOLCK_ = 77,
-  ENOSYS_ = 78, EOVERFLOW_ = 84, ECANCELED_ = 89, ENOATTR_ = 93, EBADMSG_ = 94, EOPNOTSUPP_ = 102,
+  ENOSYS_ = 78, EOVERFLOW_ = 84, ECANCELED_ = 89, EIDRM_ = 90, ENOMSG_ = 91, ENOATTR_ = 93, EBADMSG_ = 94, EOPNOTSUPP_ = 102,
   EOWNERDEAD_ = 105,
 };
 
@@ -35,10 +35,10 @@ enum : int {
 };
 int open_flags_to_linux(int darwin_flags, const char* host_path = nullptr);
 
-// mmap(2).
+// mmap(2), Darwin <sys/mman.h>.
 enum : int {
   MAP_SHARED_ = 0x1, MAP_PRIVATE_ = 0x2, MAP_FIXED_ = 0x10, MAP_NORESERVE_ = 0x40,
-  MAP_JIT_ = 0x800, MAP_ANON_ = 0x1000, MAP_TPRO_ = 0x80000,
+  MAP_JIT_ = 0x800, MAP_ANON_ = 0x1000, MAP_UNIX03_ = 0x40000, MAP_TPRO_ = 0x80000,
 };
 
 inline constexpr int AT_FDCWD_ = -2;
@@ -151,13 +151,15 @@ int app_bundle_denies(const char* host_path, uint32_t euid, uint32_t egid, bool 
 // The same for both ends of a rename, 0 where the source is missing (the rename says so).
 int app_bundle_denies_rename(const char* from, const char* to, uint32_t euid, uint32_t egid);
 // BSD file flags (chflags/fchflags, e.g. UF_DATAVAULT), persisted in user.idroid.flags.
-// On macOS, tracking a document assigns it an ID unless a safe save supplies
+// On macOS and iOS, tracking a document assigns it an ID unless a safe save supplies
 // the existing one. UF_TRACKED and ATTR_CMN_DOCUMENT_ID: Darwin sys/stat.h, sys/attr.h.
 inline constexpr uint32_t UF_TRACKED_ = 0x40;
 int set_guest_flags(const char* host_path, int fd, uint32_t flags, bool follow = true);
 // The caller holds the inode stripe for the whole comparison and update.
 int compare_guest_flags(const char* file, uint32_t uid, uint32_t owner, uint32_t expected,
                         uint32_t desired, uint32_t* actual);
+// Only ENODATA proves that there is no staged save to finish.
+bool absent_guest_flags(const char* host_path);
 int stage_guest_flags(const char* proc, uint32_t flags, uint32_t id, uint32_t next);
 int read_guest_flags(const char* host_path, int fd, bool follow, uint32_t* flags,
                      uint32_t* document, bool finish = false, bool* readable = nullptr);
@@ -191,6 +193,9 @@ ssize_t get_guest_acl(const char* host_path, int fd, bool follow, void* data, si
 void lower_guest_crtime(const char* host_path, int fd, const struct ::timespec& old_ctime, bool follow = true);
 // True when running a macOS guest whose immutable System trees carry SF_RESTRICTED.
 extern bool g_macos_ssv;
+// iOS has tracked documents on Data without the Mac sealed volume layout.
+extern bool g_ios_documents;
+inline bool tracks_documents() { return g_macos_ssv || g_ios_documents; }
 // True when a guest path, host path, or open fd targets the read-only sealed macOS System
 // volume (/System outside its writable Data and Hardware mounts, /usr, /bin, /sbin).
 bool is_macos_sealed_guest_path(const char* guest_path);

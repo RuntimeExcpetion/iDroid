@@ -13,6 +13,7 @@
 #include "darwin.h"
 #include "gen/trap_names.inc"
 #include "launch_boost.h"
+#include "start_boost.h"
 #include "log.h"
 #include "pthread_cancel.h"
 #include "signals.h"
@@ -101,7 +102,10 @@ static void call(ucontext_t* uc) {
   Ctx c{uc, current_thread()};
   // Looking at the clock costs a third of the shortest traps: each thread does it at its first
   // one and then at every 16th.
-  if (c.th && (c.th->traps++ & 15) == 0) commpage::quiescent_tick();
+  if (c.th && (c.th->traps++ & 15) == 0) {
+    commpage::quiescent_tick();
+  }
+  start_boost::on_trap();
   if (__builtin_expect(launch_boost::active(), 0)) launch_boost::tick();
   uint64_t* x = c.x();
   uint64_t num = x[16];

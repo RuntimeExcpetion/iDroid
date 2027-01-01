@@ -351,6 +351,18 @@ var codePatches = []codePatch{
 	// Forcing just the Espresso engine later fails during upsampling.
 	{addr: 0x1A5F10D10, phone: true, sum: "d03414dba7970e7ba2c1f5520768ee55f916496a57c2b2baeaf3aa2f2b51cbe6",
 		words: []uint32{branch(0x1A5F10D10, 0x1A5EA3D14) | 0x80000000}},
+	// FileProviderDaemon (24B156): with an Apple Account signed in, iCloud Drive's domain cannot
+	// start: FileProvider wants a volume with write generation counts, which ikernel does not
+	// have and so does not advertise, and gives up with ENODEV. fileproviderd then loads the
+	// domain anew, "unable to start". -[FPDDomain shouldDisconnectWithStartupError] says whether
+	// it gets the backend that does nothing; it knows a full disk and two errors of FileProvider's
+	// own, and for any other the domain is started again, fails again, and so on some 18 times a
+	// second (a whole CPU, for as long as iOS runs). Have it say yes to the others too: its cbz
+	// for a domain that is not being migrated goes to the mov w0, #1 before the epilogue and not
+	// past it. The domain stays off until fileproviderd next starts, which tries it once. One
+	// that starts is never asked.
+	{addr: 0x1D89DFA94, phone: true, sum: "374e02cecb3dbb63f0d12ee1f8dcdee3cb950884bd9b75a5f0db587f2cbc8ecf",
+		words: []uint32{cbz64(0x1D89DFA94, 0, 0x1D89DFA6C)}},
 }
 
 const fullScreenPC = 0x226A19290
@@ -1294,7 +1306,13 @@ func checkCPUCode(path string, p codePatch) error {
 	for _, m := range maps {
 		if m.initp&4 != 0 && p.addr >= m.addr && size <= m.size && p.addr-m.addr <= m.size-size {
 			off := m.foff + (p.addr - m.addr)
-			sum := sha256.Sum256(b[off : off+size])
+			code := bytes.Clone(b[off : off+size])
+			files, err := readLse(filepath.Dir(path), b[0x58:0x68])
+			if err != nil {
+				return err
+			}
+			files.original(code, p.addr)
+			sum := sha256.Sum256(code)
 			if hex.EncodeToString(sum[:]) == p.sum {
 				return nil
 			}
@@ -1431,11 +1449,36 @@ func applyCodePatches(b []byte) (int, error) {
 	return done, nil
 }
 
+// unpatchedAtomics puts back the atomics that rewriteLse replaced where a code patch goes, so that
+// it finds the firmware's words. (None of the iPhone's goes over an atomic so far.) Those that a
+// patch leaves there, or brings, ikernel does in software until the next rewriteLse.
+func unpatchedAtomics(dir string, b []byte) error {
+	files, err := readLse(dir, b[0x58:0x68])
+	if err != nil || len(files) == 0 {
+		return err
+	}
+	maps, err := plainMappings(b)
+	if err != nil {
+		return err
+	}
+	for _, p := range activePatches {
+		size := uint64(max(len(p.words), len(p.expect))) * 4
+		for _, m := range maps {
+			if p.cpuSubcache == "" && p.addr >= m.addr && size <= m.size && p.addr-m.addr <= m.size-size {
+				off := m.foff + p.addr - m.addr
+				files.original(b[off:off+size], p.addr)
+			}
+		}
+	}
+	return nil
+}
+
 // Options are the host-dependent parts of the preparation.
 type Options struct {
 	Ldar    bool // LDAPR to LDAR: for a host without RCpc
 	NoPauth bool // XPACI to NOP, the stubs' BRAA to BR: for a host without PAuth
 	NoLse2  bool // objc_msgSend checks for an entry read in halves: for a host without LSE2
+	NoLse   bool // atomics to LL/SC loops (rewriteLse, once all files are there): for a host without LSE
 	// PACGA to a UDF that ikernel answers: for a host whose cores do not agree on it
 	SoftPacga bool
 }
@@ -1456,14 +1499,16 @@ func hostOptions(goos, goarch string, hwcap func(uint64) bool) Options {
 		Ldar:    linux && arm64 && !hwcap(hwcapLRCPC),
 		NoPauth: linux && arm64 && !hwcap(hwcapPACA),
 		NoLse2:  linux && arm64 && !hwcap(hwcapUSCAT),
+		NoLse:   linux && arm64 && !hwcap(hwcapATOMICS),
 	}
 }
 
 const (
-	atHWCap    = 16
-	hwcapLRCPC = 1 << 15
-	hwcapUSCAT = 1 << 25 // LSE2
-	hwcapPACA  = 1 << 30
+	atHWCap      = 16
+	hwcapATOMICS = 1 << 8 // LSE
+	hwcapLRCPC   = 1 << 15
+	hwcapUSCAT   = 1 << 25 // LSE2
+	hwcapPACA    = 1 << 30
 )
 
 // hostHWCap reports whether AT_HWCAP has bit; true where the auxiliary vector cannot be read.
@@ -1544,7 +1589,10 @@ func prepareCache(dir string, o Options, progress func(done, total int)) error {
 	if failure != nil {
 		return failure
 	}
-	return saveRestoreFiles(dir)
+	if err := saveRestoreFiles(dir); err != nil || !o.NoLse {
+		return err
+	}
+	return rewriteLse(dir)
 }
 
 // One index per executable mapping, including those with no reads. Workers may
@@ -1600,6 +1648,9 @@ func prepareCacheFile(path string, o Options, patch bool) error {
 			}
 		}
 		if patch {
+			if err := unpatchedAtomics(filepath.Dir(path), b); err != nil {
+				return err
+			}
 			_, err = applyCodePatches(b)
 		}
 		return err
@@ -1657,6 +1708,9 @@ func patchCache(dir string) error {
 			if !strings.HasPrefix(string(b[:7]), "dyld_v1") {
 				return nil
 			}
+			if err := unpatchedAtomics(dir, b); err != nil {
+				return err
+			}
 			_, err := applyCodePatches(b)
 			return err
 		}); err != nil {
@@ -1699,7 +1753,7 @@ var syncCache = func(dir string) error {
 // each version of the list (a patch already made is left). The Data volume is not touched.
 const (
 	watchCachePatchVersion = "2\n"        // 1: the empty face gallery; 2: appsRestoreFile
-	phoneCachePatchVersion = "phone-15\n" // 1: display gamut; 2: display query retry budget (also iPad); 3: ChronoServices PNG icons; 4: snapshots' gamut; 5: also iPad; 6: SpringBoard snapshot; 7: App Library search; 8: Clock and Calendar bases; 9: skip cameracaptured ISP shader prewarm; 10: AirPlay real-time PTP clock on host time; 11: HEVC streams past the rate control that needs Apple's encoder; 12: apps fill a screen of a size no iPhone has; 13: missing poster staging URL; 14: Vision subject masks on CPU; 15: H.264 export frame rate hint
+	phoneCachePatchVersion = "phone-16\n" // 1: display gamut; 2: display query retry budget (also iPad); 3: ChronoServices PNG icons; 4: snapshots' gamut; 5: also iPad; 6: SpringBoard snapshot; 7: App Library search; 8: Clock and Calendar bases; 9: skip cameracaptured ISP shader prewarm; 10: AirPlay real-time PTP clock on host time; 11: HEVC streams past the rate control that needs Apple's encoder; 12: apps fill a screen of a size no iPhone has; 13: missing poster staging URL; 14: Vision subject masks on CPU; 15: H.264 export frame rate hint; 16: a FileProvider domain that cannot start stays off
 )
 
 func refreshCachePatches(root string) error {
@@ -2159,13 +2213,17 @@ func cacheCmd(args []string) error {
 	fl.BoolVar(&o.SoftPacga, "softpacga", o.SoftPacga, "have ikernel compute PACGA, for a device whose cores do not agree on it (the default on such a device)")
 	fl.BoolVar(&o.NoPauth, "nopauth", o.NoPauth, "rewrite XPACI and the stubs' BRAA, for a device without PAuth (the default on such a device)")
 	fl.BoolVar(&o.NoLse2, "nolse2", o.NoLse2, "make objc_msgSend check for a method cache's entry read in halves, for a device without LSE2 (the default on such a device)")
+	fl.BoolVar(&o.NoLse, "nolse", o.NoLse, "give the atomics LL/SC loops, for a device without LSE (the default on such a device); also with -patch-only")
 	fl.Parse(args)
 	if fl.NArg() != 1 || (*from != "" && *patchOnly) {
 		usage()
 	}
 	dir := fl.Arg(0)
 	if *patchOnly {
-		return patchCache(dir)
+		if err := patchCache(dir); err != nil || !o.NoLse {
+			return err
+		}
+		return rewriteLse(dir)
 	}
 	if *from != "" {
 		if err := cloneCache(*from, dir); err != nil {

@@ -19,8 +19,13 @@ import android.os.Process;
 import android.os.RemoteException;
 import android.util.Log;
 
+import java.io.ByteArrayOutputStream;
+import java.io.Closeable;
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -28,6 +33,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 import org.lsposed.hiddenapibypass.HiddenApiBypass;
 
@@ -52,6 +58,8 @@ final class HostPrivilege {
     static final String KEY_MODE = "mode";
     private static final String KEY_AUTO_ROOT_AUTHORIZED = "auto_root_authorized";
     static final int REQUEST_CODE_SHIZUKU = 0x5348;
+    static final int MAX_OUTPUT_LOG_BYTES = 4096;
+    private static final long DRAIN_JOIN_MS = 200;
 
     enum Mode {
         OFF("off"),
@@ -403,9 +411,26 @@ final class HostPrivilege {
             if (!wifiLinkActive || (currentMode != Mode.ROOT && currentMode != Mode.AUTO)) {
                 return;
             }
-            if (isDirectRootAlive() || rootStarting) {
+            if (rootStarting) {
                 return;
             }
+        }
+        // isDirectRootAlive pings the server, and a binder transaction has no timeout: outside
+        // the lock, which a stop and a device switch also take, so a wedged server cannot hold up
+        // powering iOS off. The state is read again below, under the lock.
+        if (isDirectRootAlive()) {
+            return;
+        }
+        synchronized (directRootLock) {
+            if (!wifiLinkActive || rootStarting
+                    || (currentMode != Mode.ROOT && currentMode != Mode.AUTO)) {
+                return;
+            }
+            // A launch that finished during the ping above has registered its server already,
+            // so there is nothing to start. isBinderAlive reads a local field, not the server:
+            // it costs nothing and stays off the IPC path the ping had to leave the lock for.
+            IBinder existing = directRootBinder;
+            if (existing != null && existing.isBinderAlive()) return;
             mySessionGen = wifiLinkSessionGen;
             myLaunchGen = ++activeLaunchGen;
             token = UUID.randomUUID().toString();
@@ -414,6 +439,7 @@ final class HostPrivilege {
         }
 
         new Thread(() -> {
+            java.lang.Process started = null;
             try {
                 String apkPath = ctx.getApplicationInfo().sourceDir;
                 int userId = currentUserId();
@@ -430,24 +456,101 @@ final class HostPrivilege {
                             || activeLaunchGen != myLaunchGen
                             || (currentMode != Mode.ROOT && currentMode != Mode.AUTO)) {
                         p.destroy();
+                        closeProcessStreams(p);
                         return;
                     }
                     directRootProcess = p;
+                    started = p;
                 }
-                p.waitFor();
+                int exitCode = drainAndWait(p, output -> Log.w(TAG, "Direct Root output: " + output));
+                if (exitCode != 0) {
+                    Log.w(TAG, "Direct Root exited with status " + exitCode);
+                }
             } catch (Throwable t) {
                 Log.w(TAG, "Direct Root launch failed", t);
             } finally {
+                boolean clearToken = false;
                 synchronized (directRootLock) {
+                    if (started != null && directRootProcess == started) {
+                        directRootProcess = null;
+                    }
                     if (activeLaunchGen == myLaunchGen) {
                         rootStarting = false;
-                        if (!isDirectRootAlive()) {
+                        clearToken = true;
+                    }
+                }
+                // Again outside the lock: the ping is the server's to answer, and it may not.
+                if (clearToken && !isDirectRootAlive()) {
+                    synchronized (directRootLock) {
+                        if (activeLaunchGen == myLaunchGen) {
                             expectedToken = "";
                         }
                     }
                 }
             }
         }, "idroid-direct-root").start();
+    }
+
+    static int drainAndWait(java.lang.Process p, Consumer<String> outputLogger) throws InterruptedException {
+        ByteArrayOutputStream preview = new ByteArrayOutputStream();
+        InputStream in = p.getInputStream();
+        Thread drainer = new Thread(() -> {
+            byte[] buf = new byte[4096];
+            try {
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    synchronized (preview) {
+                        int room = MAX_OUTPUT_LOG_BYTES - preview.size();
+                        if (room > 0) {
+                            preview.write(buf, 0, Math.min(n, room));
+                        }
+                    }
+                }
+            } catch (IOException ignored) {
+            }
+        }, "idroid-direct-root-out");
+        drainer.setDaemon(true);
+        drainer.start();
+        boolean waited = false;
+        try {
+            int exitCode = p.waitFor();
+            waited = true;
+            return exitCode;
+        } finally {
+            if (waited) {
+                try {
+                    drainer.join(DRAIN_JOIN_MS);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            closeProcessStreams(p);
+            if (outputLogger != null) {
+                String text;
+                synchronized (preview) {
+                    text = preview.size() > 0
+                            ? new String(preview.toByteArray(), StandardCharsets.UTF_8).trim()
+                            : "";
+                }
+                if (!text.isEmpty()) {
+                    outputLogger.accept(text);
+                }
+            }
+        }
+    }
+
+    static void closeProcessStreams(java.lang.Process p) {
+        closeQuietly(p.getInputStream());
+        closeQuietly(p.getOutputStream());
+        closeQuietly(p.getErrorStream());
+    }
+
+    private static void closeQuietly(Closeable c) {
+        if (c == null) return;
+        try {
+            c.close();
+        } catch (IOException ignored) {
+        }
     }
 
     private static void shutdownServerBinder(IBinder b) {

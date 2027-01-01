@@ -2,6 +2,8 @@
 
 package dev.idroid.panel;
 
+import java.util.List;
+
 /** First usable Camera2 source for each guest lens, in Android's enumeration order. */
 final class CameraSelection<T> {
     enum Request { INVENTORY, FRONT, BACK, WIDE, PREFER_WIDE }
@@ -48,6 +50,58 @@ final class CameraSelection<T> {
         }
     }
 
+    // Native stops on the active rear source. The same focal length on two
+    // different sensors need not give the same field of view.
+    static final class Lens {
+        final String id;
+        final float factor;
+        final float closestDiopters;
+        final boolean standalone;
+        final boolean hasFlash;
+
+        Lens(String id, float factor, float closestDiopters, boolean standalone, boolean hasFlash) {
+            this.id = id;
+            this.factor = factor;
+            this.closestDiopters = closestDiopters;
+            this.standalone = standalone;
+            this.hasFlash = hasFlash;
+        }
+    }
+
+    static float relativeField(float focal, float width, float height) {
+        if (!(focal > 0 && width > 0 && height > 0)
+                || !Float.isFinite(focal) || !Float.isFinite(width) || !Float.isFinite(height)) return 0;
+        return focal / Math.max(width, height);
+    }
+
+    static float maximum(List<Lens> lenses) {
+        float max = 1;
+        for (Lens lens : lenses) max = Math.max(max, lens.factor);
+        return max;
+    }
+
+    // The guest can crop a wider frame, but cannot recover pixels outside a
+    // telephoto frame. Switch up only at the native factor. Allow a small
+    // dead band on the way back to avoid reopening on slider jitter.
+    // null denotes the original source, including the ultra-wide baseline.
+    static Lens selectLens(List<Lens> lenses, float requested, Lens active, float focusDiopters) {
+        return selectLens(lenses, requested, active, focusDiopters, false);
+    }
+
+    static Lens selectLens(List<Lens> lenses, float requested, Lens active, float focusDiopters,
+                           boolean requireFlash) {
+        if (!Float.isFinite(requested) || requested <= 1) return null;
+        Lens best = null;
+        for (Lens lens : lenses) {
+            if (requireFlash && !lens.hasFlash) continue;
+            if (lens.closestDiopters > 0 && focusDiopters > lens.closestDiopters * 1.1f) continue;
+            float threshold = lens == active ? lens.factor * 0.98f : lens.factor;
+            if (requested >= threshold && (best == null || lens.factor > best.factor))
+                best = lens;
+        }
+        return best;
+    }
+
     /**
      * Translates a guest zoom factor (>= 1x) relative to the selected Camera2 source's
      * baseline ratio (e.g., 0.6x for ultra-wide or 1.0x for main wide), clamped to the
@@ -64,8 +118,7 @@ final class CameraSelection<T> {
     }
 
     /**
-     * Maximum guest zoom factor (relative to the source's baseline ratio) that Camera2 can
-     * satisfy optically/in-hardware. Returns 1.0f when Camera2 zoom is unavailable.
+     * Legacy mode 10 accepts the whole Camera2 range, including digital zoom.
      */
     static float maxGuestZoom(Float baseZoom, Float minZoom, Float maxZoom) {
         if (minZoom == null || maxZoom == null || maxZoom < minZoom || maxZoom <= 0f) return 1.0f;

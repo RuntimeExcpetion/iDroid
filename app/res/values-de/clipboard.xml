@@ -9,5 +9,4 @@
     <string name="clip_long">Text überschreitet 4087 UTF-8-Bytes</string>
     <string name="clip_long_mac">Text überschreitet 65.534 UTF-8-Bytes</string>
     <string name="clip_title">Zwischenablage</string>
-    <string name="clip_detail">Überträgt Klartext über iDroid Assistant</string>
 </resources>

@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="vision_gpu_required">visionOS tüm ekranı çizebilen bir Vulkan sürücüsü gerektirir. Ayarlar\'da başka bir GPU sürücüsü deneyin. CPU ile işleme kullanılamıyor.</string>
+    <string name="vision_intro">1920 × 1080 çözünürlükte deneysel tek ekran. Seçmek için dokunun veya tıklayın, kaydırmak için sürükleyin, yakınlaştırmak ve gezinmek için iki parmağınızı kullanın. Sağdaki düğmeler Ana Ekran\'ı açar, yakınlaştırmayı değiştirir, ekranı döndürür ve kompakt bir klavye gösterir.</string>
+    <string name="vision_prepare_failed">visionOS 27.2.1 (24N124) hazırlanamadı. Yazılımı ve hazırlama günlüklerini denetleyin.</string>
+    <string name="vision_home">Ana Ekran</string>
+    <string name="vision_home_hint">Ana Ekran simgeleri göründüğünde bir uygulamaya dokunun. İlk sahnenin çizilmesi biraz sürebilir.</string>
+    <string name="vision_zoom">Yakınlaştır veya ekrana sığdır</string>
+    <string name="vision_rotate">Android ekranını döndür</string>
+    <string name="vision_keys">Kompakt klavyeyi göster</string>
+    <string name="vision_hide_keys">Kompakt klavyeyi gizle</string>
+    <string name="vision_space">Boşluk</string>
+    <string name="vision_keys_busy">Kullanılabilir klavye yuvası yok. Ekran bağlıyken yeniden deneyin veya harici bir klavyenin bağlantısını kesin.</string>
+    <string name="vision_wait">visionOS ekranı bekleniyor</string>
+    <string name="vision_wait_detail">İlk açılış birkaç dakika sürebilir. Ekran boş kalırsa açılış ve GPU günlüklerini denetleyin.</string>
+</resources>

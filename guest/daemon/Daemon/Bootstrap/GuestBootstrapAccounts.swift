@@ -12,9 +12,18 @@ struct GuestBootstrapAccounts {
         case current
         /// A database was never made.
         case incomplete
-        /// A database is older than master.passwd, and may have the passwords
-        /// from before a change.
+        /// A database is older than master.passwd, or passwd disagrees with
+        /// master.passwd on account fields, so the databases may be stale.
         case outdated
+    }
+
+    private struct Entry: Equatable {
+        let name: String
+        let uid: UInt32
+        let gid: UInt32
+        let gecos: String
+        let home: String
+        let shell: String
     }
 
     private static let databases = ["pwd.db", "spwd.db"]
@@ -30,7 +39,10 @@ struct GuestBootstrapAccounts {
         if made.contains(where: { $0.map { Self.earlier($0, master) } ?? false }) {
             return .outdated
         }
-        return made.contains { $0 == nil } ? .incomplete : .current
+        if made.contains(where: { $0 == nil }) {
+            return .incomplete
+        }
+        return entriesMatch() ? .current : .outdated
     }
 
     /// Runs pwd_mkdb, and gives the databases the time of the master.passwd it
@@ -55,6 +67,82 @@ struct GuestBootstrapAccounts {
 
     private static func earlier(_ a: timespec, _ b: timespec) -> Bool {
         (a.tv_sec, a.tv_nsec) < (b.tv_sec, b.tv_nsec)
+    }
+
+    /// Compares the six fields `pwd_mkdb -p` copies from `master.passwd` into
+    /// `passwd` (skipping the password field, comments, and blank lines).
+    /// Catches drift written while the guest clock lagged behind existing
+    /// databases without linking Berkeley DB.
+    private func entriesMatch() -> Bool {
+        guard let masterData = try? Data(contentsOf: URL(fileURLWithPath: etc + "master.passwd")),
+              let masterText = String(bytes: masterData, encoding: .isoLatin1)
+        else {
+            return false
+        }
+        let masterEntries = Self.parseMaster(masterText)
+        guard let passwdData = try? Data(contentsOf: URL(fileURLWithPath: etc + "passwd")),
+              let passwdText = String(bytes: passwdData, encoding: .isoLatin1)
+        else {
+            return masterEntries.isEmpty
+        }
+        return masterEntries == Self.parsePasswd(passwdText)
+    }
+
+    private static func parseMaster(_ text: String) -> [Entry] {
+        accountLines(in: text).compactMap { line in
+            let fields = line.components(separatedBy: ":")
+            guard fields.count == 10,
+                  let uid = parseID(fields[2]),
+                  let gid = parseID(fields[3])
+            else { return nil }
+            return Entry(
+                name: fields[0],
+                uid: uid,
+                gid: gid,
+                gecos: fields[7],
+                home: fields[8],
+                shell: fields[9]
+            )
+        }
+    }
+
+    private static func parsePasswd(_ text: String) -> [Entry] {
+        accountLines(in: text).compactMap { line in
+            let fields = line.components(separatedBy: ":")
+            guard fields.count == 7,
+                  let uid = parseID(fields[2]),
+                  let gid = parseID(fields[3])
+            else { return nil }
+            return Entry(
+                name: fields[0],
+                uid: uid,
+                gid: gid,
+                gecos: fields[4],
+                home: fields[5],
+                shell: fields[6]
+            )
+        }
+    }
+
+    private static func accountLines(in text: String) -> [String] {
+        text.components(separatedBy: "\n").compactMap { raw in
+            let line = raw.hasSuffix("\r") ? String(raw.dropLast()) : raw
+            guard !line.isEmpty, !line.hasPrefix("#") else { return nil }
+            return line
+        }
+    }
+
+    private static func parseID(_ text: String) -> UInt32? {
+        if text.isEmpty {
+            return 0
+        }
+        if let unsigned = UInt32(text) {
+            return unsigned
+        }
+        if let signed = Int32(text) {
+            return UInt32(bitPattern: signed)
+        }
+        return nil
     }
 
     private func modified(_ name: String) throws -> timespec? {

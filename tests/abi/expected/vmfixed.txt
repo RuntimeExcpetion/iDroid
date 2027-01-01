@@ -1,0 +1,14 @@
+low fixed: kr=1 unchanged=1
+low MAP_FIXED: errno=12
+shared MAP_FIXED: errno=12
+missing sharing mode: errno=22
+fixed JIT: errno=22
+last page below 4 GiB: errno=12
+unaligned address: errno=22
+unaligned offset: errno=22
+negative offset: errno=22
+empty mapping: errno=22
+low hint: mapped=1 at or above 4 GiB=1
+occupied fixed: kr=3
+free fixed: kr=0 exact=1
+end: reached

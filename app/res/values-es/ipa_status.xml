@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="ipa_history">Historial de instalación de IPA</string>
-    <string name="ipa_history_detail">Progreso, registro y resultados de la restauración</string>
     <string name="ipa_status_error">No se puede guardar el estado de la instalación.</string>
     <string name="ipa_none">Aún no hay instalaciones en este entorno.</string>
     <string name="ipa_note">El registro no comprueba que la app se abra por primera vez. Puedes cerrar este panel mientras continúa la instalación.</string>

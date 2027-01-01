@@ -626,6 +626,17 @@ uint64_t align(uint64_t v, uint64_t a) { return (v + a - 1) / a * a; }
 // IOSurface's own alignment of the rows and plane offsets it works out.
 constexpr uint64_t kRowAlign = 64;
 
+uint64_t rt_tail_bytes(uint64_t width, uint64_t height, const gpu::SurfacePlaneLayout& pl) {
+  if (!pl.rt_tile_bytes || !width || !height) return 0;
+  const uint64_t tx = (width + 127) / 128;
+  const uint64_t ty = (height + 63) / 64;
+  uint64_t tiles, bytes, total;
+  if (__builtin_mul_overflow(tx, ty, &tiles)) return 0;
+  if (__builtin_mul_overflow(tiles, uint64_t{pl.rt_tile_bytes}, &bytes)) return 0;
+  if (__builtin_add_overflow(bytes, uint64_t{pl.rt_header_bytes}, &total)) return 0;
+  return total;
+}
+
 // IOSurface reports dimensions in pixels, even when one element stores a tile. A stride left out
 // is the row's bytes rounded up to `row_align`. `bytes_known`: the element's bytes are the
 // creator's or its format's, not a guess. `extent` is what full rows of the stride take, which a
@@ -680,6 +691,7 @@ uint16_t plane_format_bpe(uint32_t format, uint32_t plane) {
 // Validates and derives one plane's stride, base/offset, and backing size, accounting for
 // extended border pixels around the visible width x height region.
 bool layout_plane(Plane& pl, uint32_t pixel_format, uint32_t plane_index, uint64_t row_align,
+                  const gpu::SurfacePlaneLayout& host_pl, bool use_host_pl,
                   uint64_t at, bool first, uint64_t& plane_end, uint64_t& plane_backed) {
   if (!pl.element_width) pl.element_width = 1;
   if (!pl.element_height) pl.element_height = 1;
@@ -729,6 +741,8 @@ bool layout_plane(Plane& pl, uint32_t pixel_format, uint32_t plane_index, uint64
   if (pl.ext_left && left_bytes >= stride) return false;
   if (__builtin_add_overflow(top_bytes, left_bytes, &top_lead)) return false;
 
+  const uint64_t plane_align = std::max<uint64_t>(row_align, host_pl.alignment);
+  const uint64_t size_align = std::max<uint64_t>(row_align, host_pl.size_alignment);
   const bool offset_given = pl.has_offset || pl.offset != 0;
   if (pl.has_base) {
     if (!offset_given) {
@@ -740,8 +754,8 @@ bool layout_plane(Plane& pl, uint32_t pixel_format, uint32_t plane_index, uint64
     if (pl.offset < top_lead) return false;
     pl.base = pl.offset - top_lead;
   } else {
-    if (!first && at > UINT64_MAX - (row_align - 1)) return false;
-    pl.base = first ? 0 : align(at, row_align);
+    if (!first && at > UINT64_MAX - (plane_align - 1)) return false;
+    pl.base = first ? 0 : align(at, plane_align);
     if (__builtin_add_overflow(pl.base, top_lead, &pl.offset)) return false;
   }
   const uint64_t lead = pl.offset - pl.base;
@@ -753,7 +767,15 @@ bool layout_plane(Plane& pl, uint32_t pixel_format, uint32_t plane_index, uint64
   if (!pl.size) {
     const uint64_t extra_lead = lead - top_lead;
     if (extra_lead > UINT64_MAX - total_extent) return false;
-    pl.size = total_extent + extra_lead;
+    if (use_host_pl) {
+      const uint64_t tail = rt_tail_bytes(total_w, total_h, host_pl);
+      uint64_t raw_size;
+      if (__builtin_add_overflow(total_extent + extra_lead, tail, &raw_size)) return false;
+      if (raw_size > UINT64_MAX - (size_align - 1)) return false;
+      pl.size = align(raw_size, size_align);
+    } else {
+      pl.size = total_extent + extra_lead;
+    }
   } else {
     const uint64_t min_total_extent = total_rows ? (total_rows - 1) * stride + total_row_bytes : 0;
     if (pl.size < min_total_extent) return false;
@@ -1307,8 +1329,8 @@ bool planes_overlap(const Props& p, const uint64_t (&backed_end)[4]) {
   return false;
 }
 
-// layout() with the strides and plane offsets it derives aligned to `row_align`.
-bool layout_at(Props& p, uint64_t row_align) {
+// layout() with the strides and plane offsets it derives aligned to `row_align` and `host_pl`.
+bool layout_at(Props& p, uint64_t row_align, const gpu::SurfacePlaneLayout& host_pl, bool use_host_pl) {
   compress_normalize(p);
   if (!p.pixel_format && !p.bytes_per_element && !p.plane_count && !p.alloc_size) p.pixel_format = 0x42475241;  // BGRA
   if (!p.element_width) p.element_width = 1;
@@ -1329,7 +1351,7 @@ bool layout_at(Props& p, uint64_t row_align) {
     uint64_t backed_end[4]{};
     for (uint32_t i = 0; i < p.plane_count; ++i) {
       uint64_t plane_end, plane_backed;
-      if (!layout_plane(p.planes[i], p.pixel_format, i, row_align, next_at, i == 0, plane_end, plane_backed))
+      if (!layout_plane(p.planes[i], p.pixel_format, i, row_align, host_pl, use_host_pl, next_at, i == 0, plane_end, plane_backed))
         return false;
       backed_end[i] = plane_backed;
       min_alloc = std::max(min_alloc, plane_end);
@@ -1378,14 +1400,19 @@ bool layout_at(Props& p, uint64_t row_align) {
 bool layout(Props& p) {
   const Props asked = p;
   const uint64_t host = gpu::surface_row_alignment();
-  if (host > kRowAlign) {
+  const gpu::SurfacePlaneLayout host_pl = gpu::surface_plane_layout();
+  const gpu::SurfacePlaneLayout plain{kRowAlign, kRowAlign, 0, 0};
+  const bool need_host = host > kRowAlign || host_pl.alignment > kRowAlign ||
+                         host_pl.size_alignment > kRowAlign || host_pl.rt_tile_bytes != 0 ||
+                         host_pl.rt_header_bytes != 0;
+  if (need_host) {
     Props wide = p;
-    if (layout_at(wide, host)) {
+    if (layout_at(wide, host, host_pl, true)) {
       p = wide;
       return true;
     }
   }
-  if (layout_at(p, kRowAlign)) return true;
+  if (layout_at(p, kRowAlign, plain, false)) return true;
   // A video surface whose creator's plane geometry does not lay out: IOSurface's own two
   // planes for the format back it instead, and the reply tells the creator the layout it got.
   // The creator's size still has to hold them (layout_at checks it), so a short one is
@@ -1402,7 +1429,7 @@ bool layout(Props& p) {
   derived.bytes_per_element = 0;
   derived.offset = 0;
   for (Plane& pl : derived.planes) pl = {};
-  if (!layout_at(derived, kRowAlign)) return false;
+  if (!layout_at(derived, kRowAlign, plain, false)) return false;
   p = derived;
   return true;
 }
@@ -1655,7 +1682,13 @@ int32_t method(uint32_t selector, const std::vector<uint64_t>& in, const std::st
       uint64_t rid = 0x100001000ull + id;
       memcpy(reinterpret_cast<void*>(l.addr + kStRegistryId), &rid, 8);
       *reinterpret_cast<uint8_t*>(l.addr + kStDisplayable) = 1;
+      // QuartzCore's HDRProcessorRun and other callers pass IOSurfaceCopyAllValues directly to
+      // CFDictionaryGetValue without a NULL check; real XNU always returns a non-NULL dictionary
+      // (at minimum an empty 8-byte OSSerializeBinary dict), whereas IOSurfaceClientCopyAllValues
+      // returns NULL whenever kStAttachSize is 0.
       word(l, kStSeed)->store(1);
+      word(l, kStAttachSeed)->store(1);
+      word(l, kStAttachSize)->store(8);
       // reims-vgpu's rgfxNewShareToken stores the device registry ID in
       // the creation dictionary. MTLSharedTextureHandle reads both forms.
       // Do not create an attachment file for ordinary pixel surfaces.
@@ -1692,8 +1725,11 @@ int32_t method(uint32_t selector, const std::vector<uint64_t>& in, const std::st
       // The alignment masks of plane offsets and row strides, as layout() works them out: 64 bytes,
       // or the GPU host's linear images' alignment where it is more (gpu::surface_row_alignment),
       // as reims-vgpu's guest kext updates IOSurfaceRoot's limits with it.
-      const uint32_t mask = gpu::surface_row_alignment() - 1;
-      uint32_t align_masks[2] = {mask, mask};
+      const uint32_t row_align = gpu::surface_row_alignment();
+      const gpu::SurfacePlaneLayout host_pl = gpu::surface_plane_layout();
+      const uint32_t off_mask = static_cast<uint32_t>(std::max(row_align, host_pl.alignment) - 1);
+      const uint32_t row_mask = row_align - 1;
+      uint32_t align_masks[2] = {off_mask, row_mask};
       memcpy(struct_out.data(), align_masks, sizeof align_masks);
       uint64_t v[3] = {16384ull * 16, 16384, 16384};
       memcpy(struct_out.data() + 8, v, sizeof v);
@@ -1820,7 +1856,7 @@ int32_t method(uint32_t selector, const std::vector<uint64_t>& in, const std::st
                                        [&](const KvEntry& e) { return e.key == key; }),
                         entries.end());
         }
-        uint32_t dict_size = 0;
+        uint32_t dict_size = 8;  // 8B empty OSSerializeBinary dict so CopyAllValues never returns NULL
         if (!entries.empty()) {
           std::vector<uint8_t> dict_blob;
           oss_build_dict(entries, dict_blob);

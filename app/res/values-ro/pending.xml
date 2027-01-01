@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <plurals name="settings_waiting">
+        <item quantity="one">%1$d modificare în așteptare</item>
+        <item quantity="few">%1$d modificări în așteptare</item>
+        <item quantity="other">%1$d de modificări în așteptare</item>
+    </plurals>
+    <string name="settings_waiting_detail">Are efect după repornirea iOS</string>
+    <string name="settings_waiting_restart">Repornește</string>
+    <string name="settings_waiting_restart_detail">Aplicațiile deschise în %1$s se vor închide, iar ce nu este salvat în ele se pierde.</string>
+    <string name="phone_points_short">%1$d pt</string>
+</resources>

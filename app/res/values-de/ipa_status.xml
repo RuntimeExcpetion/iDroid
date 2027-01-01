@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="ipa_history">Verlauf der IPA-Installationen</string>
-    <string name="ipa_history_detail">Fortschritt, Registrierung und Ergebnisse von Rollbacks</string>
     <string name="ipa_status_error">Der Installationsstatus konnte nicht gespeichert werden.</string>
     <string name="ipa_none">Noch keine Installationen in dieser Umgebung.</string>
     <string name="ipa_note">Die Registrierung prüft nicht den ersten Start. Du kannst dieses Panel schließen, während die Installation weiterläuft.</string>

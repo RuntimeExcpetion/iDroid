@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="phone_points_short">%1$d pt</string>
+    <plurals name="settings_waiting">
+        <item quantity="other">변경 사항 %1$d개 대기 중</item>
+    </plurals>
+    <string name="settings_waiting_detail">iOS를 다시 시작하면 적용됩니다</string>
+    <string name="settings_waiting_restart">다시 시작</string>
+    <string name="settings_waiting_restart_detail">%1$s에서 실행 중인 앱이 닫히고, 저장하지 않은 작업은 사라집니다.</string>
+</resources>

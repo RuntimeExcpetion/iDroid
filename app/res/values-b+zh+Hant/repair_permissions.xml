@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="repair_perms">修復權限</string>
+    <string name="repair_perms_detail">登入卡住或 App 無法儲存登入資訊時，用來還原鑰匙圈（Keychain）和 trustd 資料庫遺失的擁有者資訊。</string>
+    <string name="repair_perms_confirm_message">這會補回已驗證的鑰匙圈（Keychain）和 trustd 資料庫檔案遺失的擁有者資訊，並檢查系統目錄的權限。現有的擁有者設定、App 和資料都會保留。修復期間 iOS 會停止執行，完成後可以再重新啟動。</string>
+    <string name="repair_perms_action">修復</string>
+    <string name="repair_perms_running">正在修復權限…</string>
+    <string name="repair_perms_done_updated">權限已修復（更新了 %1$d 項）。</string>
+    <string name="repair_perms_done_updated_skipped">權限已修復（更新 %1$d 項，保留 %2$d 項現有或自訂設定）。</string>
+    <string name="repair_perms_done_skipped">沒有需要變更的項目（保留了 %1$d 項現有或自訂設定）。</string>
+    <string name="repair_perms_done_clean">沒有需要修復的權限。</string>
+    <string name="repair_perms_failed">無法修復權限：%1$s</string>
+    <string name="repair_perms_restart">立即重新啟動</string>
+    <string name="repair_perms_later">稍後</string>
+</resources>

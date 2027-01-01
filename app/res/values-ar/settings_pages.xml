@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">مسموح</string>
+    <string name="permission_denied">غير مسموح</string>
+    <string name="settings_rooms_detail">أشرطة سوداء تُترك لـ Android، فيلتقط عددًا أقل من عمليات السحب والنقر الموجَّهة إلى iOS.</string>
+    <string name="settings_audio_effects_detail">يمرّر الصوت عبر خلّاط Android لاستخدام مؤثرات مثل Dolby Atmos. أوقف هذا الخيار إذا لم يعد الاهتزاز متزامنًا مع نغمة الرنين.</string>
+    <string name="settings_privilege_detail">باستخدام Shizuku أو الروت، يمكن لنظام iOS البحث عن شبكات Wi-Fi دون قيود Android.</string>
+    <string name="settings_mac_keyboard_ways">عند إيقاف كليهما، لا يمكن فتح لوحة المفاتيح على الشاشة.</string>
+    <string name="settings_logs_privacy">قد تحتوي السجلات على تفاصيل الجهاز وأسماء الملفات وتقارير الأعطال. تحقّق من خلوّها من المعلومات الشخصية قبل نشرها علنًا.</string>
+    <string name="settings_packages_none">غير مثبَّت</string>
+    <string name="mac_desktop_computer">الحاسوب</string>
+</resources>

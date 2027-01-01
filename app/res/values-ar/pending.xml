@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="phone_points_short">%1$d نقطة</string>
+    <plurals name="settings_waiting">
+        <item quantity="zero">لا تغييرات بانتظار التطبيق</item>
+        <item quantity="one">تغيير واحد بانتظار التطبيق</item>
+        <item quantity="two">تغييران بانتظار التطبيق</item>
+        <item quantity="few">%1$d تغييرات بانتظار التطبيق</item>
+        <item quantity="many">%1$d تغييرًا بانتظار التطبيق</item>
+        <item quantity="other">%1$d تغيير بانتظار التطبيق</item>
+    </plurals>
+    <string name="settings_waiting_detail">يسري بعد إعادة تشغيل iOS</string>
+    <string name="settings_waiting_restart">إعادة التشغيل</string>
+    <string name="settings_waiting_restart_detail">ستُغلق التطبيقات العاملة في %1$s ويضيع العمل غير المحفوظ فيها.</string>
+</resources>

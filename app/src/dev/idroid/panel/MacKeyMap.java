@@ -130,6 +130,23 @@ final class MacKeyMap {
             });
         }
 
+        /** Moves here all that `from` has of each keyboard that holds either key there. */
+        void takeKeyboardsHolding(HeldKeys from, int key, int orKey) {
+            from.devices.entrySet().removeIf(held -> {
+                BitSet keys = held.getValue();
+                if (!keys.get(key) && !keys.get(orKey)) return false;
+                keys.stream().forEach(usage -> press(held.getKey(), usage));
+                return true;
+            });
+        }
+
+        /** Forgets every hold, telling each with its keyboard. */
+        void drain(java.util.function.BiConsumer<Integer, Integer> each) {
+            Map<Integer, BitSet> held = new HashMap<>(devices);
+            devices.clear();
+            held.forEach((device, keys) -> keys.stream().forEach(key -> each.accept(device, key)));
+        }
+
         BitSet clear() {
             BitSet released = new BitSet();
             for (BitSet keys : devices.values()) released.or(keys);
@@ -149,6 +166,14 @@ final class MacKeyMap {
     // Cyrillic) and multi-character IME commits are never a single shortcut.
     static boolean canTypeShortcut(CharSequence text) {
         return text.length() == 1 && text.charAt(0) < 128 && charKey(text.charAt(0)) != 0;
+    }
+
+    // Direct key input needs a mapping for every character before sending the first one.
+    // Check CR and LF separately here. The send loop folds CRLF into one Return.
+    static boolean canTypeKeys(CharSequence text) {
+        for (int i = 0; i < text.length(); i++)
+            if (charKey(text.charAt(i)) == 0) return false;
+        return true;
     }
 
     static boolean canTypeText(CharSequence text) {

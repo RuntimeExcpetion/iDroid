@@ -521,3 +521,50 @@ func TestArchiveHardening(t *testing.T) {
 		}
 	}
 }
+
+func TestPBZReaderCloseWaitsForDecoders(t *testing.T) {
+	var stream []byte
+	var head [12]byte
+	copy(head[:3], "pbz")
+	head[3] = 'm'
+	stream = append(stream, head[:]...)
+	var bh [16]byte
+	binary.BigEndian.PutUint64(bh[:8], 8)
+	binary.BigEndian.PutUint64(bh[8:], 4)
+	stream = append(stream, bh[:]...)
+	stream = append(stream, 1, 2, 3, 4)
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var finished atomic.Bool
+	r, err := newPBZReader(bytes.NewReader(stream), func(algo byte, dst, src []byte) error {
+		close(started)
+		<-release
+		time.Sleep(50 * time.Millisecond)
+		finished.Store(true)
+		copy(dst, src)
+		return nil
+	}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-started
+
+	closed := make(chan struct{})
+	go func() {
+		r.Close()
+		close(closed)
+	}()
+
+	select {
+	case <-closed:
+		close(release)
+		t.Fatal("pbzReader.Close returned while block decoder goroutine was still running")
+	case <-time.After(30 * time.Millisecond):
+	}
+	close(release)
+	<-closed
+	if !finished.Load() {
+		t.Fatal("pbzReader.Close returned before block decoder finished")
+	}
+}

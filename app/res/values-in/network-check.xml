@@ -1,10 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="net_lan">Jaringan lokal</string>
-    <string name="net_lan_on">Diizinkan · Kelola akses di Pengaturan Android</string>
-    <string name="net_lan_off">Izinkan aplikasi sistem tamu terhubung ke perangkat di jaringan lokal Anda</string>
     <string name="net_check">Diagnostik jaringan</string>
-    <string name="net_check_detail">Periksa konektivitas Android serta DNS dan HTTPS sistem tamu</string>
     <string name="net_host">Android · %s</string>
     <string name="net_validated">Internet terverifikasi</string>
     <string name="net_unverified">Internet belum terverifikasi</string>

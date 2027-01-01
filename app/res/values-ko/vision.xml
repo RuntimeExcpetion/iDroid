@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="vision_gpu_required">visionOS는 화면 전체를 그릴 수 있는 Vulkan 드라이버가 필요합니다. 설정에서 다른 GPU 드라이버를 선택해 보세요. CPU 렌더링은 사용할 수 없습니다.</string>
+    <string name="vision_intro">1920 × 1080 실험용 단일 디스플레이입니다. 선택하려면 탭하거나 클릭하고, 스크롤하려면 끌고, 확대와 이동에는 두 손가락을 사용하세요. 오른쪽 버튼은 홈 열기, 확대 전환, 디스플레이 회전, 간단한 키보드 표시를 합니다.</string>
+    <string name="vision_prepare_failed">visionOS 27.2.1 (24N124)을 준비하지 못했습니다. 펌웨어와 준비 로그를 확인하세요.</string>
+    <string name="vision_home">홈</string>
+    <string name="vision_home_hint">홈 아이콘이 나타나면 앱을 탭하세요. 첫 장면은 그리는 데 잠시 걸릴 수 있습니다.</string>
+    <string name="vision_zoom">디스플레이 확대 또는 화면에 맞추기</string>
+    <string name="vision_rotate">Android 디스플레이 회전</string>
+    <string name="vision_keys">간단한 키보드 표시</string>
+    <string name="vision_hide_keys">간단한 키보드 숨기기</string>
+    <string name="vision_space">스페이스</string>
+    <string name="vision_keys_busy">사용할 수 있는 키보드 자리가 없습니다. 디스플레이가 연결된 뒤 다시 시도하거나 외부 키보드를 분리하세요.</string>
+    <string name="vision_wait">visionOS 디스플레이를 기다리는 중</string>
+    <string name="vision_wait_detail">첫 부팅은 몇 분 걸릴 수 있습니다. 화면이 계속 비어 있으면 부팅 로그와 GPU 로그를 확인하세요.</string>
+</resources>

@@ -131,6 +131,18 @@ public final class MacKeyMapTest {
         released = keys.clear();
         check(released.cardinality() == 2 && released.get(ctrl) && released.get(letter) && keys.isEmpty(),
                 "focus loss releases all held keys");
+        check(keys.press(2, ctrl) && keys.press(3, alt) && !keys.press(3, ctrl), "holds on two keyboards");
+        java.util.Set<String> told = new java.util.TreeSet<>();
+        keys.drain((device, key) -> told.add(device + ":" + key));
+        check(told.equals(new java.util.HashSet<>(java.util.Arrays.asList("2:" + ctrl, "3:" + ctrl, "3:" + alt)))
+                && keys.isEmpty(), "draining names each hold's keyboard");
+        int command = MacKeyMap.HID_RGUI;
+        MacKeyMap.HeldKeys recovered = new MacKeyMap.HeldKeys();
+        check(keys.press(2, command) && keys.press(2, ctrl) && keys.press(3, alt), "canceled on two keyboards");
+        recovered.takeKeyboardsHolding(keys, MacKeyMap.HID_LGUI, command);
+        check(recovered.pressedBy(2, command) && recovered.pressedBy(2, ctrl) && !recovered.get(alt),
+                "the recovered chord is one keyboard's");
+        check(keys.pressedBy(3, alt) && !keys.get(command) && !keys.get(ctrl), "the other's still waits");
     }
 
     private static void testOneShotCommand() {

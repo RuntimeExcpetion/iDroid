@@ -217,6 +217,17 @@ function triageComment(id, { state = 'done', created_at = '2026-12-14T00:30:00Z'
     return comment('github-actions[bot]', `Earlier triage.\n\n${marker(id, state)}\n*iDroid Bot*`, { created_at });
 }
 
+test('What happens keeps Markdown headings up to the Logs field', () => {
+    const what = '### Description\n\nThe app exits.\n\n### Logs from the app\n\nNo window appeared.';
+    const body = FORM(LOG_URL).replace('The screen freezes about 20 seconds after the Home Screen.', what);
+    const fields = parseFields(body);
+    assert.equal(fields.what, what);
+    assert.equal(fields.logs, LOG_URL);
+    assert.equal(parseFields('### What happens\r\nA\r\n### 问题描述\r\nB\r\n### Logs\r\n_No response_').what,
+        'A\r\n### 问题描述\r\nB');
+    assert.equal(parseFields('### What happens\n' + what).what, what);
+});
+
 test('reads the issue form, with "_No response_" as no answer', () => {
     const fields = parseFields(FORM('_No response_'));
     assert.equal(fields.version, '0.7.1');
@@ -225,6 +236,17 @@ test('reads the issue form, with "_No response_" as no answer', () => {
     assert.equal(fields.what, 'The screen freezes about 20 seconds after the Home Screen.');
     assert.equal(fields.logs, null);
     assert.deepEqual(parseFields('just text'), { version: null, device: null, stage: null, what: null, logs: null });
+});
+
+test('an unexpected first-run check failure keeps its stage and logs in triage', () => {
+    const body = FORM()
+        .replace('### App version', '- [X] I read the known issues and searched the issues, closed ones too.\n'
+            + '- [X] The first-run checks passed, or a check itself failed unexpectedly on supported hardware (I describe which check and include its logs below).\n\n### App version')
+        .replace('After the Home Screen shows', 'First-run device checks')
+        .replace('The screen freezes about 20 seconds after the Home Screen.', 'The GPU probe fails to start on supported hardware.');
+    assert.equal(parseFields(body).stage, 'First-run device checks');
+    assert.equal(parseFields(body).what, 'The GPU probe fails to start on supported hardware.');
+    assert.deepEqual(attachments(issue(1700, { body }), []), [LOG_URL]);
 });
 
 test('split uploads keep kernel and Android logs within the five attachment limit', () => {
@@ -631,6 +653,95 @@ test('a snapshot the model changed is refused or found stale', async t => {
     assert.deepEqual(forged.state.posts, []);
 });
 
+test('diagnostic URLs in inline commands stay copyable alongside prose links', () => {
+    const commands = 'Run `curl -I https://192.0.2.1` and `curl -I https://example.com`.';
+    assert.equal(sanitize(commands + ' See https://example.org for details.', 'tiann/iDroid'),
+        commands + ' See ``https://example.org`` for details.');
+    const nested = "Try ``echo '`' https://example.org``";
+    assert.equal(sanitize(nested, 'tiann/iDroid'), nested);
+    assert.equal(sanitize('Unclosed `command https://example.org', 'tiann/iDroid'),
+        'Unclosed `command ``https://example.org``');
+    assert.equal(sanitize('Escaped \\`see https://example.org here\\`', 'tiann/iDroid'),
+        'Escaped \\`see ``https://example.org`` here\\`');
+});
+
+test('a fenced command keeps its URL, and quoting resumes after the fence', () => {
+    for (const [open, close] of [['```', '```'], ['```sh', '````'], ['~~~sh', '~~~']]) {
+        const block = [open, 'curl -I https://192.0.2.1', 'curl -I https://example.com', close].join('\r\n');
+        assert.equal(sanitize(block + '\r\nSee www.example.org', 'tiann/iDroid'),
+            block + '\r\nSee ``www.example.org``');
+    }
+    const block = '````sh\n```\n~~~\ncurl -I https://example.org\n````';
+    assert.equal(sanitize(block, 'tiann/iDroid'), block);
+});
+
+test('code fences on list items end before prose outside the list', () => {
+    for (const [open, indent, close] of [
+        ['- Check:\n  ```sh', '\t', '  '], ['-\t```sh', '  \t', '\t'],
+        ['- Check:\n  ```sh\n\t\t```', '\t', '\t'],
+    ]) {
+        const block = open + '\n' + indent + 'curl -I https://example.com\n' + close + '```\n\n';
+        assert.equal(sanitize(block + 'See https://example.org', 'tiann/iDroid'),
+            block + 'See ``https://example.org``');
+    }
+    for (const [prefix, fence] of [['- ', '~~~'], ['12. ', '```']]) {
+        const gap = ' '.repeat(prefix.length);
+        const command = prefix + fence + 'sh\n' + gap + 'curl -I https://example.com';
+        for (const block of [command, command + '\n' + gap + fence]) {
+            assert.equal(sanitize(block + '\n\nSee https://example.org', 'tiann/iDroid'),
+                block + '\n\nSee ``https://example.org``');
+        }
+    }
+});
+
+test('command fences follow the nesting order of lists and quotes', () => {
+    for (const [first, next] of [
+        ['- > ', '  > '], ['> 12. ', '>     '], ['- > - ', '  >   '], ['1. Logs\n   > ', '   > '],
+    ]) {
+        const block = first + '```sh\n' + next + 'curl -I https://example.com\n';
+        const closed = block + next + '```\n' + next;
+        for (const prefix of [closed, block + '\n']) {
+            assert.equal(sanitize(prefix + 'See https://example.org', 'tiann/iDroid'),
+                prefix + 'See ``https://example.org``');
+        }
+    }
+});
+
+test('a multiline code span does not hide the prose URL between two spans', () => {
+    const line = 'Check `network\nstatus` at https://example.org then run `curl -V`.';
+    assert.equal(sanitize(line, 'tiann/iDroid'),
+        'Check `network\nstatus` at ``https://example.org`` then run `curl -V`.');
+    const command = 'Run `curl -I\nhttps://example.com`.';
+    assert.equal(sanitize(command, 'tiann/iDroid'), command);
+    assert.equal(sanitize('`network\n\nSee https://example.org and `curl -V`', 'tiann/iDroid'),
+        '`network\n\nSee ``https://example.org`` and `curl -V`');
+});
+
+test('inline code cannot cross a heading or a thematic break', () => {
+    const prose = 'See https://example.org and run `curl -V`.';
+    const quoted = 'See ``https://example.org`` and run `curl -V`.';
+    for (const title of ['## Error near `', '   ###### Error near `', 'Error near `\n===', 'Error near `\n* * *']) {
+        assert.equal(sanitize(title + '\n' + prose, 'tiann/iDroid'), title + '\n' + quoted);
+    }
+    assert.equal(sanitize('Error near `\n# ' + prose, 'tiann/iDroid'), 'Error near `\n# ' + quoted);
+    const command = '## Try `curl -I https://example.com`';
+    assert.equal(sanitize(command + '\n' + prose, 'tiann/iDroid'), command + '\n' + quoted);
+});
+
+test('a block quote can start a paragraph or contain a fenced command', () => {
+    const prose = 'See https://example.org and run `curl -V`.';
+    const quoted = 'See ``https://example.org`` and run `curl -V`.';
+    for (const prefix of ['Error near `\n> ', '> ## Error near `\n> ', '> Error near `\n>\n> ']) {
+        assert.equal(sanitize(prefix + prose, 'tiann/iDroid'), prefix + quoted);
+    }
+    const block = '> ~~~sh\n> curl -I https://example.com\n';
+    assert.equal(sanitize(block + prose, 'tiann/iDroid'), block + quoted);
+    const continuation = '> Check `network\nstatus` and ';
+    assert.equal(sanitize(continuation + prose, 'tiann/iDroid'), continuation + quoted);
+    const prompt = '> ~~~sh\n> > curl -I https://example.com\n> ~~~\n';
+    assert.equal(sanitize(prompt + prose, 'tiann/iDroid'), prompt + quoted);
+});
+
 test('the reply cannot ping, hide markers, sign, or link elsewhere', () => {
     const text = sanitize([
         'Thanks @tiann and @org/team; mail me at a@b.com.',
@@ -942,6 +1053,59 @@ test('Logs as text counts in the report and in reporter replies without an attac
     assert.deepEqual((await reply.discover()).issues, [1700]);
     const other = harness(t, { issueOverrides: { body: NO_LOGS_BODY }, comments: [comment('someone', gpu)], event });
     assert.deepEqual((await other.discover()).noLogs, [1700]);
+});
+
+test('the snapshot keeps the device and the last complete lines of a long Logs as text paste', async t => {
+    for (const nl of ['\n', '\r\n']) {
+        const device = 'Device: test phone' + nl;
+        const gpu = '--- gpu-probe.log ---' + nl + ('gpu-host: probe ' + 'a'.repeat(100) + nl).repeat(70);
+        const kernel = '--- ikernel.log ---' + nl + ('ikernel: ' + '🟢'.repeat(65) + nl).repeat(90);
+        const end = 'ikernel: guest process ends on signal 11' + nl + 'This was after the update.';
+        const logs = device + gpu + kernel + end;
+        assert.ok(logs.length > 20000);
+        const h = harness(t, {
+            issueOverrides: { body: FORM(logs) },
+            comments: [comment('reporter', logs), comment('someone', logs)],
+        });
+        const snapshot = await h.prepare();
+        assert.equal(snapshot.has_logs, true);
+        assert.equal(snapshot.issue.body, FORM(logs).slice(0, 20000) + `\n[… ${FORM(logs).length - 20000} more characters]`);
+        for (const text of [snapshot.fields.logs, snapshot.comments[0].body]) {
+            assert.ok(text.endsWith(end));
+            assert.ok(text.startsWith(device));
+            assert.ok(text.length <= 8000);
+            const [head, heading, tail] = text.split('[… omitted …]\n');
+            assert.equal(heading, '--- ikernel.log ---' + nl);
+            assert.ok(head.endsWith(nl) && logs.startsWith(head));
+            assert.ok(tail.startsWith('ikernel: ') && logs.endsWith(tail));
+        }
+        assert.equal(snapshot.comments[1].body, logs.slice(0, 8000) + `\n[… ${logs.length - 8000} more characters]`);
+    }
+});
+
+test('the kernel heading appears once when it already fits at either end', async t => {
+    const heading = '--- ikernel.log ---\n';
+    const reply = 'ikernel: end\nikernel: done';
+    const long = 'ikernel: line\n'.repeat(650);
+    const replies = [heading + long + reply, 'gpu-host: probe\n'.repeat(600) + heading + reply];
+    const h = harness(t, { comments: replies.map(body => comment('reporter', body)) });
+    for (const { body } of (await h.prepare()).comments) {
+        assert.equal(body.split(heading).length, 2);
+        assert.ok(body.endsWith(reply));
+        assert.ok(body.length <= 8000);
+    }
+});
+
+test('short log replies, ordinary prose and a single overlong final line use the usual clip', async t => {
+    const prefix = '--- ikernel.log ---\nikernel: one\nikernel: two\n';
+    const exact = prefix.padEnd(8000, 'x');
+    const prose = 'I mentioned --- ikernel.log --- in a sentence.\n'.repeat(200);
+    const long = prefix + 'x'.repeat(9000);
+    const replies = [exact, prose, long, long + '\n'];
+    const h = harness(t, { comments: replies.map(body => comment('reporter', body)) });
+    const snapshot = await h.prepare();
+    assert.deepEqual(snapshot.comments.map(c => c.body), replies.map(body =>
+        body.length <= 8000 ? body : body.slice(0, 8000) + `\n[… ${body.length - 8000} more characters]`));
 });
 
 test('named fenced excerpts count in Logs and reporter replies', async t => {

@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="repair_perms">권한 복구</string>
+    <string name="repair_perms_detail">로그인이 멈추거나 앱이 자격 증명을 저장하지 못하면 Keychain 및 trustd 데이터베이스의 누락된 소유권을 복원합니다.</string>
+    <string name="repair_perms_confirm_message">검증된 Keychain 및 trustd 데이터베이스 파일에서 누락된 게스트 소유권 메타데이터를 복원하고 표준 시스템 디렉터리 모드를 확인합니다. 기존 소유권 재정의, 앱, 사용자 데이터는 유지됩니다. 복구하는 동안 iOS가 중지되며, 이후에 다시 시작할 수 있습니다.</string>
+    <string name="repair_perms_action">복구</string>
+    <string name="repair_perms_running">권한을 복구하는 중…</string>
+    <string name="repair_perms_done_updated">권한을 복구했습니다 (%1$d개 항목 업데이트).</string>
+    <string name="repair_perms_done_updated_skipped">권한을 복구했습니다 (%1$d개 업데이트, 기존 또는 사용자 지정 항목 %2$d개 유지).</string>
+    <string name="repair_perms_done_skipped">해당하는 변경 사항이 없습니다 (기존 또는 사용자 지정 항목 %1$d개 유지).</string>
+    <string name="repair_perms_done_clean">복구할 권한 변경 사항이 없습니다.</string>
+    <string name="repair_perms_failed">권한을 복구하지 못했습니다: %1$s</string>
+    <string name="repair_perms_restart">지금 다시 시작</string>
+    <string name="repair_perms_later">나중에</string>
+</resources>

@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="vision_gpu_required">visionOS cần trình điều khiển Vulkan vẽ được toàn bộ màn hình. Hãy thử trình điều khiển GPU khác trong Cài đặt. Không có kết xuất bằng CPU.</string>
+    <string name="vision_intro">Màn hình đơn thử nghiệm ở 1920 × 1080. Chạm hoặc nhấp để chọn, kéo để cuộn, dùng hai ngón để thu phóng và di chuyển. Các nút bên phải mở Home, bật/tắt thu phóng, xoay màn hình và hiện bàn phím gọn.</string>
+    <string name="vision_prepare_failed">Không chuẩn bị được visionOS 27.2.1 (24N124). Hãy kiểm tra firmware và nhật ký chuẩn bị.</string>
+    <string name="vision_home">Home</string>
+    <string name="vision_home_hint">Chạm một ứng dụng khi các biểu tượng Home hiện ra. Cảnh đầu tiên có thể mất một lúc để vẽ.</string>
+    <string name="vision_zoom">Phóng to hoặc vừa màn hình</string>
+    <string name="vision_rotate">Xoay màn hình Android</string>
+    <string name="vision_keys">Hiện bàn phím gọn</string>
+    <string name="vision_hide_keys">Ẩn bàn phím gọn</string>
+    <string name="vision_space">Dấu cách</string>
+    <string name="vision_keys_busy">Không còn chỗ bàn phím nào trống. Hãy thử lại khi màn hình đã kết nối hoặc rút bàn phím ngoài.</string>
+    <string name="vision_wait">Đang chờ màn hình visionOS</string>
+    <string name="vision_wait_detail">Lần khởi động đầu có thể mất vài phút. Nếu màn hình vẫn trống, hãy kiểm tra nhật ký khởi động và GPU.</string>
+</resources>

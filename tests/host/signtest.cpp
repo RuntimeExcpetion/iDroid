@@ -403,7 +403,7 @@ int main() {
     uint8_t *xml = nullptr, *der = nullptr;
     size_t xml_len = 0, der_len = 0;
     AdhocPlistVal *from_xml = nullptr, *from_der = nullptr;
-    check(adhoc_app_entitlements_with_group("IDROIDAPPS", "dev.demo.widget", "group.dev.demo",
+    check(adhoc_app_entitlements_with_group("IDROIDAPPS", "dev.demo.widget", "group.dev.demo", nullptr,
                                            &xml, &xml_len, &der, &der_len) &&
               adhoc_plist_parse_xml(xml, xml_len, &from_xml) &&
               adhoc_plist_parse_der(der, der_len, &from_der) &&
@@ -1103,6 +1103,246 @@ int main() {
       unlink(ro_bin.c_str());
       rmdir(ro_dir.c_str());
     }
+  }
+
+  // 7. CloudKit dylib detection and CloudKit entitlement generation / merge preservation
+  {
+    auto append_load_dylib = [](std::vector<uint8_t>* m, uint32_t cmd, const char* path) {
+      size_t plen = strlen(path) + 1u;
+      uint32_t cmdsize = static_cast<uint32_t>((24u + plen + 7u) & ~size_t{7});
+      uint32_t ncmds = adhoc_le32(&(*m)[16]);
+      uint32_t sizeofcmds = adhoc_le32(&(*m)[20]);
+      size_t at = 32u + sizeofcmds;
+      check(at + cmdsize <= 0x4000u, "dylib load command fits in __TEXT header padding");
+      adhoc_put_le32(&(*m)[at + 0], cmd);
+      adhoc_put_le32(&(*m)[at + 4], cmdsize);
+      adhoc_put_le32(&(*m)[at + 8], 24u);
+      memcpy(&(*m)[at + 24], path, plen);
+      adhoc_put_le32(&(*m)[16], ncmds + 1u);
+      adhoc_put_le32(&(*m)[20], sizeofcmds + cmdsize);
+    };
+
+    std::string plain = std::string(dir) + "/NoCloudKit";
+    auto raw_plain = make_macho(ADHOC_CPU_TYPE_ARM64, ADHOC_MH_EXECUTE, 0x8000, 0x100);
+    append_load_dylib(&raw_plain, ADHOC_LC_LOAD_DYLIB, "/System/Library/Frameworks/UIKit.framework/UIKit");
+    check(write_file(plain, raw_plain.data(), raw_plain.size()), "7: write plain Mach-O");
+    check(!adhoc_macho_links_dylib(plain.c_str(), "/CloudKit.framework/"),
+          "7: UIKit-only binary does not match CloudKit");
+    unlink(plain.c_str());
+
+    std::string ck = std::string(dir) + "/HasCloudKit";
+    auto raw_ck = make_macho(ADHOC_CPU_TYPE_ARM64, ADHOC_MH_EXECUTE, 0x8000, 0x100);
+    append_load_dylib(&raw_ck, ADHOC_LC_LOAD_WEAK_DYLIB,
+                      "/System/Library/Frameworks/CloudKit.framework/CloudKit");
+    check(write_file(ck, raw_ck.data(), raw_ck.size()), "7: write CloudKit Mach-O");
+    check(adhoc_macho_links_dylib(ck.c_str(), "/CloudKit.framework/"),
+          "7: weak-linked CloudKit binary detected");
+
+    uint8_t *xml = nullptr, *der = nullptr;
+    size_t xml_len = 0, der_len = 0;
+    check(adhoc_app_entitlements_full("IDROIDAPPS", "mobile.byteplayer", nullptr, nullptr, 0, true,
+                                      &xml, &xml_len, &der, &der_len),
+          "7: build CloudKit app entitlements");
+    AdhocPlistVal *from_xml = nullptr, *from_der = nullptr;
+    check(adhoc_plist_parse_xml(xml, xml_len, &from_xml) &&
+              adhoc_plist_parse_der(der, der_len, &from_der) &&
+              adhoc_plist_equal(from_xml, from_der),
+          "7: CloudKit XML and DER entitlements match");
+    const AdhocPlistVal* svcs = adhoc_plist_dict_find(from_der, "com.apple.developer.icloud-services");
+    const AdhocPlistVal* ids = adhoc_plist_dict_find(from_der, "com.apple.developer.icloud-container-identifiers");
+    const AdhocPlistVal* env = adhoc_plist_dict_find(from_der, "com.apple.developer.icloud-container-environment");
+    check(svcs && svcs->kind == ADHOC_PLIST_ARRAY && svcs->u.arr.count == 1 &&
+              svcs->u.arr.items[0]->kind == ADHOC_PLIST_STRING &&
+              strcmp(svcs->u.arr.items[0]->u.s, "CloudKit") == 0,
+          "7: DER icloud-services contains CloudKit");
+    check(ids && ids->kind == ADHOC_PLIST_ARRAY && ids->u.arr.count == 1 &&
+              ids->u.arr.items[0]->kind == ADHOC_PLIST_STRING &&
+              strcmp(ids->u.arr.items[0]->u.s, "iCloud.mobile.byteplayer") == 0,
+          "7: DER icloud-container-identifiers contains iCloud.<bundle_id>");
+    check(env && env->kind == ADHOC_PLIST_STRING && strcmp(env->u.s, "Production") == 0,
+          "7: DER icloud-container-environment is Production");
+    adhoc_plist_free(from_xml);
+    adhoc_plist_free(from_der);
+
+    // Pre-signed binary with custom icloud-container-identifiers, custom environment, and
+    // CloudDocuments-only icloud-services (no keychain entitlements) must preserve all existing
+    // values while appending CloudKit to icloud-services in both XML and DER.
+    static const char kCustomCkXml[] =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        "<plist version=\"1.0\"><dict>\n"
+        "<key>com.apple.developer.icloud-container-environment</key>\n"
+        "<string>Development</string>\n"
+        "<key>com.apple.developer.icloud-container-identifiers</key>\n"
+        "<array><string>iCloud.custom.shared</string></array>\n"
+        "<key>com.apple.developer.icloud-services</key>\n"
+        "<array><string>CloudDocuments</string></array>\n"
+        "</dict></plist>\n";
+    struct AdhocSignInfo pre = {"mobile.byteplayer", nullptr,
+                                reinterpret_cast<const uint8_t*>(kCustomCkXml), strlen(kCustomCkXml),
+                                nullptr, 0, false};
+    check(adhoc_sign_file_info(ck.c_str(), &pre) == ADHOC_SIGN_SIGNED, "7: pre-sign CloudDocuments-only");
+    struct AdhocSignInfo full_info = {"mobile.byteplayer", "IDROIDAPPS", xml, xml_len, der, der_len, false};
+    check(adhoc_sign_file_info(ck.c_str(), &full_info) == ADHOC_SIGN_SIGNED, "7: merge CloudKit + keychain");
+    std::vector<uint8_t> merged_bin;
+    check(read_file(ck, &merged_bin), "7: read merged CloudKit binary");
+    const uint8_t *m_xml = nullptr, *m_der = nullptr;
+    size_t m_xml_len = 0, m_der_len = 0;
+    uint32_t cs_off = 0, cs_size = 0;
+    {
+      uint32_t ncmds = adhoc_le32(&merged_bin[16]);
+      uint64_t off = 32;
+      for (uint32_t i = 0; i < ncmds; ++i) {
+        uint32_t cmd = adhoc_le32(&merged_bin[off]);
+        uint32_t sz = adhoc_le32(&merged_bin[off + 4]);
+        if (cmd == ADHOC_LC_CODE_SIGNATURE) {
+          cs_off = adhoc_le32(&merged_bin[off + 8]);
+          cs_size = adhoc_le32(&merged_bin[off + 12]);
+          break;
+        }
+        off += sz;
+      }
+    }
+    if (cs_off > 0 && cs_off + cs_size <= merged_bin.size() && cs_size >= 12u) {
+      const uint8_t* sb = &merged_bin[cs_off];
+      uint32_t cnt = adhoc_be32(sb + 8);
+      for (uint32_t i = 0; i < cnt && 12u + (i + 1u) * 8u <= cs_size; ++i) {
+        uint32_t boff = adhoc_be32(sb + 12u + i * 8u + 4u);
+        if (boff + 8u > cs_size) continue;
+        uint32_t bmagic = adhoc_be32(sb + boff);
+        uint32_t blen = adhoc_be32(sb + boff + 4u);
+        if (blen < 8u || boff + blen > cs_size) continue;
+        if (bmagic == ADHOC_CSMAGIC_EMBEDDED_ENTITLEMENTS) {
+          m_xml = sb + boff + 8u;
+          m_xml_len = blen - 8u;
+        } else if (bmagic == ADHOC_CSMAGIC_EMBEDDED_DER_ENTITLEMENTS) {
+          m_der = sb + boff + 8u;
+          m_der_len = blen - 8u;
+        }
+      }
+    }
+    check(m_xml && m_xml_len > 0 && m_der && m_der_len > 0,
+          "7: merged signature contains both XML and DER entitlements");
+    AdhocPlistVal *mx = nullptr, *md = nullptr;
+    check(adhoc_plist_parse_xml(m_xml, m_xml_len, &mx) &&
+              adhoc_plist_parse_der(m_der, m_der_len, &md) &&
+              adhoc_plist_equal(mx, md),
+          "7: merged CloudDocuments+CloudKit XML and DER match");
+    const AdhocPlistVal* m_svcs = adhoc_plist_dict_find(md, "com.apple.developer.icloud-services");
+    const AdhocPlistVal* m_ids = adhoc_plist_dict_find(md, "com.apple.developer.icloud-container-identifiers");
+    const AdhocPlistVal* m_env = adhoc_plist_dict_find(md, "com.apple.developer.icloud-container-environment");
+    check(m_svcs && m_svcs->kind == ADHOC_PLIST_ARRAY && m_svcs->u.arr.count == 2 &&
+              strcmp(m_svcs->u.arr.items[0]->u.s, "CloudDocuments") == 0 &&
+              strcmp(m_svcs->u.arr.items[1]->u.s, "CloudKit") == 0,
+          "7: CloudDocuments preserved and CloudKit appended to icloud-services");
+    check(m_ids && m_ids->kind == ADHOC_PLIST_ARRAY && m_ids->u.arr.count == 1 &&
+              strcmp(m_ids->u.arr.items[0]->u.s, "iCloud.custom.shared") == 0,
+          "7: custom icloud-container-identifiers preserved");
+    check(m_env && m_env->kind == ADHOC_PLIST_STRING && strcmp(m_env->u.s, "Development") == 0,
+          "7: custom icloud-container-environment preserved");
+    adhoc_plist_free(mx);
+    adhoc_plist_free(md);
+
+    // Fat binary CloudKit detection (x86_64 plain + arm64 linking CloudKit).
+    std::string fat_ck = std::string(dir) + "/FatCloudKit";
+    auto x86_plain = make_macho(0x01000007u, ADHOC_MH_DYLIB, 0x4000, 0x40);
+    auto arm_ck = make_macho(ADHOC_CPU_TYPE_ARM64, ADHOC_MH_DYLIB, 0x8000, 0x100);
+    append_load_dylib(&arm_ck, ADHOC_LC_LOAD_DYLIB, "/System/Library/Frameworks/CloudKit.framework/CloudKit");
+    uint32_t foff0 = 0x4000;
+    uint32_t foff1 = static_cast<uint32_t>(adhoc_align_up(foff0 + x86_plain.size(), 0x4000));
+    std::vector<uint8_t> fat(foff1 + arm_ck.size(), 0);
+    adhoc_put_be32(&fat[0], ADHOC_FAT_MAGIC_BE);
+    adhoc_put_be32(&fat[4], 2);
+    adhoc_put_be32(&fat[8], 0x01000007u);
+    adhoc_put_be32(&fat[12], 3);
+    adhoc_put_be32(&fat[16], foff0);
+    adhoc_put_be32(&fat[20], static_cast<uint32_t>(x86_plain.size()));
+    adhoc_put_be32(&fat[24], 14);
+    adhoc_put_be32(&fat[28], ADHOC_CPU_TYPE_ARM64);
+    adhoc_put_be32(&fat[32], 0);
+    adhoc_put_be32(&fat[36], foff1);
+    adhoc_put_be32(&fat[40], static_cast<uint32_t>(arm_ck.size()));
+    adhoc_put_be32(&fat[44], 14);
+    memcpy(&fat[foff0], x86_plain.data(), x86_plain.size());
+    memcpy(&fat[foff1], arm_ck.data(), arm_ck.size());
+    check(write_file(fat_ck, fat.data(), fat.size()), "7: write FAT CloudKit binary");
+    check(adhoc_macho_links_dylib(fat_ck.c_str(), "/CloudKit.framework/"),
+          "7: FAT arm64 CloudKit binary detected");
+
+    // Extension linking CloudKit exclusively through:
+    //  (a) a shared framework in containing app's Frameworks/ (with transitive hop),
+    //  (b) its own PlugIns/Ext.appex/Frameworks/ embedded framework,
+    //  (c) an unrelated extension loading neither -> false.
+    std::string shared_fw = std::string(dir) + "/SharedWrapper";
+    auto raw_wrap = make_macho(ADHOC_CPU_TYPE_ARM64, ADHOC_MH_DYLIB, 0x8000, 0x100);
+    append_load_dylib(&raw_wrap, ADHOC_LC_LOAD_DYLIB, "@rpath/FatCloudKit.framework/FatCloudKit");
+    check(write_file(shared_fw, raw_wrap.data(), raw_wrap.size()), "7: write transitive shared framework");
+
+    std::string ext_via_shared = std::string(dir) + "/ExtViaShared";
+    auto raw_ext_shared = make_macho(ADHOC_CPU_TYPE_ARM64, ADHOC_MH_EXECUTE, 0x8000, 0x100);
+    append_load_dylib(&raw_ext_shared, ADHOC_LC_LOAD_DYLIB, "@rpath/SharedWrapper.framework/SharedWrapper");
+    check(write_file(ext_via_shared, raw_ext_shared.data(), raw_ext_shared.size()), "7: write shared-fw ext");
+
+    std::string ext_unrelated = std::string(dir) + "/ExtUnrelated";
+    auto raw_ext_plain = make_macho(ADHOC_CPU_TYPE_ARM64, ADHOC_MH_EXECUTE, 0x8000, 0x100);
+    append_load_dylib(&raw_ext_plain, ADHOC_LC_LOAD_DYLIB, "/System/Library/Frameworks/UIKit.framework/UIKit");
+    check(write_file(ext_unrelated, raw_ext_plain.data(), raw_ext_plain.size()), "7: write unrelated ext");
+
+    const char* shared_paths[] = {fat_ck.c_str(), shared_fw.c_str()};
+    const char* shared_needles[] = {"/FatCloudKit.framework/", "/SharedWrapper.framework/"};
+    const bool shared_locals[] = {false, false};
+    check(adhoc_binary_needs_cloudkit(ext_via_shared.c_str(), shared_paths, shared_needles, shared_locals, 2),
+          "7: extension using CloudKit transitively through shared app framework detected");
+    check(!adhoc_binary_needs_cloudkit(ext_unrelated.c_str(), shared_paths, shared_needles, shared_locals, 2),
+          "7: unrelated extension does not inherit unused shared CloudKit framework");
+
+    const bool local_locals[] = {true};
+    const char* local_paths[] = {fat_ck.c_str()};
+    const char* local_needles[] = {"/FatCloudKit.framework/"};
+    check(adhoc_binary_needs_cloudkit(ext_unrelated.c_str(), local_paths, local_needles, local_locals, 1),
+          "7: extension with CloudKit framework inside its own appex Frameworks/ detected");
+
+    // Non-Mach-O resources in Frameworks/ are discarded immediately by adhoc_fw_scan_add, and
+    // a single cached shared scan serves multiple extensions without re-reading disk.
+    std::string res_file = std::string(dir) + "/Info.plist";
+    static const char kPlistRes[] = "<?xml version=\"1.0\"?><plist><dict/></plist>\n";
+    check(write_file(res_file, reinterpret_cast<const uint8_t*>(kPlistRes), strlen(kPlistRes)),
+          "7: write non-Mach-O resource file");
+    AdhocFrameworkScan cached_shared = {nullptr, 0, 0};
+    check(!adhoc_fw_scan_add(&cached_shared, res_file.c_str(), "/FatCloudKit.framework/"),
+          "7: non-Mach-O resource discarded from framework scan");
+    check(cached_shared.count == 0, "7: scan holds zero entries after non-Mach-O resource");
+    check(adhoc_fw_scan_add(&cached_shared, fat_ck.c_str(), "/FatCloudKit.framework/"),
+          "7: Mach-O CloudKit framework added to scan");
+    check(adhoc_fw_scan_add(&cached_shared, shared_fw.c_str(), "/SharedWrapper.framework/"),
+          "7: transitive Mach-O framework added to scan");
+    check(cached_shared.count == 2, "7: scan holds only the 2 Mach-O frameworks");
+
+    // Local framework inside an appex that transitively links a shared CloudKit framework.
+    std::string local_wrap = std::string(dir) + "/LocalWrap";
+    auto raw_local_wrap = make_macho(ADHOC_CPU_TYPE_ARM64, ADHOC_MH_DYLIB, 0x8000, 0x100);
+    append_load_dylib(&raw_local_wrap, ADHOC_LC_LOAD_DYLIB, "@rpath/SharedWrapper.framework/SharedWrapper");
+    check(write_file(local_wrap, raw_local_wrap.data(), raw_local_wrap.size()),
+          "7: write local wrapper linking shared transitive CloudKit framework");
+
+    check(adhoc_binary_needs_cloudkit_cached(ext_via_shared.c_str(), &cached_shared, nullptr, nullptr, 0),
+          "7: cached shared scan detects extension via transitive shared CloudKit framework");
+    check(!adhoc_binary_needs_cloudkit_cached(ext_unrelated.c_str(), &cached_shared, nullptr, nullptr, 0),
+          "7: cached shared scan keeps unrelated extension free of CloudKit");
+    const char* lw_paths[] = {res_file.c_str(), local_wrap.c_str()};
+    const char* lw_needles[] = {"/Info.plist", "/LocalWrap.framework/"};
+    check(adhoc_binary_needs_cloudkit_cached(ext_unrelated.c_str(), &cached_shared, lw_paths, lw_needles, 2),
+          "7: cached scan detects appex local framework transitively linking shared CloudKit");
+    adhoc_fw_scan_free(&cached_shared);
+
+    unlink(local_wrap.c_str());
+    unlink(res_file.c_str());
+    unlink(ext_unrelated.c_str());
+    unlink(ext_via_shared.c_str());
+    unlink(shared_fw.c_str());
+    unlink(fat_ck.c_str());
+    free(xml);
+    free(der);
+    unlink(ck.c_str());
   }
 
   rmdir(dir);

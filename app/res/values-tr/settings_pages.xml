@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">İzin verildi</string>
+    <string name="permission_denied">İzin verilmedi</string>
+    <string name="settings_rooms_detail">Android\'e bırakılan siyah şeritler; böylece iOS\'a yönelik kaydırma ve dokunuşların daha azını alır.</string>
+    <string name="settings_audio_effects_detail">Dolby Atmos gibi efektler için sesi Android\'in mikserinden geçirir. Titreşim zil sesiyle uyuşmazsa kapatın.</string>
+    <string name="settings_privilege_detail">Shizuku veya root ile iOS, Android\'in sınırları olmadan Wi-Fi ağlarını arayabilir.</string>
+    <string name="settings_mac_keyboard_ways">İkisi de kapalıyken ekran klavyesi açılamaz.</string>
+    <string name="settings_logs_privacy">Günlükler aygıt bilgileri, dosya adları ve çökme raporları içerebilir. Herkese açık paylaşmadan önce kişisel bilgi olup olmadığını denetleyin.</string>
+    <string name="settings_packages_none">Yüklü değil</string>
+    <string name="mac_desktop_computer">Bilgisayar</string>
+</resources>

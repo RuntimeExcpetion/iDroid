@@ -2,10 +2,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="net_lan">स्थानीय नेटवर्क</string>
-    <string name="net_lan_on">अनुमत · Android सेटिंग्स में एक्सेस प्रबंधित करें</string>
-    <string name="net_lan_off">गेस्ट ऐप्स को आपके स्थानीय नेटवर्क पर मौजूद डिवाइस से कनेक्ट होने दें</string>
     <string name="net_check">नेटवर्क निदान</string>
-    <string name="net_check_detail">Android कनेक्टिविटी, गेस्ट DNS और HTTPS की जांच करें</string>
     <string name="net_host">Android · %s</string>
     <string name="net_validated">इंटरनेट सत्यापित</string>
     <string name="net_unverified">इंटरनेट असत्यापित</string>

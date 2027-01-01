@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="cellular_status">Sinyal seluler</string>
-    <string name="cellular_status_detail">Menampilkan sinyal, operator, dan jenis jaringan ponsel ini di bilah status iOS. Hanya untuk tampilan. Setelah diaktifkan, berlaku saat iOS dimulai lagi.</string>
-    <string name="cellular_status_revoked">Aktif, tetapi izin Telepon belum diberikan. Ketuk untuk menonaktifkan.</string>
+    <string name="cellular_status_detail">Menampilkan sinyal, operator, dan jenis jaringan ponsel ini di bilah status iOS. Hanya untuk tampilan.</string>
     <string name="cellular_status_denied">Berikan izin Telepon untuk iDroid di Pengaturan Android, lalu kembali ke sini dan aktifkan Sinyal seluler.</string>
 </resources>

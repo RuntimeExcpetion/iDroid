@@ -1,11 +1,24 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="phone_display">ディスプレイ</string>
-    <string name="display_next_boot">次回の iPhone 起動時に適用されます。</string>
-    <string name="phone_zoom">画面サイズ</string>
+    <string name="phone_zoom">表示サイズ</string>
     <string name="phone_quality">描画品質</string>
+    <string name="phone_immersive">イマーシブ</string>
+    <string name="phone_immersive_detail">21:9より縦長の端末（最大22.5:9）で、上下に黒帯を残さず画面いっぱいに表示します。</string>
     <string name="phone_pixel_perfect">ピクセル等倍表示</string>
-    <string name="phone_pixel_perfect_detail">ウィンドウに収まる場合は iPhone の画面を等倍で中央に表示し、余白を黒くします。収まらない場合はウィンドウに合わせて縮小します。</string>
-    <string name="phone_points">幅 %1$d pt · 値が小さいほど表示が大きくなります</string>
-    <string name="phone_points_native">幅 %1$d pt · 3× でこの画面の解像度と一致</string>
+    <string name="phone_pixel_perfect_detail">収まる場合はiPhoneの画面を1:1で表示し、周囲に黒帯を付けます。</string>
+    <string name="phone_points_iphone14">iPhone 14 · 390 × 844 pt（キーボードが重なるアプリ向け）</string>
+    <string name="phone_zoom_detail">数値が小さいほど表示が大きくなります</string>
+    <string name="phone_points_native">幅%1$d pt · 3×でこの画面の解像度に一致</string>
+    <string name="phone_points_auto">自動 · %1$d pt（%3$d×で%2$s、画面に合わせる）</string>
+    <string name="phone_points_auto_native">自動 · %1$d pt（%3$d×で%2$s、ネイティブ1:1）</string>
+    <string name="phone_points_auto_min">自動 · %1$d pt（%3$d×で%2$s、最小幅）</string>
+    <string name="phone_points_auto_fallback">自動 · %1$d pt（%3$d×で%2$s）</string>
+    <string name="phone_points_auto_cpu">自動 · CPU描画時は%1$d pt（2×で%2$s）</string>
+    <string name="settings_dynamic_island">Dynamic Island</string>
+    <string name="settings_dynamic_island_off">オフ</string>
+    <string name="settings_dynamic_island_activities">ライブアクティビティ中のみ</string>
+    <string name="settings_dynamic_island_always">常に表示</string>
+    <string name="settings_lock_screen">ロック画面</string>
+    <string name="settings_lock_screen_detail">iDroidを離れるかAndroidの画面がオフになるとiOSをロックします。パスコードはないためセキュリティ保護にはなりません。端末の保護にはAndroidの画面ロックを使用してください。</string>
 </resources>

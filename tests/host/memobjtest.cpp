@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <ucontext.h>
+#include <sys/uio.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -46,6 +47,7 @@
 // filesystem or a noexec mount. All mappings use the kernel's real VM code.
 static thread_local bool noexec;
 static thread_local int fail_reservations;
+static thread_local int fail_replacement;  // the nth mapping of a file over a page from now, 0 for none
 #ifdef IDROID_MEMOBJ_REAL_VM
 extern "C" void* __real_mmap(void*, size_t, int, int, int, off_t);
 extern "C" void* __wrap_mmap(void* at, size_t len, int prot, int flags, int fd, off_t off) {
@@ -53,7 +55,31 @@ extern "C" void* __wrap_mmap(void* at, size_t len, int prot, int flags, int fd, 
     errno = EPERM;
     return MAP_FAILED;
   }
+  if (fail_replacement && fd >= 0 && (flags & MAP_FIXED) && !--fail_replacement) {
+    errno = ENOMEM;
+    return MAP_FAILED;
+  }
   return __real_mmap(at, len, prot, flags, fd, off);
+}
+// A page make_shareable begins to hold read-only just before memobj's next process_vm_readv, and
+// lets go of when vm::write_held waits for it.
+static uint64_t g_hold_next = 0, g_held_page = 0;
+extern "C" ssize_t __real_process_vm_readv(pid_t, const iovec*, unsigned long, const iovec*, unsigned long, unsigned long);
+extern "C" ssize_t __wrap_process_vm_readv(pid_t pid, const iovec* to, unsigned long to_count, const iovec* from,
+                                           unsigned long from_count, unsigned long flags) {
+  if (g_hold_next && reinterpret_cast<uint64_t>(to->iov_base) == g_hold_next) {
+    g_held_page = g_hold_next;
+    g_hold_next = 0;
+    mprotect(reinterpret_cast<void*>(g_held_page), 4096, PROT_READ);
+  }
+  return __real_process_vm_readv(pid, to, to_count, from, from_count, flags);
+}
+extern "C" bool __real__ZN6idroid2vm10write_heldEm(uint64_t);
+extern "C" bool __wrap__ZN6idroid2vm10write_heldEm(uint64_t addr) {
+  if (!g_held_page || addr - g_held_page >= 4096) return __real__ZN6idroid2vm10write_heldEm(addr);
+  mprotect(reinterpret_cast<void*>(g_held_page), 4096, PROT_READ | PROT_WRITE);
+  g_held_page = 0;
+  return true;
 }
 extern "C" int __real_fallocate(int, int, off_t, off_t);
 extern "C" int __wrap_fallocate(int fd, int mode, off_t off, off_t len) {
@@ -237,6 +263,7 @@ int map_prepared(uint64_t* addr, uint64_t len, uint64_t mask, uint32_t flags, in
   return kr;
 }
 void note_ro_cache_write(uint64_t, uint64_t) {}
+void note_cache_data_change(uint64_t, uint64_t) {}
 void release(uint64_t addr, uint64_t len) {
   len = round_up(len);
   memobj::on_unmap(addr, len);
@@ -515,6 +542,31 @@ static void test_remap_storage() {
   vm::release(local, len);
   vm::release(live, len);
 }
+
+#ifdef IDROID_MEMOBJ_REAL_VM
+// An entry over the shared cache's data that fails with some of it mapped over: an exec must not
+// take that data for the cache's own.
+static void test_cache_data_replaced() {
+  uint64_t at = 0;
+  check(!vm::map_anon(&at, 2 * vm::kPage, 0, 1, PROT_READ | PROT_WRITE), "cache data: two pages");
+  check(!vm::protect(at + vm::kPage, vm::kPage, PROT_READ | PROT_EXEC), "cache data: of two protections");
+  const vm::Range data[] = {{at, at + 2 * vm::kPage}};
+  vm::set_cache_data(data, 1);
+  uint64_t len = 2 * vm::kPage;
+  uint32_t port = 0;
+  fail_replacement = 2;
+  const int kr = memobj::make_entry(&len, at, PROT_READ, 0, &port);
+  if (kr == 2) {  // KERN_PROTECTION_FAILURE: this host maps no file executable, and nothing changed
+    check(vm::cache_data_plain(0), "cache data: a refused entry is no change");
+  } else {
+    check(kr && !fail_replacement, "cache data: the second page cannot be mapped over");
+    check(!vm::cache_data_plain(0), "cache data: the first one counts as a change");
+  }
+  fail_replacement = 0;
+  vm::set_cache_data(nullptr, 0);
+  vm::release(at, 2 * vm::kPage);
+}
+#endif
 
 int main() {
   const char* base = getenv("TMPDIR");
@@ -1130,6 +1182,10 @@ int main() {
     ipc::port_deallocate(full_port);
   }
 
+#ifdef IDROID_MEMOBJ_REAL_VM
+  test_cache_data_replaced();
+#endif
+
   // 11. Mutable (copy=false) and snapshot (copy=true) PROT_EXEC memory entries:
   //     - make_entry preserves PROT_EXEC on the live source code page while connecting it to
   //       the shared backing when permitted by the host;
@@ -1581,6 +1637,15 @@ int main() {
       fatal("mmap cow_ro vm_copy buffers failed");
     memset(reinterpret_cast<void*>(src), 0x42, len);
     check(memobj::vm_copy(src, len, dst1) == 0, "first CoW vm_copy succeeds");
+    {
+      // A pool page that is writable already is worth another try, but no mapping changed.
+      gpu::g_prepare_write_hook = [](uint64_t, uint64_t) { return true; };
+      const uint64_t gen = memobj::g_maps_gen.load(std::memory_order_acquire);
+      check(memobj::prepare_write(dst2, len), "a writable pool page is worth another try");
+      check(memobj::g_maps_gen.load(std::memory_order_acquire) == gen,
+            "a writable pool page keeps the maps snapshots");
+      gpu::g_prepare_write_hook = nullptr;
+    }
     uint64_t entry_size = len, first_id = 0;
     uint32_t first_port = 0;
     if (memobj::make_entry(&entry_size, dst1, PROT_READ | 0x200000u, 0, &first_port) ||
@@ -3040,6 +3105,17 @@ int main() {
     check(kr2 == 0 && memcmp(src_m, dst_m, kLen) == 0 && prepare_hits.load() >= 2 &&
               (lprot & PROT_WRITE) != 0,
           "concurrent reprotection between prepare_write and classify_copy_target still succeeds");
+#ifdef IDROID_MEMOBJ_REAL_VM  // with the calls it wraps
+    // make_shareable holds the first page while a later one is a pool page that is writable
+    // already, for which prepare_write says yes each time: the copy must still wait for the first.
+    memset(dst_m, 0, kLen);
+    gpu::g_prepare_write_hook = [](uint64_t, uint64_t) { return true; };
+    g_hold_next = kDst;
+    const int kr3 = memobj::vm_copy(kSrc, 8192, kDst);
+    gpu::g_prepare_write_hook = nullptr;
+    check(!g_hold_next && !g_held_page && kr3 == 0 && memcmp(src_m, dst_m, 8192) == 0,
+          "a copy waits for a held page before a writable pool page");
+#endif
     vm::release(kDst, kLen);
     vm::release(kSrc, kLen);
   }

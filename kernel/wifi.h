@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include "trap.h"
+#include "wifi_band.h"
 
 namespace idroid::wifi {
 

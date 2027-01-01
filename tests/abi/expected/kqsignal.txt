@@ -1,0 +1,7 @@
+signal restart: result=-1 errno=4 caught=1
+signal: result=-1 errno=4 caught=1
+child: result=-1 errno=4 caught=1
+child wake: result=1 readable=1
+blocked: result=0 caught=0
+unblocked: caught=1
+end: reached

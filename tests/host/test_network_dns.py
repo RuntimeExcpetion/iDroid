@@ -375,5 +375,249 @@ class NetworkDnsTest(unittest.TestCase):
                 self.replay("multi-changed", kind)
 
 
+VPN_TRANSITION_STUBS = {
+    **STUBS,
+    "android.net.Network": """
+        private final int id;
+        public Network(int id) { this.id = id; }
+        @Override public boolean equals(Object o) { return o instanceof Network && ((Network) o).id == id; }
+        @Override public int hashCode() { return id; }
+    """,
+    "android.net.NetworkCapabilities": """
+        public static final int TRANSPORT_VPN=4, TRANSPORT_WIFI=1, TRANSPORT_CELLULAR=0, TRANSPORT_ETHERNET=3;
+        public static final int NET_CAPABILITY_NOT_METERED=11, NET_CAPABILITY_TEMPORARILY_NOT_METERED=25;
+        public static final int NET_CAPABILITY_NOT_VPN = 15;
+        private final boolean vpn, unmetered;
+        public NetworkCapabilities(boolean vpn, boolean unmetered) {
+            this.vpn = vpn;
+            this.unmetered = unmetered;
+        }
+        public boolean hasTransport(int t) { return vpn && t == TRANSPORT_VPN; }
+        public boolean hasCapability(int c) {
+            if (c == NET_CAPABILITY_NOT_VPN) return !vpn;
+            if (c == NET_CAPABILITY_NOT_METERED) return unmetered;
+            return false;
+        }
+    """,
+    "android.net.ConnectivityManager": """
+        public static class NetworkCallback {
+            public void onAvailable(Network network) {}
+            public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {}
+            public void onLost(Network network) {}
+            public void onLinkPropertiesChanged(Network network, LinkProperties properties) {}
+        }
+        public int lpQueries, capQueries;
+        public Network getActiveNetwork() { return null; }
+        public NetworkCapabilities getNetworkCapabilities(Network n) {
+            capQueries++;
+            return null;
+        }
+        public Network[] getAllNetworks() { return new Network[0]; }
+        public LinkProperties getLinkProperties(Network network) {
+            lpQueries++;
+            return null;
+        }
+        public void registerDefaultNetworkCallback(NetworkCallback callback) {}
+        public void registerNetworkCallback(NetworkRequest request, NetworkCallback callback) {}
+        public void unregisterNetworkCallback(NetworkCallback callback) {}
+    """,
+    "android.net.LinkAddress": """
+        private final java.net.InetAddress addr;
+        private final int prefix;
+        public LinkAddress(java.net.InetAddress addr, int prefix) {
+            this.addr = addr;
+            this.prefix = prefix;
+        }
+        public java.net.InetAddress getAddress() { return addr; }
+        public int getPrefixLength() { return prefix; }
+    """,
+    "android.net.IpPrefix": """
+        private final java.net.InetAddress addr;
+        private final int prefix;
+        public IpPrefix(java.net.InetAddress addr, int prefix) {
+            this.addr = addr;
+            this.prefix = prefix;
+        }
+        public java.net.InetAddress getAddress() { return addr; }
+        public int getPrefixLength() { return prefix; }
+    """,
+    "android.net.RouteInfo": """
+        public static final int RTN_UNICAST = 1;
+        private final IpPrefix dest;
+        private final java.net.InetAddress gw;
+        public RouteInfo(IpPrefix dest, java.net.InetAddress gw) {
+            this.dest = dest;
+            this.gw = gw;
+        }
+        public int getType() { return RTN_UNICAST; }
+        public boolean isDefaultRoute() { return dest.getPrefixLength() == 0; }
+        public IpPrefix getDestination() { return dest; }
+        public java.net.InetAddress getGateway() { return gw; }
+    """,
+    "android.net.LinkProperties": """
+        private java.util.List<java.net.InetAddress> dns = java.util.Collections.emptyList();
+        private java.util.List<LinkAddress> addrs = java.util.Collections.emptyList();
+        private java.util.List<RouteInfo> routes = java.util.Collections.emptyList();
+        private String name;
+        private boolean active;
+        public void setLinkAddresses(java.util.List<LinkAddress> a) { addrs = new java.util.ArrayList<>(a); }
+        public java.util.List<LinkAddress> getLinkAddresses() { return addrs; }
+        public void setRoutes(java.util.List<RouteInfo> r) { routes = new java.util.ArrayList<>(r); }
+        public java.util.List<RouteInfo> getRoutes() { return routes; }
+        public void setDnsServers(java.util.Collection<java.net.InetAddress> servers) {
+            dns = new java.util.ArrayList<>(servers);
+        }
+        public java.util.List<java.net.InetAddress> getDnsServers() { return dns; }
+        public void setPrivateDnsServerName(String value) { name = value; }
+        public String getPrivateDnsServerName() { return name; }
+        public String getInterfaceName() { return null; }
+        public void setUsePrivateDns(boolean value) { active = value; }
+        public boolean isPrivateDnsActive() { return active; }
+    """,
+    "dev.idroid.panel.WifiLink": """
+        static int refreshes;
+        static void refresh() { refreshes++; }
+    """,
+}
+
+VPN_TRANSITION_DRIVER = r"""package dev.idroid.panel;
+
+import android.net.ConnectivityManager;
+import android.net.IpPrefix;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.RouteInfo;
+import java.io.File;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.net.InetAddress;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Arrays;
+import java.util.Collections;
+
+public final class NetworkVpnTransitionReplay {
+    private static void check(boolean ok, String msg) {
+        if (!ok) throw new AssertionError(msg);
+    }
+
+    private static LinkProperties vpnProps(String ip, String gw, String dns) throws Exception {
+        LinkProperties lp = new LinkProperties();
+        lp.setLinkAddresses(Collections.singletonList(new LinkAddress(InetAddress.getByName(ip), 24)));
+        lp.setRoutes(Collections.singletonList(new RouteInfo(
+                new IpPrefix(InetAddress.getByName("0.0.0.0"), 0), InetAddress.getByName(gw))));
+        lp.setDnsServers(Collections.singletonList(InetAddress.getByName(dns)));
+        return lp;
+    }
+
+    private static void expectRoute(Path v4, String ip, String gw, int wantFlags) throws Exception {
+        byte[] raw = Files.readAllBytes(v4);
+        check(raw.length == 16, "expected 16-byte network-v4 record, got " + raw.length);
+        byte[] addr = Arrays.copyOfRange(raw, 0, 4);
+        byte[] gateway = Arrays.copyOfRange(raw, 8, 12);
+        int flags = ByteBuffer.wrap(raw, 12, 4).getInt();
+        check(Arrays.equals(addr, InetAddress.getByName(ip).getAddress()),
+                "unexpected IPv4 addr: " + InetAddress.getByAddress(addr).getHostAddress());
+        check(Arrays.equals(gateway, InetAddress.getByName(gw).getAddress()),
+                "unexpected gateway: " + InetAddress.getByAddress(gateway).getHostAddress());
+        check(flags == wantFlags, "expected flags=" + wantFlags + ", got " + flags);
+    }
+
+    private static void expectDns(Path dns, String want) throws Exception {
+        String got = new String(Files.readAllBytes(dns), StandardCharsets.UTF_8);
+        check(want.equals(got), "expected dns=" + want.trim() + ", got=" + got.trim());
+    }
+
+    public static void main(String[] args) throws Exception {
+        Path home = Paths.get(args[0]);
+        Path v4 = home.resolve("network-v4");
+        Path dns = home.resolve("network-dns");
+
+        ConnectivityManager cm = new ConnectivityManager();
+        Constructor<NetworkLink> ctor = NetworkLink.class.getDeclaredConstructor(
+                ConnectivityManager.class, File.class);
+        ctor.setAccessible(true);
+        NetworkLink link = ctor.newInstance(cm, home.toFile());
+
+        Field currentF = NetworkLink.class.getDeclaredField("current");
+        currentF.setAccessible(true);
+        currentF.set(null, link);
+        Field vpnCbF = NetworkLink.class.getDeclaredField("vpnCallback");
+        vpnCbF.setAccessible(true);
+        ConnectivityManager.NetworkCallback vpnCb = (ConnectivityManager.NetworkCallback) vpnCbF.get(link);
+
+        Network vpn = new Network(42);
+        NetworkCapabilities unmeteredVpn = new NetworkCapabilities(true, true);
+        LinkProperties initial = vpnProps("10.8.0.2", "10.8.0.1", "198.51.100.1");
+
+        // 1. VPN callback delivers authoritative LinkProperties and capabilities first.
+        vpnCb.onLinkPropertiesChanged(vpn, initial);
+        vpnCb.onCapabilitiesChanged(vpn, unmeteredVpn);
+        expectRoute(v4, "10.8.0.2", "10.8.0.1", 1 | 4 | 32);
+        expectDns(dns, "198.51.100.1\n");
+        check(cm.lpQueries == 0, "unexpected sync getLinkProperties on VPN setup");
+        cm.capQueries = 0;
+
+        // 2. Promoting VPN to default clears defaultProperties; cached VPN properties/caps must survive.
+        link.onAvailable(vpn);
+        expectRoute(v4, "10.8.0.2", "10.8.0.1", 1 | 4 | 32);
+        expectDns(dns, "198.51.100.1\n");
+        check(cm.lpQueries == 0 && cm.capQueries == 0, "unexpected sync CM query on onAvailable(vpn)");
+
+        // 3. Subsequent defaultCallback LinkProperties supersedes the cached VPN snapshot.
+        link.onLinkPropertiesChanged(vpn, vpnProps("10.8.0.3", "10.8.0.1", "198.51.100.2"));
+        expectRoute(v4, "10.8.0.3", "10.8.0.1", 1 | 4 | 32);
+        expectDns(dns, "198.51.100.2\n");
+
+        // 4. Losing default status while VPN remains tracked preserves cached VPN snapshot and flags.
+        link.onLost(vpn);
+        expectRoute(v4, "10.8.0.2", "10.8.0.1", 1 | 4 | 32);
+        expectDns(dns, "198.51.100.1\n");
+        check(cm.lpQueries == 0 && cm.capQueries == 0, "unexpected sync CM query on default onLost(vpn)");
+
+        // 5. Losing VPN itself withdraws route and DNS.
+        vpnCb.onLost(vpn);
+        check(Files.readAllBytes(v4).length == 0, "expected empty network-v4 after VPN lost");
+        check(Files.readAllBytes(dns).length == 0, "expected empty network-dns after VPN lost");
+
+        // 6. A VPN announced without cached LinkProperties does not trigger a sync query on promotion.
+        Network vpn2 = new Network(43);
+        vpnCb.onAvailable(vpn2);
+        cm.lpQueries = 0;
+        link.onAvailable(vpn2);
+        check(cm.lpQueries == 0, "unexpected sync getLinkProperties on uncached VPN promotion");
+        check(Files.readAllBytes(v4).length == 0, "expected empty network-v4 for uncached VPN");
+
+        System.out.println("NetworkVpnTransitionReplay: ok");
+    }
+}
+"""
+
+
+class NetworkVpnTransitionTest(unittest.TestCase):
+    def test_vpn_callbacks_survive_default_network_promotion(self):
+        with tempfile.TemporaryDirectory() as td:
+            classes = Path(td) / "cls"
+            home = Path(td) / "home"
+            classes.mkdir()
+            home.mkdir()
+            for qualified, body in VPN_TRANSITION_STUBS.items():
+                package, name = qualified.rsplit(".", 1)
+                (classes / (name + ".java")).write_text(
+                    f"package {package}; public class {name} {{{body}}}\n", encoding="utf-8")
+            (classes / "NetworkVpnTransitionReplay.java").write_text(
+                VPN_TRANSITION_DRIVER, encoding="utf-8")
+            subprocess.run(["javac", "--release", "8", "-Xlint:all", "-Xlint:-options", "-d", classes,
+                            *classes.glob("*.java"), PANEL / "NetworkLink.java"], check=True)
+            result = subprocess.run(["java", "-cp", classes, "dev.idroid.panel.NetworkVpnTransitionReplay",
+                                     home], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

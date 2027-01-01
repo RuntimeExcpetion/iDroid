@@ -46,6 +46,11 @@ public final class PhoneDisplayTest {
         if (fixedImmersive.requestedWidth != PhoneDisplay.IPHONE_14
                 || !fixedImmersive.spec().equals("1170x2532@3"))
             throw new AssertionError("iPhone 14 preset stays stock under Immersive " + fixedImmersive.spec());
+        // Settings offers Immersive only where it changes the layout: above 21:9.
+        if (!fixedImmersive.tall()
+                || new PhoneDisplay(PhoneDisplay.AUTO, 3, false, 1080, 2520, 0, true).tall()
+                || new PhoneDisplay(PhoneDisplay.AUTO, 3).tall())
+            throw new AssertionError("tall panels are those above 21:9");
         PhoneDisplay tall = new PhoneDisplay(390, 3, false, 1200, 2670);
         if (!tall.spec().equals("1170x2604@3") || tall.standard()) throw new AssertionError(tall.spec());
         if (!new PhoneDisplay(390, 3, true, 1200, 2670).spec().equals(tall.spec()))
@@ -352,6 +357,21 @@ public final class PhoneDisplayTest {
         String drop = PhoneDisplay.cameraHole(1080, 2400, 3, 0, 0, 1080, 2400, 504, 0, 576, 120);
         if (!"28.00,24.00,24.00".equals(drop))
             throw new AssertionError("a teardrop in the top edge " + drop);
+        // A rectangle only a little deeper than it is wide is a drop drawn square, its camera at the
+        // bottom: the realme GT7 Pro's 116 x 140 px in a 1264 x 2780 px panel (#5884), on every
+        // quarter, and the Pixel 8's hole if its outline were a rectangle from the edge.
+        PhoneDisplay realme = new PhoneDisplay(390, 3, false, 1264, 2780, 0);
+        String square = PhoneDisplay.cameraHole(realme.width, realme.height, realme.scale, 0, 0,
+                1264, 2780, 574, 0, 690, 140, true);
+        if (!"25.31,35.80,35.80".equals(square)
+                || !square.equals(PhoneDisplay.cameraHole(realme.width, realme.height, realme.scale, 0, 1,
+                        2780, 1264, 0, 574, 140, 690, true))
+                || !square.equals(PhoneDisplay.cameraHole(realme.width, realme.height, realme.scale, 0, 2,
+                        1264, 2780, 574, 2640, 690, 2780, true))
+                || !square.equals(PhoneDisplay.cameraHole(realme.width, realme.height, realme.scale, 0, 3,
+                        2780, 1264, 2640, 574, 2780, 690, true))
+                || !edge.equals(PhoneDisplay.cameraHole(1080, 2400, 3, 0, 0, 1080, 2400, 503.5f, 0, 576, 102, true)))
+            throw new AssertionError("a drop drawn square " + square);
         // An outline that is a wide notch in the edge is not a window, and one whose window is too
         // deep for the island to cover stays stock.
         if (PhoneDisplay.cameraHole(1170, 2544, 3, 0, 0, 1200, 2608, 480, 0, 720, 120, true) != null

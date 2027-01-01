@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="ipa_history">Historie instalací IPA</string>
-    <string name="ipa_history_detail">Průběh, registrace a výsledky vrácení změn</string>
     <string name="ipa_status_error">Stav instalace se nepodařilo uložit.</string>
     <string name="ipa_none">V tomto prostředí zatím nejsou žádné instalace.</string>
     <string name="ipa_note">Registrace neověřuje první spuštění. Tento panel můžete zavřít, zatímco instalace pokračuje.</string>

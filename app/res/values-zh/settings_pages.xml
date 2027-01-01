@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">已允许</string>
+    <string name="permission_denied">未允许</string>
+    <string name="settings_rooms_detail">把黑边留给安卓，减少它抢走本该给 iOS 的滑动和点按。</string>
+    <string name="settings_audio_effects_detail">让声音经过安卓的混音器，以使用杜比全景声等音效。如果振动与铃声不同步，请关闭。</string>
+    <string name="settings_privilege_detail">有了 Shizuku 或 Root，iOS 扫描 Wi-Fi 网络时不受安卓的限制。</string>
+    <string name="settings_mac_keyboard_ways">两个都关闭后，将无法打开屏幕键盘。</string>
+    <string name="settings_logs_privacy">日志可能包含设备信息、文件名和崩溃报告。公开发布前，请先检查其中有没有个人信息。</string>
+    <string name="settings_packages_none">未安装</string>
+    <string name="mac_desktop_computer">电脑</string>
+</resources>

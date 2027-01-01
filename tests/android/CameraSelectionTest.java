@@ -3,6 +3,10 @@
 package dev.idroid.panel;
 
 import dev.idroid.panel.CameraSelection.Request;
+import dev.idroid.panel.CameraSelection.Lens;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 
 public final class CameraSelectionTest {
     private static CameraSelection<String> scan(Request request, String... ids) {
@@ -18,6 +22,7 @@ public final class CameraSelectionTest {
     }
 
     public static void main(String[] args) {
+        testNativeStops();
         String[] ids = {"back", "front", "wide-unusable", "back2", "wide", "wide2"};
         CameraSelection<String> inventory = scan(Request.INVENTORY, ids);
         if (!"back".equals(inventory.back) || !"front".equals(inventory.front) || !"wide".equals(inventory.wide))
@@ -102,6 +107,36 @@ public final class CameraSelectionTest {
             throw new AssertionError("normal rear mode must use back source for Back Camera FPS capability");
         if (!"back-60".equals(CameraSelection.rearCapabilitySource(true, "back-60", null)))
             throw new AssertionError("missing wide source must fall back to back source");
+    }
+
+    private static void testNativeStops() {
+        float wide = CameraSelection.relativeField(6.06f, 9.17504f, 6.88128f);
+        float tele = CameraSelection.relativeField(13.85f, 4.9152f, 6.5536f);
+        assertClose(tele / wide, 3.19967f, "sensor-normalized telephoto");
+        assertClose(CameraSelection.relativeField(1, 0, 1), 0, "invalid geometry");
+        assertClose(CameraSelection.relativeField(Float.NaN, 1, 1), 0, "invalid focal length");
+        Lens main = new Lens("main", 1.5f, 10, false, true);
+        Lens longer = new Lens("tele", 3.2f, 1.72f, true, false);
+        List<Lens> one = Collections.singletonList(longer);
+        List<Lens> both = Arrays.asList(longer, main);
+        assertClose(CameraSelection.maximum(one), 3.2f, "native maximum");
+        assertClose(CameraSelection.maximum(Collections.emptyList()), 1, "single fixed lens");
+        if (CameraSelection.selectLens(one, 2, null, 0) != null
+                || CameraSelection.selectLens(one, 3.19f, null, 0) != null
+                || CameraSelection.selectLens(one, 3.2f, null, 0) != longer
+                || CameraSelection.selectLens(one, 3.19f, longer, 0) != longer
+                || CameraSelection.selectLens(one, 3, longer, 0) != null
+                || CameraSelection.selectLens(one, 1, longer, 0) != null
+                || CameraSelection.selectLens(one, 16, null, 9) != null
+                || CameraSelection.selectLens(one, Float.NaN, longer, 0) != null
+                || CameraSelection.selectLens(both, 1.5f, null, 2.5f) != main
+                || CameraSelection.selectLens(both, 2.9f, null, 0) != main
+                || CameraSelection.selectLens(both, 3.2f, longer, 4) != main
+                || CameraSelection.selectLens(both, 16, null, 0) != longer
+                || CameraSelection.selectLens(both, 16, longer, 0, true) != main
+                || CameraSelection.selectLens(one, 16, longer, 0, true) != null
+                || CameraSelection.selectLens(Collections.emptyList(), 16, null, 0) != null)
+            throw new AssertionError("native stops, hysteresis, close focus or clamping");
     }
 
     private static void assertClose(Float actual, float expected, String label) {

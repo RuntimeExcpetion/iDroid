@@ -2,12 +2,8 @@
 <resources>
     <string name="settings_advanced_graphics">進階圖形設定</string>
     <string name="settings_developer_diagnostics">開發人員診斷</string>
-    <string name="settings_help_button">查看「%1$s」的說明</string>
-    <string name="settings_refresh_help">選擇「自動」時，會採用 Android 允許的螢幕重新整理率。限制為 60 Hz 或 30 Hz 可以省電，但畫面可能較不流暢。變更會在下次啟動客體系統時生效。</string>
     <string name="settings_turnip_help">只有在 iDroid 使用 Turnip 圖形驅動程式時，此設定才會生效。如果畫面出現黑點或扭曲，請選擇「安全模式（禁用 UBWC）」，然後重新啟動客體系統。</string>
-    <string name="settings_logs_help">輕觸「分享日誌」即可在此裝置上建立 ZIP 檔案，再選擇分享對象。檔案可能包含裝置資訊、檔案名稱和當機報告，也可能包含上次啟動日誌的最後 64 KiB。公開分享前，請先檢查是否含有個人資訊。</string>
-    <string name="settings_mac_resolution_help">限制 macOS 在本機內建螢幕上的渲染解析度，同時維持寬高比。外接顯示器與電腦桌面模式不受影響。調低解析度可減輕高解析度平板與中階 GPU 的 GPU 與記憶體負擔。變更會在下次啟動 macOS 時生效。</string>
+    <string name="settings_mac_resolution_help">限制 macOS 在本機內建螢幕上的渲染解析度，同時維持寬高比。調低解析度可減輕高解析度平板與中階 GPU 的 GPU 與記憶體負擔。</string>
     <string name="rebuild_icons">重建 App 圖示</string>
-    <string name="rebuild_icons_detail">圖示空白或錯亂時使用。下次以完整 GPU 模式啟動時，系統會清除圖示快取並使用 CPU 重繪圖示，僅執行一次。請等待幾分鐘。App 和資料都會保留。</string>
-    <string name="battery_help">關閉電池最佳化可避免 Android 在切到後臺或鎖定螢幕時限制效能、過度回收記憶體或結束客體系統，減少切回卡頓、回應緩慢和意外重啟，並保持韌體下載不斷。小米、華為、OPPO、vivo 等機型還需在系統應用設定中允許自啟動和無限制後臺執行。</string>
+    <string name="rebuild_icons_detail">圖示空白或錯亂時使用。下次啟動會多花幾分鐘，App 及其資料會保留。</string>
 </resources>

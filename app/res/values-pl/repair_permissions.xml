@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="repair_perms">Napraw uprawnienia</string>
+    <string name="repair_perms_detail">Przywraca brakujące uprawnienia właściciela baz Keychain i trustd, jeśli logowanie się zawiesza lub aplikacje nie mogą zapisać danych logowania.</string>
+    <string name="repair_perms_confirm_message">Przywraca brakujące metadane właściciela systemu gościa na zweryfikowanych plikach baz Keychain i trustd oraz sprawdza uprawnienia standardowych katalogów systemowych. Istniejące nadpisania właściciela, aplikacje i dane użytkownika zostają zachowane. iOS zatrzyma się podczas naprawy; potem możesz go zrestartować.</string>
+    <string name="repair_perms_action">Napraw</string>
+    <string name="repair_perms_running">Naprawianie uprawnień…</string>
+    <string name="repair_perms_done_updated">Uprawnienia naprawione (zaktualizowane elementy: %1$d).</string>
+    <string name="repair_perms_done_updated_skipped">Uprawnienia naprawione (zaktualizowane: %1$d, zachowane istniejące lub własne: %2$d).</string>
+    <string name="repair_perms_done_skipped">Nie wprowadzono żadnych zmian (zachowane istniejące lub własne: %1$d).</string>
+    <string name="repair_perms_done_clean">Nie trzeba było zmieniać uprawnień.</string>
+    <string name="repair_perms_failed">Nie udało się naprawić uprawnień: %1$s</string>
+    <string name="repair_perms_restart">Restartuj teraz</string>
+    <string name="repair_perms_later">Później</string>
+</resources>

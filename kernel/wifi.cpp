@@ -8,6 +8,7 @@
 // Darwin ABI struct layouts and ioctl numbers follow XNU headers (sys/sockio.h,
 // net/if.h, sys/kern_event.h) and observed iOS 27.2.1 (24B156) wifid/configd calls.
 #include "wifi.h"
+#include "wifi_band.h"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -254,18 +255,19 @@ bool g_scoped_watching = false;
 std::atomic<uint32_t> g_kev_id_counter{1};
 
 uint32_t freq_to_channel(uint32_t freq) {
-  if (freq == 2484) return 14;
-  if (freq >= 2412 && freq <= 2472) return (freq - 2407) / 5;
-  if (freq >= 5180 && freq <= 5885) return (freq - 5000) / 5;
-  if (freq >= 5955 && freq <= 7115) return (freq - 5950) / 5;
-  return 36;
+  const Channel ch = channel_of(freq);
+  return ch.number ? ch.number : 36;  // an unreported frequency keeps the channel it had
 }
 
 A80211Channel make_channel(uint32_t freq) {
   A80211Channel ch{};
   ch.version = 1;
-  ch.channel = freq_to_channel(freq);
-  if (freq >= 2400 && freq < 3000)
+  const Channel c = channel_of(freq);
+  ch.channel = c.number ? c.number : 36;
+  // The guest is offered 2.4 and 5 GHz entries only (band_reported_to_guest), so a 6 GHz
+  // frequency reaches this only as the network the phone is associated to, which keeps the
+  // channel and the 5 GHz flags it was given before.
+  if (c.band == Band::k2GHz)
     ch.flags = kChanFlag2GHz | kChanFlag20MHz | kChanFlagActive;
   else
     ch.flags = kChanFlag5GHz | kChanFlag80MHz | kChanFlagActive;
@@ -752,16 +754,34 @@ static constexpr uint16_t kSupportedFreqs[] = {
 };
 constexpr size_t kNumSupportedFreqs = sizeof(kSupportedFreqs) / sizeof(kSupportedFreqs[0]);
 
+// How many of the entries Android last reported would be offered to the guest: the count
+// snapshot_scans_locked() would give active_scans, worked out without committing to it.
+uint32_t reported_scan_count_locked() {
+  uint32_t offered = 0;
+  for (uint32_t i = 0; i < g_shared->latest_scan_count; ++i) {
+    if (band_reported_to_guest(channel_of(g_shared->latest_scans[i].frequency).band)) ++offered;
+  }
+  return offered;
+}
+
 void snapshot_scans_locked(const uint32_t* channels = nullptr, uint32_t count = 0) {
-  g_shared->has_active_scans = g_shared->has_latest_scans;
-  g_shared->active_scan_count = g_shared->latest_scan_count;
+  // The guest is offered the bands kSupportedFreqs says the adapter has. An entry on another
+  // band stays in latest_scans, where the network the phone is associated to is looked up and
+  // its own beacon elements are kept, but is never enumerated as a nearby network: reported as
+  // a 5 GHz network it would sit on a channel that belongs to a different network.
+  g_shared->active_scan_count = 0;
+  for (uint32_t i = 0; i < g_shared->latest_scan_count; ++i) {
+    const ScanEntry& e = g_shared->latest_scans[i];
+    if (!band_reported_to_guest(channel_of(e.frequency).band)) continue;
+    g_shared->active_scans[g_shared->active_scan_count++] = e;
+  }
+  g_shared->has_active_scans = g_shared->active_scan_count > 0;
   g_shared->scan_index = 0;
   // Only the snapshot taken for SCAN_REQ is restricted to its channels.
   // Android announces subsequent tables separately, even when deferred until EIO.
   g_shared->scan_channel_count = count;
   if (count) std::copy_n(channels, count, g_shared->scan_channels);
   g_shared->deferred_scan_pending = false;
-  std::copy_n(g_shared->latest_scans, g_shared->active_scan_count, g_shared->active_scans);
 }
 
 bool channel_matches_scan_locked(uint32_t ch) {
@@ -961,13 +981,25 @@ Sys handle_get_a80211(uint64_t arg, A80211Req& req) {
           uint32_t cur_ch = freq_to_channel(r.frequency);
           bool matches = channel_matches_scan_locked(cur_ch);
           uint32_t idx = g_shared->scan_index++;
-          have_entry = assoc && matches && idx == 0;
+          // This branch offers the network the phone is associated to, which is the only entry
+          // when the scan table holds nothing the guest may see. It is not offered on a band the
+          // guest was not told about: that would put the network in front of the guest as a
+          // nearby network on a channel that belongs to another band, which is exactly what the
+          // table above refuses.
+          have_entry = assoc && matches && idx == 0 &&
+                       band_reported_to_guest(channel_of(r.frequency).band);
         }
         // A newer Android scan batch may have arrived while the guest was draining
         // the associated-network fallback or an earlier scan table. End the active
-        // enumeration with EIO before offering the newer table separately.
+        // enumeration with EIO before offering the newer table separately -- but only when that
+        // newer table offers the guest a network. A batch that filters down to nothing would
+        // otherwise rewind the cursor and put another SCAN_DONE in front of a guest that
+        // answered the last one by asking again, and the associated-network fallback would be
+        // offered again from the rewound cursor: the completion repeats for as long as the guest
+        // keeps asking. With nothing to offer the enumeration simply ends here.
         if (!have_entry && g_shared->scan_enumerating &&
-            (!use_scan_table || g_shared->deferred_scan_pending) &&
+            scan_batch_ends_enumeration(use_scan_table, g_shared->deferred_scan_pending,
+                                        reported_scan_count_locked()) &&
             g_shared->has_latest_scans && !g_shared->guest_off) {
           snapshot_scans_locked();
           push_80211_event_locked(kEvtScanDone);
@@ -1335,6 +1367,15 @@ void set_bind_socket_path(const char* wifi_path) {
   memcpy(g_shared->bind_path + n, ".bind", sizeof ".bind");
 }
 
+bool set_remaining_timeout(int fd, int opt, std::chrono::steady_clock::time_point deadline) {
+  const auto left = std::chrono::duration_cast<std::chrono::microseconds>(
+      deadline - std::chrono::steady_clock::now());
+  if (left.count() <= 0) return false;
+  timeval tv{static_cast<time_t>(left.count() / 1000000),
+             static_cast<suseconds_t>(left.count() % 1000000)};
+  return setsockopt(fd, SOL_SOCKET, opt, &tv, sizeof tv) == 0;
+}
+
 // Network.bindSocket belongs to the Android panel. Transfer one descriptor
 // on its private Unix socket, with the session checked on both sides. Never
 // hold the arena lock while waiting for Android.
@@ -1379,13 +1420,25 @@ BindResult bind_carplay_socket(int fd, const CarPlayLink& link) {
     c->cmsg_len = CMSG_LEN(sizeof fd);
     memcpy(CMSG_DATA(c), &fd, sizeof fd);
     // Unix streams deliver SCM_RIGHTS with the first byte. Even a short
-    // write may have handed the socket to the panel.
-    ssize_t sent = sendmsg(ctrl, &msg, MSG_NOSIGNAL);
+    // write may have handed the socket to the panel; only retry EINTR,
+    // when nothing was transferred, under one shared 500 ms deadline.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+    ssize_t sent;
+    do {
+      sent = sendmsg(ctrl, &msg, MSG_NOSIGNAL);
+    } while (sent < 0 && errno == EINTR && set_remaining_timeout(ctrl, SO_SNDTIMEO, deadline));
     if (sent > 0) {
       result = BindResult::kUnconfirmed;
       char answer;
-      if (sent == sizeof bytes && recv(ctrl, &answer, 1, 0) == 1 && answer == '1')
-        result = BindResult::kConfirmed;
+      if (sent == sizeof bytes) {
+        if (set_remaining_timeout(ctrl, SO_RCVTIMEO, deadline)) {
+          ssize_t got;
+          do {
+            got = recv(ctrl, &answer, 1, 0);
+          } while (got < 0 && errno == EINTR && set_remaining_timeout(ctrl, SO_RCVTIMEO, deadline));
+          if (got == 1 && answer == '1') result = BindResult::kConfirmed;
+        }
+      }
     }
   }
   close(ctrl);
@@ -1454,7 +1507,10 @@ void report_scans(uint32_t scan_seq, const ScanEntry* entries, size_t count) {
       snapshot_scans_locked();
       // The results are kept for when the guest turns Wi-Fi on; while it has it off it asked
       // for no scan, and is told of none.
-      if (n > 0 && !g_shared->guest_off) {
+      // A batch whose entries all sit on a band the guest was not told about leaves nothing to
+      // enumerate, and snapshot_scans_locked() has just said so. Announcing it would report a
+      // scan that yields no results on every Android scan cycle.
+      if (g_shared->has_active_scans && !g_shared->guest_off) {
         push_80211_event_locked(kEvtScanDone);
         wake_evt = true;
       }

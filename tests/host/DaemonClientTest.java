@@ -432,8 +432,119 @@ public final class DaemonClientTest {
         Files.deleteIfExists(dir);
     }
 
+    private interface ThrowingRunnable {
+        void run() throws Exception;
+    }
+
+    private static void checkRejected(ThrowingRunnable action, String msg) throws Exception {
+        try {
+            action.run();
+        } catch (IOException expected) {
+            return;
+        }
+        throw new AssertionError("Expected IOException: " + msg);
+    }
+
+    private static byte[] rawBytes(String text) {
+        return text.getBytes(StandardCharsets.ISO_8859_1);
+    }
+
+    private static void testHttpFramingRejectsMalformedResponses() throws Exception {
+        // Valid chunked response with chunk extension and trailer line.
+        String withExtAndTrailer = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+                + "2;ext=1\r\n{}\r\n"
+                + "0\r\nX-Trailer: ok\r\n\r\n";
+        byte[] extRead = DaemonClient.readHttpMessage(new ByteArrayInputStream(rawBytes(withExtAndTrailer)));
+        DaemonClient.HttpResponse extResp = DaemonClient.parseHttpResponse(extRead);
+        check("{}".equals(new String(extResp.body, StandardCharsets.UTF_8)), "chunk ext and trailer decoded");
+
+        // Identical duplicate Content-Length is permitted (RFC 9112 §6.3); conflicting is rejected.
+        String sameCl = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\n{}";
+        byte[] sameClRead = DaemonClient.readHttpMessage(new ByteArrayInputStream(rawBytes(sameCl)));
+        check("{}".equals(new String(DaemonClient.parseHttpResponse(sameClRead).body, StandardCharsets.UTF_8)),
+                "identical duplicate Content-Length accepted");
+        String diffCl = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Length: 5\r\n\r\n{\"a\"}";
+        checkRejected(() -> DaemonClient.readHttpMessage(new ByteArrayInputStream(rawBytes(diffCl))),
+                "readHttpMessage conflicting duplicate Content-Length");
+        checkRejected(() -> DaemonClient.parseHttpResponse(rawBytes(diffCl)),
+                "parseHttpResponse conflicting duplicate Content-Length");
+
+        // Duplicate or unsupported Transfer-Encoding combinations containing chunked are rejected.
+        String dupChunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n";
+        String chunkedThenGzip = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: gzip\r\n\r\n0\r\n\r\n";
+        String gzipThenChunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n";
+        String paramChunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked;ext=1\r\n\r\n0\r\n\r\n";
+        for (String badTe : new String[]{dupChunked, chunkedThenGzip, gzipThenChunked, paramChunked}) {
+            checkRejected(() -> DaemonClient.readHttpMessage(new ByteArrayInputStream(rawBytes(badTe))),
+                    "readHttpMessage unsupported Transfer-Encoding");
+            checkRejected(() -> DaemonClient.parseHttpResponse(rawBytes(badTe)),
+                    "parseHttpResponse unsupported Transfer-Encoding");
+        }
+        String notChunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: notchunked\r\n\r\n{}";
+        check("{}".equals(new String(DaemonClient.parseHttpResponse(rawBytes(notChunked)).body, StandardCharsets.UTF_8)),
+                "notchunked not misclassified as chunked");
+
+        // Signed Content-Length and signed chunk sizes are rejected (RFC 9112 §6.3, §7.1.1).
+        String plusCl = "HTTP/1.1 200 OK\r\nContent-Length: +2\r\n\r\n{}";
+        checkRejected(() -> DaemonClient.readHttpMessage(new ByteArrayInputStream(rawBytes(plusCl))),
+                "readHttpMessage signed Content-Length");
+        String minusZeroCl = "HTTP/1.1 200 OK\r\nContent-Length: -0\r\n\r\n";
+        checkRejected(() -> DaemonClient.readHttpMessage(new ByteArrayInputStream(rawBytes(minusZeroCl))),
+                "readHttpMessage negative zero Content-Length");
+        String plusChunk = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n+2\r\n{}\r\n0\r\n\r\n";
+        checkRejected(() -> DaemonClient.readHttpMessage(new ByteArrayInputStream(rawBytes(plusChunk))),
+                "readHttpMessage signed chunk size +2");
+        checkRejected(() -> DaemonClient.parseHttpResponse(rawBytes(plusChunk)),
+                "parseHttpResponse signed chunk size +2");
+        String minusZeroChunk = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-0\r\n\r\n";
+        checkRejected(() -> DaemonClient.readHttpMessage(new ByteArrayInputStream(rawBytes(minusZeroChunk))),
+                "readHttpMessage signed chunk size -0");
+        checkRejected(() -> DaemonClient.parseHttpResponse(rawBytes(minusZeroChunk)),
+                "parseHttpResponse signed chunk size -0");
+
+        // Bare LF chunk line endings (size line and trailer lines) must be rejected on both paths.
+        String bareLf = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\n{}\n0\n\n";
+        checkRejected(() -> DaemonClient.readHttpMessage(new ByteArrayInputStream(rawBytes(bareLf))),
+                "readHttpMessage bare LF chunk line ending");
+        String bareLfTrailer = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\nX-A: 1\nX-B: 2\r\n\r\n";
+        checkRejected(() -> DaemonClient.readHttpMessage(new ByteArrayInputStream(rawBytes(bareLfTrailer))),
+                "readHttpMessage bare LF in chunk trailer");
+        checkRejected(() -> DaemonClient.parseHttpResponse(rawBytes(bareLfTrailer)),
+                "parseHttpResponse bare LF in chunk trailer");
+        String bareCrTrailer = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\nX-A: 1\rX-B: 2\r\n\r\n";
+        checkRejected(() -> DaemonClient.readHttpMessage(new ByteArrayInputStream(rawBytes(bareCrTrailer))),
+                "readHttpMessage bare CR in chunk trailer");
+        checkRejected(() -> DaemonClient.parseHttpResponse(rawBytes(bareCrTrailer)),
+                "parseHttpResponse bare CR in chunk trailer");
+        String bareCrExt = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2;ext=a\rb\r\n{}\r\n0\r\n\r\n";
+        checkRejected(() -> DaemonClient.readHttpMessage(new ByteArrayInputStream(rawBytes(bareCrExt))),
+                "readHttpMessage bare CR in chunk size extension");
+        checkRejected(() -> DaemonClient.parseHttpResponse(rawBytes(bareCrExt)),
+                "parseHttpResponse bare CR in chunk size extension");
+        String bareCrSizeThenCrLf = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r \r\n{}\r\n0\r\n\r\n";
+        checkRejected(() -> DaemonClient.readHttpMessage(new ByteArrayInputStream(rawBytes(bareCrSizeThenCrLf))),
+                "readHttpMessage bare CR in chunk size line");
+        checkRejected(() -> DaemonClient.parseHttpResponse(rawBytes(bareCrSizeThenCrLf)),
+                "parseHttpResponse bare CR in chunk size line");
+        String bareLfSizeThenCrLf = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\n{}\r\n0\r\n\r\n";
+        checkRejected(() -> DaemonClient.parseHttpResponse(rawBytes(bareLfSizeThenCrLf)),
+                "parseHttpResponse bare LF in chunk size line");
+
+        // Corrupt chunk terminator and truncated chunked body must be rejected by parseHttpResponse.
+        String badAfterChunk = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}XX0\r\n\r\n";
+        checkRejected(() -> DaemonClient.parseHttpResponse(rawBytes(badAfterChunk)),
+                "parseHttpResponse missing CRLF after chunk");
+        String missingZeroChunk = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n";
+        checkRejected(() -> DaemonClient.parseHttpResponse(rawBytes(missingZeroChunk)),
+                "parseHttpResponse missing terminating zero chunk");
+        String missingTrailerEnd = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n";
+        checkRejected(() -> DaemonClient.parseHttpResponse(rawBytes(missingTrailerEnd)),
+                "parseHttpResponse missing blank line after zero chunk");
+    }
+
     public static void main(String[] args) throws Exception {
         testHttpFramingAndRequestBuild();
+        testHttpFramingRejectsMalformedResponses();
         testInspectAndStatus();
         testInstallAndUninstallFlows();
         testLocalPlistAndLegacyCleanup();

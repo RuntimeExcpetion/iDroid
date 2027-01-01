@@ -1,0 +1,336 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: TeslaZY <TeslaZY@outlook.com>
+Date: Wed, 23 Dec 2026 20:59:39 +0800
+Subject: [PATCH] Runtime: choose the zero source memory type from its buffer
+
+The M367FC transfer source permits 0x3 but general buffers use 0x4100. Use the actual transfer-only mask, preferring the ring type and then coherent host-visible memory. Keep OwnBuffer's allocation retries and check the final allocation type after a spill.
+
+For a non-coherent source flush the entire mapped allocation, including alignment padding. Count the operation at the staging point and release the buffer on failure. Test selection, binding and initialization separately from later Shared memory traffic.
+
+Upstream-Status: Pending
+Signed-off-by: TeslaZY <TeslaZY@outlook.com>
+---
+ crates/metal2vulkan-runtime/src/fill.rs       | 28 +++++++++--
+ crates/metal2vulkan-runtime/src/own_buffer.rs | 45 ++++++++++++++---
+ .../metal2vulkan-runtime/src/tests/ahead.rs   | 49 +++++++++++++------
+ .../src/tests/coherence.rs                    | 38 +++++++-------
+ .../metal2vulkan-runtime/src/tests/texture.rs | 19 +++++++
+ 5 files changed, 137 insertions(+), 42 deletions(-)
+
+diff --git a/crates/metal2vulkan-runtime/src/fill.rs b/crates/metal2vulkan-runtime/src/fill.rs
+index fdb60595c478a1b185dc6426ddcb396004d54e9b..0126a8b0f20c8d14586b416e860c3a1d50fadbf2 100644
+--- a/crates/metal2vulkan-runtime/src/fill.rs
++++ b/crates/metal2vulkan-runtime/src/fill.rs
+@@ -235,10 +235,10 @@ pub(crate) fn made(core: &Core) -> vk::Buffer {
+ /// it. It is the source of the copies [`record`] and [`zero_regions`] make: [`ZEROS`] bytes that
+ /// read zero, then [`RUN`] bytes of each byte value ([`run_of`]), written once by the host here.
+ ///
+-/// Its memory is the parameter ring's type: device-local, so a copy of it crosses no host link on a
+-/// discrete GPU, and host-visible and host-coherent, so the host writes it in place with no flush.
++/// Prefer the ring's type when the transfer buffer allows it. A non-coherent
++/// fallback needs one flush before any command reads the source.
+ ///
+-/// Err: what [`OwnBuffer::make`] returns.
++/// Err: what [`OwnBuffer::make`] returns, or a failure to flush the initialized bytes.
+ pub(crate) fn make(core: &Core) -> Result<OwnBuffer, Error> {
+     let own = OwnBuffer::make(core, OwnKind::ZeroSource, SOURCE)?;
+     // SAFETY: the mapping spans the `SOURCE` bytes, which nothing else reads or writes yet and no
+@@ -251,5 +251,27 @@ pub(crate) fn make(core: &Core) -> Result<OwnBuffer, Error> {
+             (bytes.add(run_of(value) as usize)).write_bytes(value, RUN as usize);
+         }
+     }
++    // Check the final type, including any spill chosen on allocation failure.
++    if core.imports.coherent & (1 << own.memory_type) == 0 {
++        let range = [vk::MappedMemoryRange::default()
++            .memory(own.memory)
++            .size(own.bytes)];
++        let start = crate::host_time();
++        // SAFETY: OwnBuffer maps the entire allocation. The range starts at
++        // zero and ends at the allocation boundary, including any padding.
++        let result = unsafe { core.device.flush_mapped_memory_ranges(&range) };
++        let elapsed = crate::host_time().saturating_sub(start);
++        core.counters.coherence(
++            crate::coherence::Call::Flush(crate::coherence::Point::Staging),
++            own.bytes,
++            elapsed,
++            result.is_err(),
++        );
++        if let Err(error) = result {
++            // SAFETY: the buffer has not been published to any reader.
++            unsafe { own.free(core) };
++            return Err(Error::vulkan("vkFlushMappedMemoryRanges")(error));
++        }
++    }
+     Ok(own)
+ }
+diff --git a/crates/metal2vulkan-runtime/src/own_buffer.rs b/crates/metal2vulkan-runtime/src/own_buffer.rs
+index d34e2d91179554ba26e924e2d624761f9081a2c4..60acc501eae55f1e1beeb657285fb7a93e513921 100644
+--- a/crates/metal2vulkan-runtime/src/own_buffer.rs
++++ b/crates/metal2vulkan-runtime/src/own_buffer.rs
+@@ -25,7 +25,7 @@ pub(crate) enum OwnKind {
+     RingBlock,
+     /// Bytes of copies between textures and the host: the Shared type, mapped.
+     Staging,
+-    /// The bytes fills copy from: the ring's memory type, mapped.
++    /// The bytes fills copy from: a compatible host-visible type, mapped.
+     ZeroSource,
+     /// A table by the index of a resource ID (`crate::index_tables`), which the host writes and
+     /// shaders read by address: the ring's memory type, mapped.
+@@ -35,6 +35,35 @@ pub(crate) enum OwnKind {
+     Preprocess { bits: u32 },
+ }
+ 
++/// A transfer-only buffer can exclude the type chosen for general-purpose buffers.
++/// Prefer the ring, then coherent host-visible memory, then any host-visible type.
++pub(crate) fn zero_source_type(
++    ring: u32,
++    allowed: u32,
++    visible: u32,
++    coherent: u32,
++) -> Result<u32, Error> {
++    let usable = allowed & visible;
++    if usable & (1 << ring) != 0 {
++        return Ok(ring);
++    }
++    if usable == 0 {
++        return Err(Error::BelowFloor(crate::floor::BelowFloor {
++            missing: vec![crate::floor::Missing::MemoryType {
++                flags: "HOST_VISIBLE".into(),
++                offered: format!("zero source mask {allowed:#x}, host-visible mask {visible:#x}"),
++            }],
++        }));
++    }
++    let coherent_types = usable & coherent;
++    Ok(if coherent_types != 0 {
++        coherent_types
++    } else {
++        usable
++    }
++    .trailing_zeros())
++}
++
+ impl OwnKind {
+     /// Its allocation's site, for one counted there.
+     fn site(self) -> Option<Site> {
+@@ -142,16 +171,20 @@ impl OwnBuffer {
+         unsafe { device.get_device_buffer_memory_requirements(&of, &mut needs) };
+         let requirements = needs.memory_requirements;
+         let memory_type = match kind {
+-            OwnKind::RingBlock | OwnKind::ZeroSource | OwnKind::IndexTable(_) => {
+-                core.memory_types.ring
+-            }
++            OwnKind::RingBlock | OwnKind::IndexTable(_) => core.memory_types.ring,
++            OwnKind::ZeroSource => zero_source_type(
++                core.memory_types.ring,
++                requirements.memory_type_bits,
++                core.imports.host_visible,
++                core.imports.coherent,
++            )?,
+             OwnKind::Staging => core.memory_type(MemoryClass::Shared),
+             OwnKind::Preprocess { bits } => match bits & requirements.memory_type_bits {
+                 0 => {
+                     return Err(Error::Vulkan {
+                         call: "vkGetGeneratedCommandsMemoryRequirementsEXT",
+                         result: vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
+-                    })
++                    });
+                 }
+                 allowed => memory::local_first(allowed, core.device_local),
+             },
+@@ -246,7 +279,7 @@ impl OwnBuffer {
+         if let OwnKind::Preprocess { .. } = kind {
+             return Ok(());
+         }
+-        // SAFETY: the ring's and the Shared type are host-visible, and the memory is not mapped.
++        // SAFETY: all mapped kinds select a host-visible type and the memory is not mapped.
+         let pointer = unsafe {
+             device.map_memory(self.memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty())
+         }
+diff --git a/crates/metal2vulkan-runtime/src/tests/ahead.rs b/crates/metal2vulkan-runtime/src/tests/ahead.rs
+index 65cd0d0ca8c7c4b54ff7583db1e0d853a1a93c2d..61713202b853b4cf1be1005513d13e906ecafdfb 100644
+--- a/crates/metal2vulkan-runtime/src/tests/ahead.rs
++++ b/crates/metal2vulkan-runtime/src/tests/ahead.rs
+@@ -6,8 +6,8 @@
+ //! first encoder made before the block-maker thread's make waits for it, allocates nothing and is
+ //! counted in `Metrics::maker_waits`, while such a fill makes the zero source itself; and a device
+ //! dropped before the block-maker thread made them, or while it makes one, frees what it made,
+-//! every gauge at zero. The zero source, which the host writes once and the GPU's copies read, lies
+-//! in device-local memory.
++//! every gauge at zero. The zero source, which the host writes once and the GPU's copies read, uses
++//! the ring type where allowed and a compatible host-visible fallback otherwise.
+ 
+ #[cfg(any(m2v_gpu, m2v_cpu_icd))]
+ mod on_device {
+@@ -174,12 +174,9 @@ mod on_device {
+         });
+     }
+ 
+-    /// The zero source lies in the parameter ring's memory type, device-local and host-coherent, so
+-    /// the copies that zero a block-compressed texture cross no host link on a discrete GPU, and its
+-    /// make flushes nothing. Where a device's Shared type is that type too (lavapipe's one type),
+-    /// the two cannot be told apart.
++    /// Prefer the parameter ring, but only if the transfer source supports it.
+     #[test]
+-    fn every_device_keeps_the_zero_source_in_device_local_memory() {
++    fn every_device_binds_the_zero_source_to_a_compatible_memory_type() {
+         use ash::vk::MemoryPropertyFlags as F;
+         let instance = crate::tests::validation::instance(&[]);
+         let (_, vk_instance) = instance.raw();
+@@ -202,15 +199,35 @@ mod on_device {
+                 types.shared,
+                 types.ring
+             );
+-            assert!(
+-                flags.contains(F::DEVICE_LOCAL | F::HOST_COHERENT),
+-                "{name}: the zero source's memory type {}",
+-                crate::floor::flag_names(flags)
+-            );
+-            assert_eq!(
+-                zero_source.memory_type, types.ring,
+-                "{name}: the ring's type"
+-            );
++            // SAFETY: the device owns this live transfer buffer.
++            let allowed = unsafe {
++                device
++                    .core()
++                    .device
++                    .get_buffer_memory_requirements(zero_source.buffer)
++            }
++            .memory_type_bits;
++            assert_ne!(allowed & (1 << zero_source.memory_type), 0, "{name}");
++            assert!(flags.contains(F::HOST_VISIBLE), "{name}");
++            if allowed & (1 << types.ring) != 0 && !zero_source.spilled {
++                assert_eq!(zero_source.memory_type, types.ring, "{name}");
++                assert!(flags.contains(F::DEVICE_LOCAL | F::HOST_COHERENT));
++            } else if memory
++                .memory_types_as_slice()
++                .iter()
++                .enumerate()
++                .any(|(i, ty)| {
++                    allowed & (1 << i) != 0
++                        && ty
++                            .property_flags
++                            .contains(F::HOST_VISIBLE | F::HOST_COHERENT)
++                })
++            {
++                assert!(
++                    flags.contains(F::HOST_COHERENT),
++                    "{name}: coherent fallback"
++                );
++            }
+         });
+     }
+ 
+diff --git a/crates/metal2vulkan-runtime/src/tests/coherence.rs b/crates/metal2vulkan-runtime/src/tests/coherence.rs
+index 406cd36d536cd4167880dd6f3afac802e9647043..144223ae082a67366d7783d8ff3347adc5358c16 100644
+--- a/crates/metal2vulkan-runtime/src/tests/coherence.rs
++++ b/crates/metal2vulkan-runtime/src/tests/coherence.rs
+@@ -1,9 +1,8 @@
+ //! Shared memory's coherence (`crate::coherence`). Under a device cfg, on every device of the cfg's
+ //! kind: the device holds a coherence state exactly where its Shared type, as it reads it, is not
+-//! host-coherent, and makes no flush or invalidate where it holds none. Where it holds one (every
+-//! device the floor opens through the refused device's view,
+-//! `crate::tests::command::on_device::cached_types_incoherent`): the zero source, in the parameter
+-//! ring's coherent type, is not flushed at its make; a fill into a Shared buffer is flushed over the buffer's atoms before its submission, then
++//! host-coherent. Independently the transfer-only zero source flushes its allocation once if
++//! its own type is non-coherent. With a non-coherent Shared type, a fill into a Shared buffer is
++//! flushed over the buffer's atoms before its submission, then
+ //! flushed and invalidated there before its status reads completed, and its bytes are the fill's; a
+ //! fill into a Private buffer makes no call; the bytes a texture's `replace_region` stages are
+ //! flushed once, and those its `get_bytes` reads flushed and invalidated once. Each call is counted
+@@ -280,7 +279,17 @@ mod on_device {
+         within("the zero source", || {
+             device.core().zero_source.get().is_some()
+         });
++        let core = device.core();
++        let source = core.zero_source.get().expect("the zero source");
++        let flush = core.imports.coherent & (1 << source.memory_type) == 0;
++        let bytes = if flush { source.bytes } else { 0 };
+         let made = counters.metrics();
++        assert_eq!(
++            calls(&Metrics::default(), &made),
++            [u64::from(flush), bytes, 0, 0, 0, 0, 0, 0, bytes],
++            "{name}: zero source in memory type {}",
++            source.memory_type
++        );
+         println!(
+             "coherence: {name}: atom {atom:?}; at the zero source's make: flushes {}, bytes {}",
+             made.shared_flushes, made.shared_flushed_bytes
+@@ -332,11 +341,6 @@ mod on_device {
+         assert!(bytes.iter().all(|&byte| byte == 0x5a), "{name}: the fill");
+         assert_eq!(read, texels, "{name}: the texture's bytes");
+         assert_eq!(into_private, [0; 9], "{name}: a fill into a Private buffer");
+-        assert_eq!(
+-            (made.shared_flushes, made.shared_invalidates),
+-            (0, 0),
+-            "{name}: the zero source's make, in a host-coherent type"
+-        );
+         let Some(atom) = atom else {
+             for (work, calls) in [
+                 ("a fill into a Shared buffer", into_shared),
+@@ -347,14 +351,14 @@ mod on_device {
+             }
+             let total = counters.metrics();
+             assert_eq!(
+-                calls(&Metrics::default(), &total),
++                calls(&made, &total),
+                 [0; 9],
+-                "{name}: no call over the device's life, with no coherence state"
++                "{name}: no call after initialization, with no coherence state"
+             );
+             assert_eq!(
+-                nanos(&Metrics::default(), &total),
++                nanos(&made, &total),
+                 [0; 2],
+-                "{name}: no time in a call, with no coherence state"
++                "{name}: no time in a call after initialization, with no coherence state"
+             );
+             return;
+         };
+@@ -403,12 +407,12 @@ mod on_device {
+             "{name}: get_bytes's settle, at the staging point, invalidating what it flushed"
+         );
+         let total = counters.metrics();
+-        calls(&Metrics::default(), &total);
+-        let [flush, invalidate] = nanos(&Metrics::default(), &total);
++        let after_make = calls(&made, &total);
++        let [flush, invalidate] = nanos(&made, &total);
+         println!(
+-            "coherence: {name}: over the device's life, {} flushes in {flush} ns, {} invalidates \
++            "coherence: {name}: after initialization, {} flushes in {flush} ns, {} invalidates \
+              in {invalidate} ns",
+-            total.shared_flushes, total.shared_invalidates
++            after_make[0], after_make[2]
+         );
+         assert!(
+             flush > 0 && invalidate > 0,
+diff --git a/crates/metal2vulkan-runtime/src/tests/texture.rs b/crates/metal2vulkan-runtime/src/tests/texture.rs
+index d772ffd6260dca8f568ec488b9db56816c20fc68..7affa589ca0dc6842fad602215687eca38e063a7 100644
+--- a/crates/metal2vulkan-runtime/src/tests/texture.rs
++++ b/crates/metal2vulkan-runtime/src/tests/texture.rs
+@@ -46,6 +46,25 @@ fn refused<T>(result: Result<T, Error>) -> Refusal {
+     }
+ }
+ 
++#[test]
++fn the_zero_source_uses_its_own_memory_requirements() {
++    use crate::own_buffer::zero_source_type;
++
++    let ring = 14;
++    let visible = (1 << ring) | 3;
++    assert_eq!(zero_source_type(ring, 3, visible, 1).unwrap(), 0);
++    assert_eq!(zero_source_type(ring, 3, visible, 2).unwrap(), 1);
++    assert_eq!(zero_source_type(ring, 2, visible, 1).unwrap(), 1);
++    assert_eq!(
++        zero_source_type(ring, visible, visible, visible).unwrap(),
++        ring
++    );
++    assert!(matches!(
++        zero_source_type(ring, 4, visible, 1),
++        Err(crate::error::Error::BelowFloor(_))
++    ));
++}
++
+ /// The zero source's copies ([`crate::fill::zero_regions`]) over a block-compressed image write
+ /// each element of every level, layer and 3D slice once, each copy within the zero source and
+ /// its extent whole elements or reaching the level's edge: in bands of whole rows where a row fits

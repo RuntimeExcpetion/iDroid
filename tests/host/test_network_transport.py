@@ -40,7 +40,11 @@ STUBS.update({
         public Runnable onRegisterDefault;
         public java.util.Map<Network,LinkProperties> links = new java.util.HashMap<>();
         public java.util.Map<Network,NetworkCapabilities> caps = new java.util.HashMap<>();
-        public Network getActiveNetwork() { return active; }
+        public boolean seedFails;
+        public Network getActiveNetwork() {
+            if (seedFails) throw new SecurityException("active network unavailable");
+            return active;
+        }
         public Network[] getAllNetworks() { return new Network[0]; }
         public LinkProperties getLinkProperties(Network n) { return links.get(n); }
         public NetworkCapabilities getNetworkCapabilities(Network n) {
@@ -91,7 +95,7 @@ STUBS.update({
             return Integer.parseInt(name);
         }
     """,
-    "dev.idroid.panel.WifiLink": "static void refresh() {}",
+    "dev.idroid.panel.WifiLink": "static int updates; static void refresh() { ++updates; }",
 })
 STUBS["android.net.LinkProperties"] = STUBS["android.net.LinkProperties"].replace(
     "public java.util.List<LinkAddress> getLinkAddresses() { return java.util.Collections.emptyList(); }",
@@ -152,10 +156,27 @@ public class TransportReplay {
         Network a=new Network(); cm.active=a;
         LinkProperties p=link("7","192.0.2.1","192.0.2.53"); cm.links.put(a,p);
         NetworkCapabilities wifi=new NetworkCapabilities(1<<1); cm.caps.put(a,wifi);
-        NetworkLink.start(c,home.toFile()); expect(0x0727);
+        NetworkLink.start(c,home.toFile(),false); expect(0x0727);
         NetworkCapabilities cell=new NetworkCapabilities(1); cell.metered=true; cm.caps.put(a,cell);
         cm.caps.put(a,wifi); // Deliberately stale synchronous service reply.
         cm.primary.onCapabilitiesChanged(a,cell); expect(0x076d);
+        // A repeated callback can arrive when a new staging file cannot be written.
+        Path staging = Files.createDirectory(home.resolve("network-v4.tmp"));
+        Path blocker = Files.createFile(staging.resolve("blocker"));
+        int updates = WifiLink.updates;
+        cm.primary.onCapabilitiesChanged(a,cell);
+        expectLink(0x076d, "192.0.2.1", "192.0.2.53");
+        if (WifiLink.updates == updates) throw new AssertionError("skipped Wi-Fi refresh");
+        cm.primary.onLinkPropertiesChanged(a,link("7","192.0.2.1","192.0.2.54"));
+        expectLink(0x076d, "192.0.2.1", "192.0.2.54");
+        // A genuinely changed route must still withdraw both stale files on failure.
+        cm.primary.onLinkPropertiesChanged(a,link("7","192.0.2.2","192.0.2.55"));
+        if (Files.exists(home.resolve("network-v4")) || Files.size(home.resolve("network-dns")) != 0)
+            throw new AssertionError("kept stale routes or DNS");
+        Files.delete(blocker);
+        Files.delete(staging);
+        cm.primary.onLinkPropertiesChanged(a,p);
+        expectLink(0x076d, "192.0.2.1", "192.0.2.53");
         cell.temporary=true; cm.primary.onCapabilitiesChanged(a,cell); expect(0x072d);
         cm.caps.put(a,wifi); wifi.metered=true; cm.primary.onCapabilitiesChanged(a,wifi); expect(0x0767);
         wifi.metered=false; cm.primary.onCapabilitiesChanged(a,wifi); expect(0x0727);
@@ -285,9 +306,106 @@ public class TransportReplay {
         cm.active = a;
         cm.links.put(a, p);
         cm.onRegisterDefault = () -> { cm.active = null; cm.links.remove(a); };
-        NetworkLink.start(c, startupHome.toFile());
+        NetworkLink.start(c, startupHome.toFile(), false);
         expectNoLink();
+        // An IPv6-only default can gain a stacked CLAT route with both files still empty.
+        // Keep a hard link to the old inode to observe the rename that wakes ikernel.
+        Network v6 = new Network();
+        LinkProperties clat = link("9","2001:db8::1","2001:db8::53");
+        clat.setUsePrivateDns(true);
+        cm.primary.onAvailable(v6);
+        cm.primary.onCapabilitiesChanged(v6,cell);
+        Path route = home.resolve("network-v4");
+        Path old = Files.createLink(home.resolve("offline"), route);
+        cm.primary.onLinkPropertiesChanged(v6,clat);
+        expectNoLink();
+        if (Files.isSameFile(old,route)) throw new AssertionError("no route wakeup for CLAT");
+        staging = Files.createDirectory(home.resolve("network-v4.tmp"));
+        blocker = Files.createFile(staging.resolve("blocker"));
+        cm.primary.onLinkPropertiesChanged(v6,clat);
+        expectNoLink();
+        Files.delete(blocker);
+        Files.delete(staging);
+        // A failed synchronous seed must not unregister either live callback.
+        home = Files.createDirectory(home.resolve("denied"));
+        cm.seedFails = true;
+        cm.links.put(a, p);
+        cm.caps.put(a, wifi);
+        NetworkLink.start(c, home.toFile(), false);
+        expectNoLink();
+        select(cm, a);
+        expectLink(0x0727, "192.0.2.1", "192.0.2.53");
+        cm.vpn.onAvailable(sideVpn);
+        expect(0x0d65, 0x0727);
         System.out.println("transport replay: "+count+" file-backed cases ok");
+        bridge(Paths.get(args[0]));
+    }
+
+    static void bridge(Path folder) throws Exception {
+        home = Files.createDirectory(folder.resolve("bridge"));
+        Context c = new Context();
+        ConnectivityManager cm = c.cm;
+        Network net = new Network();
+        NetworkCapabilities wifi = new NetworkCapabilities(1 << 1);
+        String ip = "192.0.2.3", dns = "192.0.2.53";
+        LinkProperties p = link("7", ip, dns);
+        cm.active = net;
+        cm.links.put(net, p);
+        cm.caps.put(net, wifi);
+        NetworkLink.start(c, home.toFile(), true);
+        expectLink(0x07a7, ip, dns);
+        NetworkLink.start(c, home.toFile(), false);
+        expectLink(0x0727, ip, dns);
+        NetworkLink.start(c, home.toFile(), true);
+        RouteInfo v4 = new RouteInfo("0.0.0.0", 0);
+        p.routes = java.util.Arrays.asList(v4, new RouteInfo("fe80::", 64));
+        cm.primary.onLinkPropertiesChanged(net, p);
+        expect(0x07a7);
+        p.routes = java.util.Arrays.asList(v4, new RouteInfo("::", 0));
+        cm.primary.onLinkPropertiesChanged(net, p);
+        expectLink(0x0727, ip, dns);
+        p.routes = Collections.emptyList();
+        cm.primary.onLinkPropertiesChanged(net, p);
+        expect(0x0726);
+        p.routes = Collections.singletonList(v4);
+        LinkAddress extra = new LinkAddress();
+        LinkProperties mixed = new LinkProperties() {
+            @Override public java.util.List<LinkAddress> getLinkAddresses() {
+                return java.util.Arrays.asList(address, extra);
+            }
+        };
+        mixed.address = p.address;
+        mixed.setDnsServers(p.getDnsServers());
+        for (String v6 : new String[] {"2001:db8::1", "fd00::1", "fe80::1"}) {
+            extra.address = InetAddress.getByName(v6);
+            cm.primary.onLinkPropertiesChanged(net, mixed);
+            expect(v6.equals("fe80::1") ? 0x07a7 : 0x0727);
+        }
+        cm.primary.onLinkPropertiesChanged(net, link("7", "192.0.0.4", dns));
+        expect(0x0727);  // CLAT
+        cm.primary.onLinkPropertiesChanged(net, link("7", ip, "2001:db8::53"));
+        expect(0x0727);
+        p.setUsePrivateDns(true);
+        cm.primary.onLinkPropertiesChanged(net, p);
+        expect(0x0727);
+        if (Files.size(home.resolve("network-dns")) != 0) throw new AssertionError("private DNS");
+        p.setUsePrivateDns(false);
+        cm.primary.onLinkPropertiesChanged(net, p);
+        expectLink(0x07a7, ip, dns);
+        Network side = new Network();
+        cm.vpn.onAvailable(side);
+        expectLink(0x0727, ip, dns);
+        cm.vpn.onLost(side);
+        expect(0x07a7);
+        cm.primary.onCapabilitiesChanged(net, new NetworkCapabilities(1 << 3));
+        expect(0x07b5);
+        cm.primary.onCapabilitiesChanged(net, new NetworkCapabilities(1));
+        expect(0x072d);
+        cm.primary.onCapabilitiesChanged(net, null);
+        expect(0x0701);
+        cm.primary.onLost(net);
+        expectNoLink();
+        System.out.println("transport and DNS bridge replay: "+count+" file-backed cases ok");
     }
 }
 """

@@ -1,8 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="mic_input">Micro</string>
-    <string name="mic_disabled">Désactivé · Masqué pour iOS. L’audio de la caméra est mis à jour au prochain redémarrage.</string>
-    <string name="mic_enabled">Activé · Disponible tant qu’iDroid a le focus. L’audio de la caméra est mis à jour au prochain redémarrage.</string>
     <string name="mic_denied">Autorise l’accès au micro pour iDroid dans les paramètres Android, puis reviens ici et active le micro.</string>
-    <string name="mic_revoked">Activé, autorisation manquante. Appuie pour désactiver.</string>
 </resources>

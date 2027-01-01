@@ -2,7 +2,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="cellular_status">Signal ng mobile</string>
-    <string name="cellular_status_detail">Ipinapakita ang signal, carrier at uri ng network ng teleponong ito sa status bar ng iOS. Para sa pagpapakita lamang. Magkakabisa kapag na-on sa susunod na pag-start ng iOS.</string>
+    <string name="cellular_status_detail">Ipinapakita ang signal, carrier at uri ng network ng teleponong ito sa status bar ng iOS. Para sa pagpapakita lamang.</string>
     <string name="cellular_status_denied">Payagan ang pahintulot na Telepono para sa iDroid sa mga setting ng Android, pagkatapos ay bumalik dito at i-on ang Signal ng mobile.</string>
-    <string name="cellular_status_revoked">Naka-on, kulang ang pahintulot. I-tap upang i-off.</string>
 </resources>

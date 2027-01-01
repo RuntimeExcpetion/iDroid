@@ -27,6 +27,57 @@ static BOOL separateWideStream(NSArray *devices) {
   return wide;
 }
 
+// The ISP now handles zoom in cameracaptured for all capture clients. Keep
+// CameraUI's D27 conversion fix, but never send both controls for one stream.
+static BOOL providerHandlesZoom(NSArray *devices) {
+  for (NSDictionary *device in devices) {
+    if ([device[@"iDroidStream"] isEqual:@5] && [device[@"iDroidOpticalZoomMax"] doubleValue] >= 1)
+      return YES;
+  }
+  return NO;
+}
+
+// D27 Magnifier's photo session also requests full-sensor, rotated BGRA for
+// its live video data output. Limit that output before the capture graph
+// starts. The photo connection and active sensor format stay full size.
+static void (*magnifierCommitConfiguration)(id, SEL);
+static void commitMagnifierConfiguration(id session, SEL cmd) {
+  SEL outputs = NSSelectorFromString(@"outputs");
+  SEL running = NSSelectorFromString(@"isRunning");
+  if (!((BOOL (*)(id, SEL))objc_msgSend)(session, running)) {
+    Class video = NSClassFromString(@"AVCaptureVideoDataOutput");
+    for (id output in ((id (*)(id, SEL))objc_msgSend)(session, outputs)) {
+      if (![output isKindOfClass:video]) continue;
+      SEL settings = NSSelectorFromString(@"videoSettings");
+      SEL setSettings = NSSelectorFromString(@"setVideoSettings:");
+      SEL automatic = NSSelectorFromString(@"setAutomaticallyConfiguresOutputBufferDimensions:");
+      if (![output respondsToSelector:automatic] || ![output respondsToSelector:setSettings]) continue;
+      NSDictionary *config = ((id (*)(id, SEL))objc_msgSend)(output, settings);
+      int width = [config[@"Width"] intValue], height = [config[@"Height"] intValue];
+      const int longSide = 1920, shortSide = 1440;
+      if (width <= 0 || height <= 0 ||
+          (MAX(width, height) <= longSide && MIN(width, height) <= shortSide)) continue;
+      // Preserve the requested aspect and orientation. Only touch the
+      // dimensions. Magnifier keeps its pixel format and late-frame policy.
+      double scale = fmin((double)longSide / MAX(width, height),
+                          (double)shortSide / MIN(width, height));
+      NSMutableDictionary *updated = [NSMutableDictionary dictionaryWithDictionary:config];
+      updated[@"Width"] = @(MAX(2, ((int)(width * scale)) & ~1));
+      updated[@"Height"] = @(MAX(2, ((int)(height * scale)) & ~1));
+      ((void (*)(id, SEL, BOOL))objc_msgSend)(output, automatic, NO);
+      ((void (*)(id, SEL, id))objc_msgSend)(output, setSettings, updated);
+    }
+  }
+  magnifierCommitConfiguration(session, cmd);
+}
+
+static void installMagnifierPreview(void) {
+  Method commit = class_getInstanceMethod(NSClassFromString(@"AVCaptureSession"),
+      NSSelectorFromString(@"commitConfiguration"));
+  if (!commit || strcmp(method_getTypeEncoding(commit), "v16@0:8")) return;
+  magnifierCommitConfiguration = (void *)method_setImplementation(commit, (IMP)commitMagnifierConfiguration);
+}
+
 // CameraUI on D27 (24B156), observed in Camera on device. Position 0 is
 // the rear camera. At graph rebuild Camera applies this multiplier again
 // to the previous zoom, e.g. 1.05687 -> 2.11375, then clamps at 3x.
@@ -619,8 +670,22 @@ static void hookedRampToVideoZoomFactorRateD(id self, SEL cmd, double factor, do
   }
 }
 
+// Camera asks for a tuned ramp both for a tap on a zoom button and for every move of the zoom
+// dial. The dial's come about every 10 ms, sooner than a ramp's first step: each would cancel
+// the last ramp before it moved, and the zoom would stand still until the finger slowed. So one
+// that soon follows another is applied at once, and only one on its own is eased.
+static double tunedRampDuration(void) {
+  static uint64_t lastNs = 0;
+  uint64_t now = zoomNowNs();
+  pthread_mutex_lock(&rampLock);
+  BOOL dragging = lastNs != 0 && now - lastNs < 100000000ULL;
+  lastNs = now;
+  pthread_mutex_unlock(&rampLock);
+  return dragging ? 0.0 : 0.18;
+}
+
 static void hookedRampToVideoZoomFactorTuningF(id self, SEL cmd, float factor, NSInteger tuning) {
-  if (startHardwareRamp(self, (double)factor, 0.18) == ZoomSendUnsupported) {
+  if (startHardwareRamp(self, (double)factor, tunedRampDuration()) == ZoomSendUnsupported) {
     clearHardwareZoom(self);
     origRampToVideoZoomFactorTuningF(self, cmd, factor, tuning);
   }
@@ -697,17 +762,23 @@ static void installHardwareZoomForwarding(void) {
 
 __attribute__((constructor)) static void installCameraZoom(void) {
   @autoreleasepool {
-    installHardwareZoomForwarding();
-    if (!hooksInstalled) {
-      dispatch_async(dispatch_get_main_queue(), ^{
-        installHardwareZoomForwarding();
-      });
+    NSDictionary *profile = [NSDictionary dictionaryWithContentsOfFile:
+        @"/System/Library/PrivateFrameworks/CMCapture.framework/D27/AVCaptureSession.plist"];
+    if ([[NSBundle mainBundle].bundleIdentifier isEqualToString:@"com.apple.Magnifier"]) {
+      if (providerHandlesZoom(profile[@"AVCaptureDevices"])) installMagnifierPreview();
+      return;
+    }
+    if (!providerHandlesZoom(profile[@"AVCaptureDevices"])) {
+      installHardwareZoomForwarding();
+      if (!hooksInstalled) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+          installHardwareZoomForwarding();
+        });
+      }
     }
     Method method = class_getInstanceMethod(NSClassFromString(@"CAMCaptureCapabilities"),
         NSSelectorFromString(@"superWideToWideZoomFactorForDevicePosition:"));
     if (!method || strcmp(method_getTypeEncoding(method), "d24@0:8q16")) return;
-    NSDictionary *profile = [NSDictionary dictionaryWithContentsOfFile:
-        @"/System/Library/PrivateFrameworks/CMCapture.framework/D27/AVCaptureSession.plist"];
     if (!separateWideStream(profile[@"AVCaptureDevices"])) return;
     originalFactor = (void *)method_setImplementation(method, (IMP)wideFactor);
   }

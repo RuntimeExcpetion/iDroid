@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="vision_gpu_required">visionOS potřebuje ovladač Vulkan, který umí vykreslit celou obrazovku. Zkuste jiný ovladač GPU v Nastavení. Vykreslování na CPU není dostupné.</string>
+    <string name="vision_intro">Experimentální jediná obrazovka 1920 × 1080. Klepnutím nebo kliknutím vyberete, tažením posunete a dvěma prsty přiblížíte a posunete. Tlačítka vpravo otevřou plochu, přepnou přiblížení, otočí obrazovku a zobrazí kompaktní klávesnici.</string>
+    <string name="vision_prepare_failed">visionOS 27.2.1 (24N124) se nepodařilo připravit. Zkontrolujte firmware a protokoly přípravy.</string>
+    <string name="vision_home">Plocha</string>
+    <string name="vision_home_hint">Klepněte na aplikaci, když se objeví ikony plochy. První scéna se může chvíli vykreslovat.</string>
+    <string name="vision_zoom">Přiblížit nebo přizpůsobit obrazovku</string>
+    <string name="vision_rotate">Otočit obrazovku Androidu</string>
+    <string name="vision_keys">Zobrazit kompaktní klávesnici</string>
+    <string name="vision_hide_keys">Skrýt kompaktní klávesnici</string>
+    <string name="vision_space">Mezerník</string>
+    <string name="vision_keys_busy">Není volné místo pro klávesnici. Zkuste to znovu, až bude obrazovka připojená, nebo odpojte externí klávesnici.</string>
+    <string name="vision_wait">Čekání na obrazovku visionOS</string>
+    <string name="vision_wait_detail">První start může trvat několik minut. Pokud obrazovka zůstane prázdná, zkontrolujte protokoly startu a GPU.</string>
+</resources>

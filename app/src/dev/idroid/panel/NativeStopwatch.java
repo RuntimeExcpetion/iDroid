@@ -40,15 +40,33 @@ final class NativeStopwatch {
         if (old != null) {
             old.countdown.stop();
             if (old.alarms != null) old.alarms.stop();
-            old.disconnect();
+            old.shutdown();
         }
     }
 
-    private volatile HostSocket phoneLink, watchLink;
+    private volatile boolean stopped;
+    private HostSocket phoneLink, watchLink; // guarded by this
 
     private void disconnect() {
-        close(phoneLink);
-        close(watchLink);
+        HostSocket p, w;
+        synchronized (this) {
+            p = phoneLink;
+            w = watchLink;
+        }
+        close(p);
+        close(w);
+    }
+
+    private void shutdown() {
+        HostSocket p, w;
+        synchronized (this) {
+            stopped = true;
+            p = phoneLink;
+            w = watchLink;
+            phoneLink = watchLink = null;
+        }
+        close(p);
+        close(w);
     }
 
     private static void close(HostSocket socket) {
@@ -94,10 +112,10 @@ final class NativeStopwatch {
 
     private void follow(StopwatchPair pair, HostSocket socket, int side) {
         try {
-            while (active == this) {
+            while (!stopped && active == this) {
                 Sample current = exchange(socket, null, null);
                 Sample next = pair.observe(side, current);
-                if (next != null && active == this) {
+                if (next != null && !stopped && active == this) {
                     Sample reply;
                     try {
                         reply = exchange(socket, current, next);
@@ -122,24 +140,33 @@ final class NativeStopwatch {
 
     private void link(StopwatchPair pair) throws IOException, InterruptedException {
         try (HostSocket p = HostSocket.connect(phone); HostSocket w = HostSocket.connect(watch)) {
-            phoneLink = p;
-            watchLink = w;
+            synchronized (this) {
+                if (stopped) return;
+                phoneLink = p;
+                watchLink = w;
+            }
             p.setSoTimeout(5000);
             w.setSoTimeout(5000);
-            pair.beginLink();
-            Thread worker = new Thread(() -> follow(pair, p, 0), "phone-stopwatch");
-            worker.start();
+            Thread worker;
+            synchronized (this) {
+                if (stopped) return;
+                pair.beginLink();
+                worker = new Thread(() -> follow(pair, p, 0), "phone-stopwatch");
+                worker.start();
+            }
             follow(pair, w, 1);
             worker.join();
         } finally {
-            phoneLink = watchLink = null;
+            synchronized (this) {
+                phoneLink = watchLink = null;
+            }
         }
     }
 
     private void run() {
         StopwatchPair pair = new StopwatchPair();
         try {
-            while (active == this) {
+            while (!stopped && active == this) {
                 if (phone.exists() && watch.exists()) {
                     try {
                         link(pair);

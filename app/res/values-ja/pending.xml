@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="phone_points_short">%1$d pt</string>
+    <plurals name="settings_waiting">
+        <item quantity="other">%1$d件の変更が未適用</item>
+    </plurals>
+    <string name="settings_waiting_detail">iOSの再起動後に適用されます</string>
+    <string name="settings_waiting_restart">再起動</string>
+    <string name="settings_waiting_restart_detail">%1$sで実行中のアプリは終了し、保存していない作業内容は失われます。</string>
+</resources>

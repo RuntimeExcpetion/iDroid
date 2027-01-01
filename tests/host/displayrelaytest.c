@@ -311,8 +311,10 @@ static void test_end_to_end_companion_relay(void) {
 
   struct sockaddr_un sa = {0};
   sa.sun_family = AF_UNIX;
-  const size_t n = strlen(IDROID_COMPANION_DISPLAY_NAME);
-  memcpy(sa.sun_path + 1, IDROID_COMPANION_DISPLAY_NAME, n);
+  char sock_name[108];
+  const size_t n = idroid_display_socket_name(sock_name, sizeof sock_name, 1);
+  check(n > 0, "format UID-qualified companion socket name");
+  memcpy(sa.sun_path + 1, sock_name, n);
   const socklen_t len = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + n);
   if (bind(listen_fd, (struct sockaddr*)&sa, len) != 0 || listen(listen_fd, 2) != 0) {
     fprintf(stderr, "FAIL bind/listen private abstract socket: %s\n", strerror(errno));

@@ -98,8 +98,14 @@ bool handle_write_fault(int sig, int si_code, uint64_t pc, uint64_t addr);
 
 // Unprotects any write-protected CoW snapshot range overlapping [addr, addr + len) before
 // host kernel syscalls (read/pread/recv/madvise) write into it. Returns true if any range
-// was unprotected.
+// was unprotected, or the call is worth one more try for another reason (gpu.h prepare_write):
+// a caller must bound its retries.
 bool prepare_write(uint64_t addr, uint64_t len);
+// The first byte of [addr, addr + len) that is write-protected here though the guest may write
+// it (what prepare_write would change), or addr + len. Changes nothing.
+uint64_t first_protected(uint64_t addr, uint64_t len);
+// How many ranges that looks through for a copy.
+uint32_t ranges_to_search();
 
 // What mach_vm_region answers: the first region of the guest's that ends above `at`, with its
 // logical protection. False: nothing above.
@@ -131,7 +137,7 @@ void forget_region(uint64_t addr, uint64_t len);
 void note_fresh(uint64_t addr, uint64_t len);
 void on_protect(uint64_t addr, uint64_t len, int new_prot);
 // Advances the per-process VMA snapshot generation. Any path that creates, replaces,
-// unmaps, or changes protection on a host mapping in [vm::kGuestLo, vm::guest_hi()) must
+// unmaps, or changes protection on a host mapping in [vm::reserved_lo(), vm::guest_hi()) must
 // call bump_maps_gen() after its final mmap/munmap/mprotect/mremap syscall completes so
 // concurrent mach_vm_region snapshots never retain pre-mutation or intermediate reservations.
 // A change that knows its range says so (bump_maps_gen(lo, hi)): a thread's snapshot then

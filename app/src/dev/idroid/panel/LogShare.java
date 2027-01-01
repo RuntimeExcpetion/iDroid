@@ -8,29 +8,35 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 import android.os.PowerManager;
+import android.text.TextUtils;
+import java.io.BufferedReader;
 
+import java.io.Closeable;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.RandomAccessFile;
 import java.nio.file.attribute.FileTime;
 import java.text.SimpleDateFormat;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.Locale;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 /**
  * The logs, for a problem's report: one ZIP archive, shared with what the user picks (the
- * settings' "share the logs", SettingsActivity), through LogProvider. In it: this device and
- * app (SettingsActivity.device), what files/ holds, ikernel's log and those of the GPU's host
+ * settings' "share the logs", SupportPage), through LogProvider. In it: this device and
+ * app (device), what files/ holds, ikernel's log and those of the GPU's host
  * and the firmware's preparation, the debugging files beside them, this app's logcat and iOS's
  * crash reports. A log is its last LOG_TAIL bytes: ikernel's grows for as long as iOS runs.
  */
 final class LogShare {
     private static final long LOG_TAIL = 16L << 20, LOGCAT_TAIL = 4L << 20, CRASH_TAIL = 1L << 20;
+    private static final long LOGCAT_REAP_MS = 2000L;
     private static final int CRASH_REPORTS = 30;
     static final String LOST_GPU = "gpu-host.lost.log";
     private static final String[] LOGS = {"ikernel.log", "gpu-host.log", LOST_GPU,
@@ -47,7 +53,7 @@ final class LogShare {
         return archive(LogProvider.dir(c), out -> {
             Device guest = Device.current(c);
             File home = guest.home(c);
-            text(out, "device.txt", "Collected " + new Date() + "\n\n" + SettingsActivity.device(c)
+            text(out, "device.txt", "Collected " + new Date() + "\n\n" + device(c)
                     + ThermalSnapshot.describe(new File("/sys"), thermalStatus(c)) + "\n"
                     + "- Saved IPv4 default route: " + NetworkSummary.ipv4(new File(home, "network-v4"))
                     + "\n- GPU driver: " + Gpu.driverSummary(c, home)
@@ -59,6 +65,35 @@ final class LogShare {
             logcat(out);
             for (String d : CRASH_DIRS) crashReports(out, new File(home, d));
         });
+    }
+
+    /** This device and app, as a Markdown list: the logs' device.txt. */
+    private static String device(Context c) {
+        StringBuilder s = new StringBuilder();
+        s.append("- iDroid: ").append(UpdateCheck.currentVersion(c)).append('\n');
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(c.getAssets().open("revision.txt"), "UTF-8"))) {
+            String revision = in.readLine();
+            if (!TextUtils.isEmpty(revision)) s.append("- APK source revision: ").append(revision).append('\n');
+        } catch (IOException ignored) {
+            // Source archives can be built without Git history.
+        }
+        s.append("- Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
+                .append(" (").append(Build.DEVICE).append(")\n");
+        if (Build.VERSION.SDK_INT >= 31) s.append("- SoC: ").append(Build.SOC_MANUFACTURER).append(' ').append(Build.SOC_MODEL).append('\n');
+        else s.append("- Hardware: ").append(Build.HARDWARE).append('\n');
+        s.append("- Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
+        s.append("- ROM: ").append(Build.DISPLAY).append('\n');
+        s.append("- Kernel: ").append(Setup.kernelRelease()).append('\n');
+        s.append("- Memory: ").append(Setup.bytes(Setup.totalMemory(c))).append('\n');
+        Setup.CpuCheck cpu = Setup.checkCpu();
+        String missing = cpu.missingRequired;
+        s.append("- CPU: ").append(missing == null ? "ok" : missing.isEmpty() ? "not arm64" : "missing " + missing)
+                .append(cpu.emulated == null ? "" : ", in software: " + cpu.emulated).append('\n');
+        s.append("- Setup: ").append(Setup.needed(c) ? "not done" : "done")
+                .append(", firmware ").append(Kernel.hasFirmware(c) ? "installed" : "not installed").append('\n');
+        if (Build.VERSION.SDK_INT >= 31)
+            s.append("- Child process limit: ").append(Setup.phantomSummary(c)).append('\n');
+        return s.toString();
     }
 
     private static int thermalStatus(Context c) {
@@ -76,7 +111,7 @@ final class LogShare {
     // A small, editable alternative to an archive. No logcat, crash reports or file listing.
     static String excerpt(Context c) {
         File home = Kernel.home(c);
-        StringBuilder text = new StringBuilder(SettingsActivity.device(c));
+        StringBuilder text = new StringBuilder(device(c));
         appendExcerpt(text, new File(home, "gpu-probe.log"), 8192);
         appendExcerpt(text, new File(home, "ikernel.log"), 24576);
         return text.toString();
@@ -202,10 +237,22 @@ final class LogShare {
     /** A file's last bytes, with a line that says what was left out. */
     static void tail(ZipOutputStream out, String name, File f, long max) throws IOException {
         if (!f.isFile()) return;
-        try (RandomAccessFile r = new RandomAccessFile(f, "r")) {
-            long len = r.length(), from = Math.max(0, len - max);
+        RandomAccessFile opened;
+        try {
+            opened = new RandomAccessFile(f, "r");
+        } catch (IOException ignored) {
+            return;  // (one unreadable file does not spoil the rest)
+        }
+        try {
+            long len;
+            try {
+                len = opened.length();
+            } catch (IOException ignored) {
+                return;
+            }
+            long from = Math.max(0, len - max);
             ZipEntry entry = new ZipEntry(name);
-            long time = modified(r);
+            long time = modified(opened);
             if (time > 0) entry.setLastModifiedTime(FileTime.fromMillis(time));
             out.putNextEntry(entry);
             if (from > 0) out.write(("[the first " + from + " of " + len + " bytes are left out]\n").getBytes("UTF-8"));
@@ -214,10 +261,20 @@ final class LogShare {
             // so a line starting exactly at the limit is kept.
             boolean skip = from > 0;
             long start = skip ? from - 1 : from;
-            r.seek(start);
+            boolean readable = true;
+            try {
+                opened.seek(start);
+            } catch (IOException ignored) {
+                readable = false;
+            }
             byte[] buf = new byte[64 << 10];
-            for (long left = len - start; left > 0; ) {
-                int n = r.read(buf, 0, (int) Math.min(buf.length, left));
+            for (long left = len - start; readable && left > 0; ) {
+                int n;
+                try {
+                    n = opened.read(buf, 0, (int) Math.min(buf.length, left));
+                } catch (IOException ignored) {
+                    break;  // (one unreadable file does not spoil the rest)
+                }
                 if (n <= 0) break;
                 left -= n;
                 int i = 0;
@@ -225,8 +282,11 @@ final class LogShare {
                 if (i < n) out.write(buf, i, n - i);
             }
             out.closeEntry();
-        } catch (IOException e) {
-            out.closeEntry();  // (one unreadable file does not spoil the rest)
+        } finally {
+            try {
+                opened.close();
+            } catch (IOException ignored) {
+            }
         }
     }
 
@@ -283,10 +343,61 @@ final class LogShare {
             text(out, "logcat.txt", "logcat did not start: " + e + "\n");
             return;
         }
+        collectLogcat(out, p, LOGCAT_REAP_MS);
+    }
+
+    static void collectLogcat(ZipOutputStream out, Process p, long reapMs) throws IOException {
+        boolean completed = false;
         try {
+            closeQuietly(p.getOutputStream());
             writeLogcat(out, p.getInputStream(), (int) LOGCAT_TAIL);
+            completed = true;
         } finally {
-            p.destroy();
+            closeQuietly(p.getInputStream());
+            closeQuietly(p.getErrorStream());
+            closeQuietly(p.getOutputStream());
+            reapProcess(p, completed, reapMs);
+        }
+    }
+
+    private static void closeQuietly(Closeable c) {
+        if (c == null) return;
+        try {
+            c.close();
+        } catch (IOException ignored) {
+        }
+    }
+
+    private static void reapProcess(Process p, boolean completed, long reapMs) {
+        boolean[] interrupted = { Thread.interrupted() };
+        try {
+            if (!completed && p.isAlive()) {
+                p.destroy();
+            } else if (awaitExit(p, reapMs, interrupted)) {
+                return;
+            } else {
+                p.destroy();
+            }
+            if (!awaitExit(p, reapMs, interrupted)) {
+                p.destroyForcibly();
+                awaitExit(p, reapMs, interrupted);
+            }
+        } catch (RuntimeException ignored) {
+        } finally {
+            if (interrupted[0]) Thread.currentThread().interrupt();
+        }
+    }
+
+    private static boolean awaitExit(Process p, long timeoutMs, boolean[] interrupted) {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(0L, timeoutMs));
+        while (true) {
+            long left = Math.max(0L, deadline - System.nanoTime());
+            try {
+                return p.waitFor(left, TimeUnit.NANOSECONDS);
+            } catch (InterruptedException e) {
+                interrupted[0] = true;
+                if (deadline - System.nanoTime() <= 0) return !p.isAlive();
+            }
         }
     }
 

@@ -1,0 +1,251 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AS-096 <82575215+AS-096@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 05:04:50 +0800
+Subject: [PATCH] Skip occupancy checks for border-safe plain 2D float samples
+
+On devices without native VK_EXT_robustness2::nullDescriptor, the translator
+wraps every texture access in occupancy_live() (a binding-7 SSBO load plus an
+OpBranchConditional around the sample and repeated descriptor-array loads).
+On Huawei Maleoon 910 (driver 0x82a37851), even a single occupancy_live() guard
+inside a full-screen fragment shader adds ~4.8 ms, and macOS Launchpad/Apps'
+glass blur shader dropped sharply once those guards were removed.
+
+metal2vulkan-runtime's Arrays::fill() and vacate_*() already populate every
+unowned and vacated slot in set 1 binding 0 (including the fetch tail) with the
+valid zeroed 1x1 TYPE_2D R8G8B8A8_UNORM NullFallback view. Sampling that view
+always returns (0, 0, 0, 0) only when the sampler cannot read an opaque border
+color (under linear filtering, a 1x1 image blends with the border color even at
+in-range coordinates != 0.5).
+
+Skip occupancy_live() only for plain 2D non-arrayed, non-multisampled,
+non-depth, non-padded float OpImageSample* reads whose sampler is statically
+known not to read an opaque border color: a constexpr sampler (or a
+HeapArray whose entries are all constexpr samplers) with TransparentBlack
+border color or with neither s nor t set to ClampToZero/ClampToBorder. Clamp
+out-of-bounds heap element indices branchlessly to slot 0. Runtime samplers,
+argument-buffer samplers, opaque-border constexpr samplers, padded-plane
+samples, other image types (3D/cube/arrayed/MS/depth/integer), Gather, Lod,
+QueryLevel, PixelFetch, Bicubic, read, write, atomic, and query ops keep the
+existing occupancy_live() guard.
+
+For SampleOp::Sample on Source::Combined, resolve the ImageDecl from
+families.sampler.slot_samplings rather than families.texture.slots (which
+leaves decl as None for sample-only slots). Add
+constexpr_border_controls_occupancy_guard_without_null_descriptor to verify
+border-safe constexpr samplers skip the guard while opaque-border ones keep
+it, and bump SEMANTICS_VERSION from 2729 to 2730 so cached pipelines recompile.
+
+Upstream-Status: Pending
+Signed-off-by: AS-096 <82575215+AS-096@users.noreply.github.com>
+---
+ crates/metal2vulkan/src/cache/mod.rs          |   2 +-
+ crates/metal2vulkan/src/lower/sampler/emit.rs | 113 ++++++++++++++++++
+ .../metal2vulkan/src/tests/engine_sampler.rs  |  54 +++++++++
+ 3 files changed, 168 insertions(+), 1 deletion(-)
+
+diff --git a/crates/metal2vulkan/src/cache/mod.rs b/crates/metal2vulkan/src/cache/mod.rs
+index 4ff0a2423aec66403fd9785687c9e6e036486387..d466c2389956ecc2382558ebcdcd2eabc04b1495 100644
+--- a/crates/metal2vulkan/src/cache/mod.rs
++++ b/crates/metal2vulkan/src/cache/mod.rs
+@@ -58,7 +58,7 @@ mod tests;
+ /// unchanged version, and its bless records the version. Independent of the crate's version and of
+ /// [`ARTIFACT_FORMAT_VERSION`]. The commit that bumps it says what changed; this comment keeps no
+ /// history.
+-pub const SEMANTICS_VERSION: u32 = 2729;
++pub const SEMANTICS_VERSION: u32 = 2730;
+ 
+ /// The byte-layout version of encoded artifacts (`CompiledFunction::to_bytes` and the
+ /// [`PipelineArtifact`] encodings). Every encoded artifact carries it, and a decode under another
+diff --git a/crates/metal2vulkan/src/lower/sampler/emit.rs b/crates/metal2vulkan/src/lower/sampler/emit.rs
+index 1dfa40f4300ec94ee45bcf21bd6b1f433a41c16d..ab8d022e1b506e912eff6948ac61c353b07682c6 100644
+--- a/crates/metal2vulkan/src/lower/sampler/emit.rs
++++ b/crates/metal2vulkan/src/lower/sampler/emit.rs
+@@ -826,6 +826,115 @@ fn source_occupancy(
+     Ok(live.map(|live| (element, live)))
+ }
+ 
++/// Whether constexpr sampler `words` always returns zero on the zeroed 1x1 `NullFallback` view:
++/// its border color is transparent black, or neither 2D axis (`s`/`t`) reads a border color.
++/// Under linear filtering a 1x1 image reaches the border even at in-range coordinates != 0.5, so
++/// opaque borders on `ClampToZero` or `ClampToBorder` must stay guarded.
++fn constexpr_zero_on_fallback(words: [u64; 2]) -> bool {
++    use crate::air::abi::{AddressMode, BorderColor, SamplerState};
++    let Some(s) = SamplerState::from_words(words) else {
++        return false;
++    };
++    s.border_color == BorderColor::TransparentBlack
++        || (!matches!(s.address_s, AddressMode::ClampToZero | AddressMode::ClampToBorder)
++            && !matches!(s.address_t, AddressMode::ClampToZero | AddressMode::ClampToBorder))
++}
++
++/// Whether `source`'s sampler is statically guaranteed to return zero on the zeroed 1x1
++/// `NullFallback` view (runtime and argument-buffer samplers are unknown at compile time).
++fn sampler_zero_on_fallback(cx: &EmitCx<'_>, source: Source) -> bool {
++    match source {
++        Source::Combined(key) => match key.sampler {
++            SamplerRef::Constexpr(words) => constexpr_zero_on_fallback(words),
++            SamplerRef::Slot(_) => false,
++        },
++        Source::Heap { key, .. } => match key.sampler {
++            SamplerRef::Constexpr(words) => constexpr_zero_on_fallback(words),
++            SamplerRef::Slot(_) => false,
++        },
++        Source::HeapArray { key, .. } => usize::try_from(key.array)
++            .ok()
++            .and_then(|a| cx.plan.families.sampler.arrays.get(a))
++            .is_some_and(|a| {
++                !a.samplers.is_empty()
++                    && a.samplers.iter().copied().all(constexpr_zero_on_fallback)
++            }),
++        Source::SlotSampler { .. } | Source::HeapSampler { .. } => false,
++    }
++}
++
++/// Whether `s` is a plain 2D non-arrayed, non-multisampled, non-depth, non-padded float
++/// `OpImageSample*` with a border-safe constexpr sampler whose unowned and vacated descriptor
++/// slots already hold the valid zeroed 1x1 `R8G8B8A8_UNORM` `NullFallback` view (so sampling
++/// directly preserves the null-texture zero contract without a per-tap occupancy SSBO load).
++fn plain_2d_float_sample(cx: &EmitCx<'_>, s: &Sampling) -> bool {
++    if !matches!(s.op, SampleOp::Sample { dref: None, .. })
++        || s.depth
++        || s.cube
++        || s.layer.is_some()
++        || s.padded.is_some()
++        || !matches!(
++            s.texel.map(|t| t.conv),
++            Some(crate::lower::texture::TexelConv::F32 | crate::lower::texture::TexelConv::F16)
++        )
++        || !sampler_zero_on_fallback(cx, s.source)
++    {
++        return false;
++    }
++    let decl = match s.source {
++        Source::Combined(key) => cx
++            .plan
++            .families
++            .sampler
++            .slot_samplings
++            .get(&(key.texture, key.compare))
++            .map(|i| i.image),
++        other => {
++            let Some((group, _)) = other.heap_element() else {
++                return false;
++            };
++            cx.plan
++                .families
++                .texture
++                .heap
++                .get(&group)
++                .and_then(|h| h.decl)
++        }
++    };
++    matches!(
++        decl,
++        Some(d)
++            if d.dim == crate::spirv::ir::Dim::D2
++                && !d.arrayed
++                && !d.multisampled
++                && !d.depth
++                && d.usage == crate::spirv::ir::ImageUsage::Sampled
++                && d.texel == TexelClass::Float
++    )
++}
++
++/// Clamps a heap sample's element index to slot 0 (permanently the zeroed 1x1 fallback view)
++/// when out of bounds, without emitting an occupancy SSBO load or branch.
++fn clamped_sampled_index(
++    cx: &mut EmitCx<'_>,
++    fb: &mut FunctionBuilder<'_>,
++    source: Source,
++) -> BResult<Option<SValue>> {
++    let handle = match source {
++        Source::Combined(_) | Source::SlotSampler { .. } => return Ok(None),
++        Source::Heap { handle, .. }
++        | Source::HeapSampler { handle, .. }
++        | Source::HeapArray { handle, .. } => handle,
++    };
++    let h = crate::lower::access::handle::heap_value(cx, fb, handle)?;
++    let element = heap_element_index(cx, fb, h)?;
++    let cap = 131_072u32 + crate::pipeline::OCCUPANCY_SAMPLED_FETCH_BITS;
++    let limit = fb.u32_value(cap)?;
++    let zero = fb.u32_value(0)?;
++    let in_bounds = fb.binary(BinOp::ULessThan, element, limit)?;
++    Ok(Some(fb.select(in_bounds, element, zero)?))
++}
++
+ /// [`sampling_value`] of a sampling `s`, before a constexpr sampler array's null select.
+ pub(super) fn sampled_value<'c>(
+     cx: &mut EmitCx<'c>,
+@@ -833,6 +942,10 @@ pub(super) fn sampled_value<'c>(
+     s: &Sampling,
+     grads: Option<(SValue, SValue)>,
+ ) -> BResult<SValue> {
++    if cx.decl.families.texture.occupancy.is_some() && plain_2d_float_sample(cx, s) {
++        let index = clamped_sampled_index(cx, fb, s.source)?;
++        return sampled_value_live(cx, fb, s, grads, index);
++    }
+     if let Some((element, live)) = source_occupancy(cx, fb, s.source)? {
+         // Mixed::Slopes already took the derivatives before this branch. For a
+         // mixed LOD query, quad_query broadcasts each index before testing it,
+diff --git a/crates/metal2vulkan/src/tests/engine_sampler.rs b/crates/metal2vulkan/src/tests/engine_sampler.rs
+index ae064a435649a027e5514e5e0ffdfc01454a5c07..78889553a9d683394c102bc63756627a97e6c63c 100644
+--- a/crates/metal2vulkan/src/tests/engine_sampler.rs
++++ b/crates/metal2vulkan/src/tests/engine_sampler.rs
+@@ -868,3 +868,57 @@ fn dynamic_offsets_need_the_device_range_to_contain_metals() {
+         }
+     }
+ }
++
++/// On profiles without native `nullDescriptor`, plain 2D float samples skip `occupancy_live()`
++/// only for constexpr samplers that cannot read an opaque border color; linear filtering reaches
++/// the border of a 1x1 fallback view even at in-range coordinates != 0.5.
++#[test]
++fn constexpr_border_controls_occupancy_guard_without_null_descriptor() {
++    let linear = 1u64 << 9 | 1u64 << 11;
++    let opaque_black = 1u64 << 56;
++    let opaque_white = 2u64 << 56;
++    let native = profile("lavapipe").expect("lavapipe");
++    let no_null = profile("moltenvk-m3").expect("moltenvk-m3");
++    assert!(native.fields().descriptors.null_descriptor);
++    assert!(!no_null.fields().descriptors.null_descriptor);
++
++    let cases = [
++        ("edge_nearest", EDGE_WORDS, false),
++        ("edge_linear", EDGE_WORDS | linear, false),
++        ("clamp_to_zero_tb", EDGE_WORDS & !0o77, false),
++        ("edge_st_border_r_ow", (EDGE_WORDS & !(0o7 << 6)) | opaque_white, false),
++        ("edge_ow", EDGE_WORDS | opaque_white, false),
++        ("border_s_ob_linear", (EDGE_WORDS & !0o7) | linear | opaque_black, true),
++        ("border_t_ow_linear", (EDGE_WORDS & !(0o7 << 3)) | linear | opaque_white, true),
++        ("border_st_ob_nearest", (EDGE_WORDS & !0o77) | opaque_black, true),
++    ];
++    for (name, words, guarded) in cases {
++        let ir = sample_kernel(
++            "@smp",
++            "zeroinitializer",
++            true,
++            "0.0",
++            "",
++            &format!(
++                "@smp = internal addrspace(2) constant [2 x i64] [i64 {words}, i64 0], align 8"
++            ),
++            "!air.sampler_states = !{!6}\n!6 = !{!\"air.sampler_state\", ptr addrspace(2) @smp}",
++        );
++        let bc = assemble(&ir);
++        let a_native = compile(&bc, "k", &native).unwrap_or_else(|e| panic!("{name} native: {e}"));
++        let a_no_null =
++            compile(&bc, "k", &no_null).unwrap_or_else(|e| panic!("{name} no_null: {e}"));
++        link_and_validate(&a_no_null, &no_null).unwrap_or_else(|e| panic!("{name} L3: {e}"));
++        let want_extra = usize::from(guarded);
++        assert_eq!(
++            count(&a_no_null, OP_SELECTION_MERGE),
++            count(&a_native, OP_SELECTION_MERGE) + want_extra,
++            "{name}: OP_SELECTION_MERGE"
++        );
++        assert_eq!(
++            count(&a_no_null, OP_PHI),
++            count(&a_native, OP_PHI) + want_extra,
++            "{name}: OP_PHI"
++        );
++    }
++}

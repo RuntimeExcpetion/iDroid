@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">Permis</string>
+    <string name="permission_denied">Nepermis</string>
+    <string name="settings_rooms_detail">Benzi negre lăsate pentru Android, ca să preia mai puține glisări și atingeri destinate iOS.</string>
+    <string name="settings_audio_effects_detail">Trimite sunetul prin mixerul Android, pentru efecte precum Dolby Atmos. Dezactivează dacă vibrațiile nu se mai potrivesc cu soneria.</string>
+    <string name="settings_privilege_detail">Cu Shizuku sau root, iOS poate căuta rețele Wi-Fi fără limitele Android.</string>
+    <string name="settings_mac_keyboard_ways">Dacă ambele sunt dezactivate, tastatura de pe ecran nu poate fi deschisă.</string>
+    <string name="settings_logs_privacy">Jurnalele pot conține detalii despre dispozitiv, nume de fișiere și rapoarte de blocare. Verifică dacă au informații personale înainte de a le publica.</string>
+    <string name="settings_packages_none">Neinstalat</string>
+    <string name="mac_desktop_computer">Computer</string>
+</resources>

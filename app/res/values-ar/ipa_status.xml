@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="ipa_history">سجل تثبيت ملفات IPA</string>
-    <string name="ipa_history_detail">نتائج التقدم والتسجيل والتراجع</string>
     <string name="ipa_status_error">تعذّر حفظ حالة التثبيت.</string>
     <string name="ipa_none">لا توجد عمليات تثبيت في هذه البيئة بعد.</string>
     <string name="ipa_note">التسجيل لا يتحقق من التشغيل الأول. يمكنك إغلاق هذه اللوحة بينما يستمر التثبيت.</string>

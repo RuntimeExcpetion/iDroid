@@ -1,12 +1,11 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="phone_display">Displej</string>
-    <string name="display_next_boot">Projeví se při příštím spuštění iPhonu.</string>
     <string name="phone_zoom">Velikost rozhraní</string>
     <string name="phone_quality">Kvalita vykreslování</string>
     <string name="phone_pixel_perfect">Zobrazení pixel po pixelu</string>
     <string name="phone_pixel_perfect_detail">Vystředí displej iPhonu v měřítku 1:1 s černými pruhy, pokud se vejde. V menších oknech jej zmenší.</string>
-    <string name="phone_points">Šířka %1$d pt · méně bodů zvětší rozhraní</string>
+    <string name="phone_zoom_detail">Méně bodů zvětší rozhraní</string>
     <string name="phone_points_native">Šířka %1$d pt · odpovídá rozlišení této obrazovky při 3×</string>
     <string name="phone_points_auto">Automaticky · %1$d pt (%2$s při %3$d×, přizpůsobeno obrazovce)</string>
     <string name="phone_points_auto_native">Automaticky · %1$d pt (%2$s při %3$d×, nativní 1:1)</string>
@@ -17,10 +16,9 @@
     <string name="settings_dynamic_island_off">Vypnuto</string>
     <string name="settings_dynamic_island_activities">Při živých aktivitách</string>
     <string name="settings_dynamic_island_always">Vždy</string>
-    <string name="settings_dynamic_island_detail">iOS zobrazí vlastní Dynamic Island v místě výřezu iPhonu 14, přizpůsobený velikosti rozhraní. Při volbě Při živých aktivitách se ostrov zobrazí jen během jejich běhu; volba Vždy zobrazí jeho pilulku i v nečinnosti, stejně jako na iPhonu. Projeví se při příštím spuštění iPhonu.</string>
     <string name="phone_points_iphone14">iPhone 14 · 390 × 844 pt pro aplikace s překryvem klávesnice</string>
     <string name="phone_immersive">Pohlcující</string>
-    <string name="phone_immersive_detail">Dává rozvržení iPhonu více svislého prostoru na telefonech delších než 21:9 (až 22.5:9), takže obraz zachová poměr stran a vyplní displej bez černých pruhů. Předvolba iPhone 14 zůstává na 390 × 844 pt, takže pruhy mohou zůstat. Projeví se při příštím spuštění iPhonu. Zobrazení pixel na pixel stále centruje obraz 1:1.</string>
+    <string name="phone_immersive_detail">Dává rozvržení iPhonu více svislého prostoru na telefonech delších než 21:9 (až 22.5:9), takže obraz zachová poměr stran a vyplní displej bez černých pruhů.</string>
     <string name="settings_lock_screen">Zamčená obrazovka</string>
-    <string name="settings_lock_screen_detail">Zamkne iOS při opuštění iDroidu nebo vypnutí obrazovky Androidu a po návratu jej probudí na vlastní zamčenou obrazovku. Odemkněte přejetím nahoru. Host nemá kód, takže nejde o zabezpečení; chrání vás zámek Androidu. Po zapnutí nebo vypnutí iOS restartujte.</string>
+    <string name="settings_lock_screen_detail">Zamkne iOS při opuštění iDroidu nebo vypnutí obrazovky Androidu a po návratu jej probudí na vlastní zamčenou obrazovku. Host nemá kód, takže nejde o zabezpečení; chrání vás zámek Androidu.</string>
 </resources>

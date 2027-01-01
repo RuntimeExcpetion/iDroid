@@ -338,6 +338,118 @@ public final class InstallJobsTest {
             store.recover();
             check(store.list().size() == 32 && !receipt.exists());
             check(new String(Files.readAllBytes(source.toPath()), StandardCharsets.UTF_8).equals("original"));
+            // Symlinked directories, NUL payload names, and oversized clipboard metadata.
+            File hardHome = new File(home, "hardening");
+            File outside = new File(hardHome, "outside");
+            check(outside.mkdirs());
+            File victimPart = new File(outside, java.util.UUID.randomUUID() + ".part");
+            write(victimPart, "keep-preview");
+            InstallJobs hard = new InstallJobs(new File(hardHome, "home"));
+            check(hard.shares.getParentFile().mkdirs());
+            Files.createSymbolicLink(hard.shares.toPath(), outside.toPath());
+            hard.discardPreviews();
+            check(victimPart.isFile());
+
+            check(hard.inbox.mkdirs());
+            File symEntry = new File(hard.inbox, InstallJobs.newId());
+            Files.createSymbolicLink(symEntry.toPath(), outside.toPath());
+            check(!hard.guestBusy());
+
+            File badJobsHome = new File(hardHome, "bad-jobs");
+            InstallJobs badJobs = new InstallJobs(badJobsHome);
+            File badJobsParent = new File(badJobsHome, "root/private/var/idroid");
+            check(badJobsParent.mkdirs());
+            Files.createSymbolicLink(new File(badJobsParent, "install-jobs").toPath(), outside.toPath());
+            boolean saveRejected = false;
+            try {
+                badJobs.save(new InstallJobs.Job(InstallJobs.newId(), "a.ipa"), "queued", "");
+            } catch (IOException expected) {
+                saveRejected = true;
+            }
+            check(saveRejected);
+
+            boolean emptyTmpRejected = false;
+            InstallJobs emptyTmpStore = new InstallJobs(new File(hardHome, "empty-tmp"));
+            InstallJobs.Job emptyTmpJob = new InstallJobs.Job(InstallJobs.newId(), "a.ipa");
+            File emptyTmp = new File(emptyTmpStore.home,
+                    "root/private/var/idroid/install-jobs/" + emptyTmpJob.id + ".tmp");
+            check(emptyTmp.mkdirs());
+            try {
+                emptyTmpStore.save(emptyTmpJob, "queued", "");
+            } catch (IOException expected) {
+                emptyTmpRejected = true;
+            }
+            check(emptyTmpRejected && emptyTmp.isDirectory());
+
+            File clipApps = new File(hardHome, "apps").getCanonicalFile();
+            String bigUuid = java.util.UUID.randomUUID().toString();
+            String metaName = ".com.apple.mobile_container_manager.metadata.plist";
+            File bigMeta = new File(new File(clipApps, bigUuid), metaName);
+            Files.createDirectories(bigMeta.getParentFile().toPath());
+            byte[] oversized = new byte[65537];
+            byte[] tag = "dev.idroid.clip".getBytes(StandardCharsets.ISO_8859_1);
+            System.arraycopy(tag, 0, oversized, 0, tag.length);
+            Files.write(bigMeta.toPath(), oversized);
+            File bigSel = new File(hardHome, "big-sel");
+            write(bigSel, "dev.idroid.clip\n" + bigUuid);
+            check(InstallJobs.clipboardCache(clipApps, bigSel) == null);
+
+            String symUuid = java.util.UUID.randomUUID().toString();
+            File symContainer = new File(clipApps, symUuid);
+            check(symContainer.mkdirs());
+            File outsideMeta = new File(outside, "meta.plist");
+            write(outsideMeta, "dev.idroid.clip");
+            Files.createSymbolicLink(new File(symContainer, metaName).toPath(), outsideMeta.toPath());
+            File symSel = new File(hardHome, "sym-sel");
+            write(symSel, "dev.idroid.clip\n" + symUuid);
+            check(InstallJobs.clipboardCache(clipApps, symSel) == null);
+
+            File nulStage = new File(hardHome, "nul-stage");
+            boolean nulRejected = false;
+            try {
+                InstallJobs.payloadFile(nulStage, "Payload/App.app/bad\0name");
+            } catch (IOException expected) {
+                nulRejected = true;
+            }
+            check(nulRejected);
+
+            // Symlinked .results must not spoof an installed receipt for a waiting job.
+            File resHome = new File(hardHome, "results-sym");
+            InstallJobs resStore = new InstallJobs(resHome);
+            InstallJobs.Job waitingJob = new InstallJobs.Job(InstallJobs.newId(), "app.ipa");
+            resStore.save(waitingJob, "waiting", "");
+            check(new File(resStore.inbox, waitingJob.id).mkdirs());
+            File fakeResults = new File(hardHome, "fake-results");
+            write(new File(fakeResults, waitingJob.id), "installed\ndev.example.spoof");
+            Files.createSymbolicLink(new File(resStore.inbox, ".results").toPath(), fakeResults.toPath());
+            check(resStore.list().get(0).stage.equals("waiting"));
+
+            // recover() must not delete receipts through a symlinked .results directory.
+            InstallJobs.Job oldFinished = new InstallJobs.Job(
+                    "20200101-000000-000-00000000-0000-0000-0000-000000000000", "old.ipa");
+            resStore.fail(oldFinished, null, "bad ZIP");
+            File oldJobRecord = new File(resHome, "root/private/var/idroid/install-jobs/" + oldFinished.id);
+            check(oldJobRecord.isFile());
+            File victimReceipt = new File(fakeResults, oldFinished.id);
+            write(victimReceipt, "installed\ndev.example.keep");
+            for (int i = 0; i < 33; i++)
+                resStore.fail(new InstallJobs.Job(InstallJobs.newId(), "newer.ipa"), null, "bad ZIP");
+            resStore.recover();
+            check(!oldJobRecord.exists() && victimReceipt.isFile());
+
+            // recover() must not discard staging or modify jobs through a symlinked inbox.
+            File symInboxHome = new File(hardHome, "sym-inbox");
+            InstallJobs symInboxStore = new InstallJobs(symInboxHome);
+            InstallJobs.Job activeJob = new InstallJobs.Job(InstallJobs.newId(), "active.ipa");
+            symInboxStore.save(activeJob, "unpacking", "");
+            File targetInbox = new File(hardHome, "target-inbox");
+            File targetPartFile = new File(new File(targetInbox, activeJob.id + ".part"), "keep.bin");
+            write(targetPartFile, "staging");
+            check(symInboxStore.inbox.getParentFile().mkdirs());
+            Files.createSymbolicLink(symInboxStore.inbox.toPath(), targetInbox.toPath());
+            symInboxStore.recover();
+            check(targetPartFile.isFile() && symInboxStore.list().get(0).stage.equals("unpacking"));
+
             System.out.println("InstallJobsTest passed: offline, interruption, isolation, retention and cleanup");
         } finally {
             InstallJobs.deletePart(home);

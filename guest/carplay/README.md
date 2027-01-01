@@ -77,10 +77,11 @@ loads natively when `airplayd` looks up `ftvc` (no `DYLD_INSERT_LIBRARIES`
 injection is needed). `H264H7EncoderRegister()` checks both the process
 name (`airplayd`) and `access("/dev/idroid-carplay-encoder", R_OK | W_OK)`.
 The kernel exposes and opens `/dev/idroid-carplay-encoder` only on an
-iPhone guest and only to `/usr/libexec/airplayd`, also with
-`--no-carplay`: screen mirroring needs `ftvc` too. Opening an encoder session
-selects mode 11 on the same-UID `camera.sock` before returning the stream. All
-camera capture devices remain exclusive to `cameracaptured`.
+iPhone or iPad guest and only to `/usr/libexec/airplayd`, also with
+`--no-carplay`: screen mirroring needs `ftvc` too. CarPlay itself stays the
+iPhone's. Opening an encoder session selects mode 11 on the same-UID
+`camera.sock` before returning the stream. All camera capture devices remain
+exclusive to `cameracaptured`.
 
 The wire format follows [camera mode 8](../camera/README.md#hardware-avc-recording).
 Android receives the width and height, then sends SPS and PPS lengths

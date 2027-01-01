@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="vision_gpu_required">Kailangan ng visionOS ng Vulkan driver na kayang mag-draw ng buong display. Subukan ang ibang GPU driver sa Mga Setting. Hindi available ang CPU rendering.</string>
+    <string name="vision_intro">Eksperimental na iisang display sa 1920 × 1080. I-tap o i-click para pumili, i-drag para mag-scroll, at gumamit ng dalawang daliri para mag-zoom at mag-pan. Binubuksan ng mga button sa kanan ang Home, binabago ang zoom, iniikot ang display at nagpapakita ng compact na keyboard.</string>
+    <string name="vision_prepare_failed">Hindi maihanda ang visionOS 27.2.1 (24N124). Tingnan ang firmware at ang mga log ng paghahanda.</string>
+    <string name="vision_home">Home</string>
+    <string name="vision_home_hint">I-tap ang app kapag lumitaw ang mga icon ng Home. Maaaring magtagal nang kaunti bago ma-draw ang unang scene.</string>
+    <string name="vision_zoom">I-zoom in o i-fit ang display</string>
+    <string name="vision_rotate">Iikot ang display ng Android</string>
+    <string name="vision_keys">Ipakita ang compact na keyboard</string>
+    <string name="vision_hide_keys">Itago ang compact na keyboard</string>
+    <string name="vision_space">Space</string>
+    <string name="vision_keys_busy">Walang available na keyboard slot. Subukan muli kapag nakakonekta ang display o tanggalin ang external na keyboard.</string>
+    <string name="vision_wait">Naghihintay sa display ng visionOS</string>
+    <string name="vision_wait_detail">Maaaring tumagal nang ilang minuto ang unang boot. Kung nananatiling blangko ang display, tingnan ang mga log ng boot at GPU.</string>
+</resources>

@@ -1,8 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="mic_input">Mikrofon</string>
-    <string name="mic_disabled">Aus · Vor iOS verborgen. Kamera-Audio wird beim nächsten Neustart aktualisiert.</string>
-    <string name="mic_enabled">Ein · Verfügbar, solange iDroid den Fokus hat. Kamera-Audio wird beim nächsten Neustart aktualisiert.</string>
     <string name="mic_denied">Erlaube iDroid in den Android-Einstellungen den Mikrofonzugriff, kehre dann hierher zurück und schalte das Mikrofon ein.</string>
-    <string name="mic_revoked">Ein, Berechtigung fehlt. Tippen, um es auszuschalten.</string>
 </resources>

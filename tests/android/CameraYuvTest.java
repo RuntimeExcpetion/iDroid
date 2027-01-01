@@ -139,6 +139,32 @@ public final class CameraYuvTest {
         }
     }
 
+    private static void argbToNv12Rotated180() {
+        for (int[] size : new int[][]{{2, 2}, {4, 4}, {18, 14}, {34, 38}}) {
+            int w = size[0], h = size[1];
+            int[] src = new int[w * h];
+            for (int i = 0; i < src.length; i++) src[i] = 0xff000000 | random.nextInt(0x1000000);
+            int[] rotated = new int[w * h];
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    rotated[y * w + x] = src[(h - 1 - y) * w + (w - 1 - x)];
+                }
+            }
+            byte[] expected = new byte[w * h * 3 / 2];
+            byte[] actual = new byte[w * h * 3 / 2];
+            int[] twoRows = new int[w * 2];
+            for (int y = 0; y < h; y += 2) {
+                System.arraycopy(rotated, y * w, twoRows, 0, w * 2);
+                CameraYuv.argbRowPairToNv12(twoRows, w, expected, y * w, w * h + (y / 2) * w);
+
+                System.arraycopy(src, (h - 2 - y) * w, twoRows, 0, w * 2);
+                CameraYuv.argbRowPairToNv12Rotated180(twoRows, w, actual, y * w, w * h + (y / 2) * w);
+            }
+            if (!Arrays.equals(expected, actual))
+                throw new AssertionError("argbRowPairToNv12Rotated180 mismatch for " + w + "x" + h);
+        }
+    }
+
     public static void main(String[] args) {
         if (args.length == 1) {
             System.load(args[0]);
@@ -146,6 +172,7 @@ public final class CameraYuvTest {
         }
         separateChroma();
         argbToNv12AndExif();
+        argbToNv12Rotated180();
         for (int rotation : new int[]{0, 90, 180, 270}) {
             for (int[] size : new int[][]{{2, 2}, {4, 4}, {18, 14}, {32, 32}, {34, 38}, {640, 480}}) {
                 int w = size[0], h = size[1];

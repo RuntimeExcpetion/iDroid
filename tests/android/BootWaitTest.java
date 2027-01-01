@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 public class BootWaitTest {
     private static final class Child extends Process {
@@ -28,6 +29,31 @@ public class BootWaitTest {
         public java.io.OutputStream getOutputStream() { throw new AssertionError(); }
         public java.io.InputStream getInputStream() { throw new AssertionError(); }
         public java.io.InputStream getErrorStream() { throw new AssertionError(); }
+    }
+
+    private static void hostLog() throws IOException {
+        File log = File.createTempFile("gpu-host", ".log");
+        String ready = "gpu-host: listening on test\n";
+        try (java.io.RandomAccessFile out = new java.io.RandomAccessFile(log, "rw")) {
+            out.writeBytes(ready);
+            long from = out.length();
+            BooleanSupplier poll = BootWait.logMarker(log, from, ready);
+            if (poll.getAsBoolean()) throw new AssertionError("previous host");
+            out.writeBytes(ready.trim());
+            if (poll.getAsBoolean() || poll.getAsBoolean()) throw new AssertionError("partial line");
+            out.writeBytes("\n");
+            if (!poll.getAsBoolean()) throw new AssertionError("split write");
+            for (int padding : new int[]{65532, 70000}) {
+                from = out.length();
+                out.seek(from + padding);
+                out.writeBytes(ready);
+                poll = BootWait.logMarker(log, from, ready);
+                if (!poll.getAsBoolean() && !poll.getAsBoolean())
+                    throw new AssertionError("missed readiness after " + padding + " bytes");
+            }
+        } finally {
+            Files.delete(log.toPath());
+        }
     }
 
     private static void panelLoss() throws IOException {
@@ -67,6 +93,7 @@ public class BootWaitTest {
     }
 
     public static void main(String[] args) throws InterruptedException, IOException {
+        hostLog();
         panelLoss();
         BootWait.DisplayRecovery display = new BootWait.DisplayRecovery();
         if (!display.restart(0) || display.restart(1) || display.restart(179_999)

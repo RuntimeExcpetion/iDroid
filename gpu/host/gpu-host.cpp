@@ -237,6 +237,11 @@ static_assert(sizeof(RgfxDeviceInfo::architecture_name) == 64);
 static_assert(sizeof(RgfxMsgHeader) == 16 && sizeof(RgfxObjectDestroy) == 24);
 static_assert(sizeof(RgfxHeapOverHostMemory) == 56 && sizeof(RgfxBufferAtOffset) == 56);
 static_assert(sizeof(RgfxTextureFromBuffer) == 104 && sizeof(RgfxLinearTextureFromBuffer) == 112);
+static_assert(sizeof(RgfxTextureFromIOSurface) == 120 &&
+              offsetof(RgfxTextureFromIOSurface, desc) +
+                  offsetof(decltype(RgfxTextureFromIOSurface::desc), usage) ==
+                  96 &&
+              sizeof(decltype(RgfxTextureFromIOSurface::desc)::usage) == sizeof(uint32_t));
 static_assert(kRgfxSurfaceCacheable == 1 && kRgfxSurfaceCacheableLists == 2);
 static_assert(kRgfxAccelMethodSharedEventTokenExport == 28 && kRgfxAccelMethodSharedEventTokenImport == 29);
 static_assert(kRgfxEventTokenIns == 4 && kRgfxEventTokenExportOuts == 1 && kRgfxEventTokenImportOuts == 2);
@@ -367,7 +372,7 @@ struct Queue {
   uint64_t completed = 0;      // every command buffer up to this one is complete
   std::set<uint64_t> ahead;    // those past it that finished alone: a failure can come ahead of
                                // earlier buffers that still run, and says nothing of them
-  uint64_t posted_seen = 0;    // -v: the submission ring's producer at the last look (0: none yet)
+  uint64_t posted_seen = 0;    // -v: the submission ring's producer at the last look
 };
 
 // A surface's block in place: the region block that names its pages, and who holds it.
@@ -382,7 +387,6 @@ struct SurfaceBlock {
   bool making = true;                   // its SURFACE_PAGES is not answered yet
   bool releasing = false;               // its BLOCK_RELEASE is not answered yet
   bool idle = false;                    // 0 active holds, unshared, cached live until re-open/unheld/TTL
-  bool idle_short = false;              // currently counted in idle_short_surfaces_ (non-presented tier)
   bool presented = false;               // shown on the display (display swapchain: longer idle TTL)
   bool release_refused = false;         // an earlier BLOCK_RELEASE was refused; retry on context close
   bool unheld = false;                  // ikernel confirmed no guest holds the IOSurface anymore
@@ -460,7 +464,7 @@ class Host {
   // Sets how long a present waits for its picture before the frame is left to the caller.
   void set_present_drawn_ms(int ms) { present_drawn_ms_ = ms; }
 
-  bool start(DisplayOut* display, uint64_t surface_ram_bytes) {
+  bool start(DisplayOut* display, uint64_t surface_ram_bytes, bool reader_only) {
     display_out_ = display;
     if (display_out_) {
       display_out_->set_release_callback(
@@ -524,7 +528,10 @@ class Host {
       window.mode_height = static_cast<uint16_t>(display->height());
       rvg_android_set_native_window(display->window());
       const RvgAndroidAhbSink ahb_sink = display->ahb_sink();
-      rvg_android_set_ahb_sink(&ahb_sink);
+      // The native window is also the fallback if auto cannot present directly.
+      // Only the sink is optional. The Shared pool and queue selection are independent.
+      rvg_android_set_ahb_sink(reader_only ? nullptr : &ahb_sink);
+      say("display policy: %s", reader_only ? "reader" : "auto");
       config.window = &window;
     }
     if (ram_size_) {
@@ -887,6 +894,18 @@ class Host {
           }
           break;
         }
+        case gpulink::kSurfacePlaneLayout: {
+          using Fn = bool (*)(uint32_t*);
+          static Fn fn = reinterpret_cast<Fn>(dlsym(RTLD_DEFAULT, "rvg_graphics_linear_plane_layout"));
+          uint32_t vals[4] = {0, 0, 0, 0};
+          if (!fn || !fn(vals)) {
+            rp.result = kIOReturnUnsupported;
+            break;
+          }
+          rp.scalars_out = 4;
+          for (int i = 0; i < 4; ++i) rp.out[i] = vals[i];
+          break;
+        }
         case gpulink::kDisplayColor: {
           if (rq.scalars_in != 9) {
             rp.result = kIOReturnBadArgument;
@@ -1120,6 +1139,13 @@ class Host {
 
   // SIGUSR1: where every client's rings stand, for a guest that waits and is not answered.
   void dump() {
+    uint64_t raised = 0;
+    {
+      std::lock_guard<std::mutex> irq(irq_lock_);
+      raised = raised_;
+    }
+    // Keep each lock scoped independently: post_present() and surface_block() take
+    // present_lock_ / surface_lock_ before post_lock_ and lock_.
     {
       std::lock_guard<std::mutex> hold(lock_);
       say("display: context %u, queue %#llx, %zu event ports", display_context_,
@@ -1129,16 +1155,15 @@ class Host {
           say("  event port %llu:%s display event %#llx value %llu", (unsigned long long)name,
               e.exported ? "" : " not exported,", (unsigned long long)e.display_obj,
               (unsigned long long)e.value);
+      say("control ring: posted %llu taken by the host %llu (idle %u); answers %llu taken %llu (armed %u); raised %llu",
+          (unsigned long long)load64(ring0_submit() + kProducer), (unsigned long long)load64(ring0_submit() + kConsumer),
+          load32(ring0_submit() + kConsumerIdle), (unsigned long long)load64(ring0_complete() + kProducer),
+          (unsigned long long)load64(ring0_complete() + kConsumer), load32(ring0_complete() + kArmed),
+          (unsigned long long)raised);
+      for (const auto& [seqno, w] : waiters_)
+        say("  control message %llu (type %u) waits for its answer (type %u)", (unsigned long long)seqno,
+            w.sent_type, w.type);
     }
-    std::lock_guard<std::mutex> hold(lock_);
-    say("control ring: posted %llu taken by the host %llu (idle %u); answers %llu taken %llu (armed %u); raised %llu",
-        (unsigned long long)load64(ring0_submit() + kProducer), (unsigned long long)load64(ring0_submit() + kConsumer),
-        load32(ring0_submit() + kConsumerIdle), (unsigned long long)load64(ring0_complete() + kProducer),
-        (unsigned long long)load64(ring0_complete() + kConsumer), load32(ring0_complete() + kArmed),
-        (unsigned long long)raised_);
-    for (const auto& [seqno, w] : waiters_)
-      say("  control message %llu (type %u) waits for its answer (type %u)", (unsigned long long)seqno,
-          w.sent_type, w.type);
     {
       std::lock_guard<std::mutex> presents(present_lock_);
       for (const auto& [seqno, surface] : presents_)
@@ -1169,6 +1194,7 @@ class Host {
       say("pool: %zu pieces (%llu MiB mapped of %llu MiB range)", pool_pieces_.size(),
           (unsigned long long)(total_pool >> 20), (unsigned long long)(pool_len_ >> 20));
     }
+    std::lock_guard<std::mutex> hold(lock_);
     for (auto& [id, c] : clients_) {
       say("client %llu (%s): context %llu, %zu queues, %d calls in flight, wakes %llu%s", (unsigned long long)id,
           c->name.c_str(), (unsigned long long)c->context, c->queues.size(), c->calls,
@@ -1462,7 +1488,7 @@ class Host {
           for (Queue& q : c->queues) {
             volatile uint8_t* complete = region_ + q.create.complete_offset;
             uint64_t producer = load64(complete + kProducer);
-            if (g_verbose) note_posted(*c, q);
+            if (g_verbose) note_posted(*c, q, &deferred_logs);
             if (producer == q.last_producer) continue;
             const uint64_t moved = note_completed(*c, q, complete, producer, &deferred_logs);
             if (moved) queue_waiters_.completed(q.create.obj_id, moved);
@@ -3398,20 +3424,20 @@ class Host {
   // -v: what a client posted on a queue since the last look (lock_ held, the service thread):
   // its command buffers' encoders and draws, counted for the second's line of the log. The
   // ring's producer is where a record ends, so a look begins where the last one ended.
-  void note_posted(Client& c, Queue& q) {
+  void note_posted(Client& c, Queue& q, std::vector<std::string>* deferred_logs) {
     // Keep the decision outside the op loop. The normal -v scan needs neither
     // the trace's snapshot nor its per-op formatting and texture lookups.
-    if (g_trace) scan_posted<true>(c, q);
-    else scan_posted<false>(c, q);
+    if (g_trace) scan_posted<true>(c, q, deferred_logs);
+    else scan_posted<false>(c, q, deferred_logs);
   }
 
   template <bool trace>
-  void scan_posted(Client& c, Queue& q) {
+  void scan_posted(Client& c, Queue& q, std::vector<std::string>* deferred_logs) {
     const bool trace_draws = trace && g_trace_draws;
     volatile uint8_t* ring = region_ + q.create.submit_offset;
     const uint64_t data = q.create.submit_data_size;
     const uint64_t producer = load64(ring + kProducer);
-    if (!data || !q.posted_seen || producer - q.posted_seen > data) {  // (the first look, or an overrun)
+    if (!data || producer - q.posted_seen > data) {  // an overrun
       q.posted_seen = producer;
       return;
     }
@@ -3636,8 +3662,14 @@ class Host {
           end_pass();
           char tail[40];
           snprintf(tail, sizeof tail, " (%zu bytes)", record.size());
-          std::lock_guard<std::mutex> tracing(trace_lock_);
-          posted_text_[{q.create.obj_id, seqno}] = text + tail;
+          const std::string posted = text + tail;
+          {
+            std::lock_guard<std::mutex> tracing(trace_lock_);
+            posted_text_[{q.create.obj_id, seqno}] = posted;
+          }
+          if (trace_draws && deferred_logs)
+            deferred_logs->push_back(format_log(
+                "cb %s: seq %llu posted:%s", c.name.c_str(), (unsigned long long)seqno, posted.c_str()));
         }
       }
       at += words[1];
@@ -4028,6 +4060,7 @@ class Host {
     }
     const uint32_t surface = b.surface;
     const uint64_t offset = b.offset;
+    const uint64_t size = b.size;
     const uint32_t context = c.context;
     b.last_context = context;
     if (allow_defer && surface_worker_.joinable() && !b.unheld) {
@@ -4035,17 +4068,17 @@ class Host {
       unshare.header.type = RGFX_CMD_BLOCK_UNSHARE;
       unshare.context = context;
       unshare.offset = offset;
-      unshare.size = b.size;
+      unshare.size = size;
       post(bytes_of(unshare));
       store32(region_ + offset + kSurfaceClientsAt, 0);
       const auto now = std::chrono::steady_clock::now();
       b.release_refused = false;
-      const auto [prev_idle, prev_short] = enter_idle_locked(b, now);
+      const size_t prev_idle = enter_idle_locked(b, now);
       auto evict = collect_idle_evictions_locked(kMaxIdlePresentedBlocks, kMaxIdlePresentedBytes, now, true);
       hold.unlock();
       if (!evict.empty()) {
-        enqueue_surface_releases(std::move(evict), /*allow_sync_fallback=*/true);
-      } else if (prev_idle == 0 || prev_short == 0) {
+        enqueue_surface_releases(std::move(evict), /*allow_sync_fallback=*/false);
+      } else if (prev_idle == 0) {
         std::lock_guard<std::mutex> client_lock(lock_);
         surface_returns_changed_.notify_one();
       }
@@ -4059,10 +4092,12 @@ class Host {
       // keeps `b` alive and serialized against re-open, lock, and close_context().
       hold.unlock();
       bool queued = false;
+      bool client_closed = false;
       {
         std::lock_guard<std::mutex> blocks(blocks_lock_);
         std::lock_guard<std::mutex> client_lock(lock_);
-        if (!c.closed && surface_returns_.size() < kMaxSurfaceReturns) {
+        client_closed = c.closed.load();
+        if (!client_closed && surface_returns_.size() < kMaxSurfaceReturns) {
           const uint64_t seqno = ++surface_return_seqno_;
           pending_surface_blocks_.push_back({&c, seqno, offset, kSurfaceTaken});
           ++c.calls;  // Pin this context through the async release, including across detach().
@@ -4071,6 +4106,35 @@ class Host {
         }
       }
       if (queued) {
+        surface_returns_changed_.notify_one();
+        return;
+      }
+      if (!client_closed) {
+        // Queue is full while the client is still live: never block selector 8 (called from
+        // RgfxCompletionThread on a pooled connection) synchronously on surface_release() /
+        // RGFX_EVT_COMPLETE, which stalls completion handling and can deadlock against pending
+        // work. Unshare and park as idle so gpu-surf-rel drains it as soon as space frees up.
+        hold.lock();
+        auto it = surfaces_.find(surface);
+        if (it == surfaces_.end() || it->second.offset != offset || !it->second.releasing) {
+          hold.unlock();
+          return;
+        }
+        RgfxBlockGrant unshare = {};
+        unshare.header.type = RGFX_CMD_BLOCK_UNSHARE;
+        unshare.context = context;
+        unshare.offset = offset;
+        unshare.size = size;
+        post(bytes_of(unshare));
+        store32(region_ + offset + kSurfaceClientsAt, 0);
+        it->second.releasing = false;
+        enter_idle_locked(it->second, std::chrono::steady_clock::now());
+        hold.unlock();
+        surface_changed_.notify_all();
+        {
+          std::lock_guard<std::mutex> client_lock(lock_);
+          idle_evict_pending_.store(true, std::memory_order_release);
+        }
         surface_returns_changed_.notify_one();
         return;
       }
@@ -4091,50 +4155,43 @@ class Host {
     surface_release(context, surface, offset);
   }
 
-  std::pair<size_t, size_t> enter_idle_locked(SurfaceBlock& b,
-                                              std::chrono::steady_clock::time_point now) {
+  size_t enter_idle_locked(SurfaceBlock& b, std::chrono::steady_clock::time_point now) {
     b.idle = true;
-    b.idle_short = !b.presented;
     b.idle_since = now;
-    const size_t prev_idle = idle_surfaces_.fetch_add(1, std::memory_order_release);
-    const size_t prev_short =
-        b.idle_short ? idle_short_surfaces_.fetch_add(1, std::memory_order_release) : 1;
-    return {prev_idle, prev_short};
+    return idle_surfaces_.fetch_add(1, std::memory_order_release);
   }
 
   void clear_idle_locked(SurfaceBlock& b) {
     if (!b.idle) return;
     b.idle = false;
     idle_surfaces_.fetch_sub(1, std::memory_order_relaxed);
-    if (b.idle_short) {
-      b.idle_short = false;
-      idle_short_surfaces_.fetch_sub(1, std::memory_order_relaxed);
-    }
   }
 
   // Called with surface_lock_ held when a surface is presented for the first time.
-  // Promotes an already-idle block from the short tier to the presented tier without
-  // leaking idle_short_surfaces_, and collects any presented-tier overflow for off-lock eviction.
+  // Promotes an already-idle block to the presented tier and collects any
+  // presented-tier overflow for off-lock eviction.
   void mark_surface_presented_locked(SurfaceBlock& b, std::vector<SurfaceReturn>* evict) {
     if (b.presented) return;
     b.presented = true;
-    if (b.idle) {
-      if (b.idle_short) {
-        b.idle_short = false;
-        idle_short_surfaces_.fetch_sub(1, std::memory_order_relaxed);
-      }
-      if (evict) {
-        *evict = collect_idle_evictions_locked(kMaxIdlePresentedBlocks, kMaxIdlePresentedBytes,
-                                               std::chrono::steady_clock::now(), true);
-      }
+    if (b.idle && evict) {
+      *evict = collect_idle_evictions_locked(kMaxIdlePresentedBlocks, kMaxIdlePresentedBytes,
+                                             std::chrono::steady_clock::now(), true);
     }
+  }
+
+  // Keeps the original 56 MiB non-presented idle cap on <= 6.5 GiB phones while letting
+  // larger devices keep multi-tile app layers warm.
+  static constexpr uint64_t idle_other_bytes_for_ram(uint64_t total_bytes) {
+    return (total_bytes > 0 && total_bytes <= kLowRamBytes) ? kLowRamIdleOtherBytes
+                                                            : kMaxIdleOtherBytes;
   }
 
   // Called with surface_lock_ held. Marks idle blocks that are unheld, TTL-expired, or
   // past their tier's block/byte cap as `releasing` and returns them for off-lock release.
-  // Display-presented surfaces stay warm longer (preventing swapchain thrash), while
-  // non-presented surfaces get only a short grace window to catch kSurfacePoll/UNHELD
-  // without holding onto Vulkan pool memory.
+  // Display-presented surfaces stay warm longest (preventing swapchain thrash). Non-presented
+  // surfaces (WebKit/CoreAnimation tiles, app layers) also stay warm briefly while live so
+  // multi-tile apps do not ping-pong through writeback downloads and CPU fills, while
+  // destroyed surfaces still release immediately without writeback on kSurfacePoll/UNHELD.
   std::vector<SurfaceReturn> collect_idle_evictions_locked(size_t max_presented_blocks,
                                                            uint64_t max_presented_bytes,
                                                            std::chrono::steady_clock::time_point now,
@@ -4147,7 +4204,7 @@ class Host {
     std::vector<Candidate> keep_pres, keep_other;
     uint64_t pres_bytes = 0, other_bytes = 0;
     const size_t max_other_blocks = max_presented_blocks ? kMaxIdleOtherBlocks : 0;
-    const uint64_t max_other_bytes = max_presented_bytes ? kMaxIdleOtherBytes : 0;
+    const uint64_t max_other_bytes = max_presented_bytes ? idle_other_bytes_ : 0;
     for (auto& [id, b] : surfaces_) {
       if (!b.idle || b.making || b.releasing) continue;
       const auto ttl = b.presented ? kIdlePresentedTtl : kIdleOtherTtl;
@@ -4252,16 +4309,10 @@ class Host {
       {
         std::unique_lock<std::mutex> hold(lock_);
         if (surface_returns_.empty() && !idle_evict_pending_.load(std::memory_order_acquire)) {
-          if (idle_short_surfaces_.load(std::memory_order_acquire) > 0) {
-            surface_returns_changed_.wait_for(hold, std::chrono::milliseconds(25), [&] {
-              return !surface_returns_.empty() ||
-                     idle_evict_pending_.load(std::memory_order_acquire);
-            });
-          } else if (idle_surfaces_.load(std::memory_order_acquire) > 0) {
+          if (idle_surfaces_.load(std::memory_order_acquire) > 0) {
             surface_returns_changed_.wait_for(hold, std::chrono::milliseconds(500), [&] {
               return !surface_returns_.empty() ||
-                     idle_evict_pending_.load(std::memory_order_acquire) ||
-                     idle_short_surfaces_.load(std::memory_order_acquire) > 0;
+                     idle_evict_pending_.load(std::memory_order_acquire);
             });
           } else {
             surface_returns_changed_.wait(hold, [&] {
@@ -4988,7 +5039,9 @@ class Host {
     // Placement also needs the measured work when performance hints are disabled.
     const uint64_t now = since_ns ? record_now_ns() : 0;
     const int64_t actual_ns = now > since_ns ? static_cast<int64_t>(now - since_ns) : 0;
-    if (perf_.refresh_due(actual_ns)) {
+    if (perf_.refresh_due(actual_ns) ||
+        (actual_ns && period_ns && g_frame_hint && placement_fd_ >= 0 &&
+         frame_hint_.needs_snapshot(actual_ns))) {
       if (placement_fd_ < 0) {
         apply_placement();
       } else {
@@ -5542,14 +5595,23 @@ class Host {
   static constexpr size_t kMaxIdlePresentedBlocks = 6;
   static constexpr uint64_t kMaxIdlePresentedBytes = 80ull << 20;
   static constexpr auto kIdlePresentedTtl = std::chrono::seconds(3);
-  static constexpr size_t kMaxIdleOtherBlocks = 4;
-  static constexpr uint64_t kMaxIdleOtherBytes = 56ull << 20;
-  static constexpr auto kIdleOtherTtl = std::chrono::milliseconds(50);
+  static constexpr size_t kMaxIdleOtherBlocks = 32;
+  static constexpr uint64_t kLowRamIdleOtherBytes = 56ull << 20;
+  static constexpr uint64_t kMaxIdleOtherBytes = 128ull << 20;
+  static constexpr uint64_t kLowRamBytes = DisplayOut::kLowRamBytes;
+  static constexpr auto kIdleOtherTtl = std::chrono::seconds(2);
+  static uint64_t idle_other_bytes() {
+    const long pages = sysconf(_SC_PHYS_PAGES);
+    const long page_size = sysconf(_SC_PAGESIZE);
+    if (pages > 0 && page_size > 0)
+      return idle_other_bytes_for_ram(static_cast<uint64_t>(pages) * static_cast<uint64_t>(page_size));
+    return kMaxIdleOtherBytes;
+  }
+  uint64_t idle_other_bytes_ = idle_other_bytes();
   std::thread surface_worker_;
   std::deque<SurfaceReturn> surface_returns_;  // under lock_
   std::condition_variable surface_returns_changed_;
   std::atomic<size_t> idle_surfaces_{0};
-  std::atomic<size_t> idle_short_surfaces_{0};
   std::atomic<bool> idle_evict_pending_{false};
   uint64_t surface_serials_ = 0;
   uint64_t surface_polls_ = 0, surface_checks_ = 0, surface_deferred_ = 0;
@@ -5945,6 +6007,7 @@ int main(int argc, char** argv) {
   const char* relay = nullptr;
   const char* driver = nullptr;
   bool adapt = false;
+  bool reader_only = false;
   uint32_t mode_width = 1170, mode_height = 2532;
   uint64_t surface_ram_mib = 1024;
   int present_wait_ms = 0;
@@ -5953,6 +6016,12 @@ int main(int argc, char** argv) {
       g_verbose = true;
     } else if (!strcmp(argv[arg], "--display") && arg + 1 < argc) {
       relay = argv[++arg];
+    } else if (!strcmp(argv[arg], "--display-route")) {
+      if (++arg == argc || (strcmp(argv[arg], "reader") && strcmp(argv[arg], "auto"))) {
+        fprintf(stderr, "gpu-host: --display-route takes auto or reader\n");
+        return 2;
+      }
+      reader_only = !strcmp(argv[arg], "reader");
     } else if (!strcmp(argv[arg], "--mode") && arg + 1 < argc &&
                sscanf(argv[arg + 1], "%ux%u", &mode_width, &mode_height) == 2) {
       arg++;
@@ -6015,6 +6084,7 @@ int main(int argc, char** argv) {
             "  --trace-frames   display request stages in monotonic ns, including failed copies\n"
             "  --env NAME=VALUE the environment variable, set before the library is loaded\n"
             "  --no-batch       the bundle's creates and destroys one a call, not held and sent together\n"
+            "  --display-route auto|reader  allow direct AHB delivery with fallback (auto, default) or use the image reader only\n"
             "  --no-pool        disable the Shared pool (shared buffers fall back to the region)\n"
             "  --no-frame-hint  no performance hint session of this process's threads, which each frame's\n"
             "                   time from its swap to the window's picture is reported to (frame_hint.hpp)\n"
@@ -6075,7 +6145,7 @@ int main(int argc, char** argv) {
   static DisplayOut display(say);
   host.set_present_drawn_ms(present_wait_ms);
   if (relay && !display.start(mode_width, mode_height, relay)) relay = nullptr;
-  if (!host.start(relay ? &display : nullptr, surface_ram_mib << 20)) return 1;
+  if (!host.start(relay ? &display : nullptr, surface_ram_mib << 20, reader_only)) return 1;
   started.store(true);
   std::thread([dump_set] {
     for (int sig;;)

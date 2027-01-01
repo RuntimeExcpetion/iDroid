@@ -20,6 +20,7 @@ public class PanelFrames {
  final Object lock=new Object(), drawLock=new Object();
  final CountDownLatch observed=new CountDownLatch(1);
  volatile boolean gpu, painting;
+ int layerEpoch; boolean showDuringCopy;
  final AtomicInteger copies=new AtomicInteger();
  Bitmap frame=new Bitmap(); long linkFrames; int externalWidth,externalHeight;
  long linkBaseline, layerFramesAtBoot;
@@ -35,12 +36,22 @@ public class PanelFrames {
  Object externalHolder;
  static class Bitmap {
   static PanelFrames owner;
-  static Bitmap createBitmap(int w,int h,Config c){throw new AssertionError("unexpected allocation");}
+  static Bitmap createBitmap(int w,int h,Config c){
+   if(Thread.holdsLock(owner.lock))throw new AssertionError("allocation holds the input lock");
+   if(owner.frame!=null)throw new AssertionError("unexpected allocation");
+   return new Bitmap();
+  }
   enum Config { ARGB_8888 }
   int getWidth(){return 1;} int getHeight(){return 1;}
   void copyPixelsFromBuffer(ByteBuffer p){
    if(owner.painting) throw new AssertionError("frame mutated before canvas post");
+   if(Thread.holdsLock(owner.lock))throw new AssertionError("pixel copy holds the input lock");
+   if(!Thread.holdsLock(owner.drawLock))throw new AssertionError("pixel copy races a draw");
    owner.copies.incrementAndGet();
+   if(owner.showDuringCopy){
+    owner.gpu=true;
+    owner.onLayerShown();
+   }
   }
  }
  static class DisplayLink {
@@ -80,6 +91,13 @@ public class PanelFrames {
  }
  public static void main(String[] args) throws Exception {
   new PanelFrames().resumeWithLateLayer();
+  for(boolean first:new boolean[]{true,false}){
+   PanelFrames p=new PanelFrames(); Bitmap.owner=p;
+   if(first)p.frame=null;
+   p.showDuringCopy=true;
+   if(p.onFrame(1,1,ByteBuffer.allocate(4)) || p.frame!=null || p.linkFrames!=1)
+    throw new AssertionError("restored fallback after layer took over during copy");
+  }
   for(boolean takeover:new boolean[]{false,true}) {
    PanelFrames p=new PanelFrames();Bitmap.owner=p; CountDownLatch entered=new CountDownLatch(1), release=new CountDownLatch(1), touched=new CountDownLatch(1);
    p.layerFramesAtBoot=DisplayLink.count=7;

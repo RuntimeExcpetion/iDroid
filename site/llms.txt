@@ -33,7 +33,7 @@ Chosen in the setup guide or added later in Settings → Device. They are instal
 
 - Processor: arm64 with LSE atomics. PAuth, RCpc and JSCVT are not required (since version 0.3), so phones such as the Pixel 6 (Tensor G1) and ones with the Dimensity 9500 run it. Older cores without LSE atomics (Cortex-A53, Cortex-A73) are not supported and will not be.
 - Kernel: Linux 4.19+ without PAuth. CPUs with PAuth need 5.13+ or a kernel with PAC key control backported (e.g. Android 5.10 GKI).
-- Memory: 6 GB for iOS (since version 0.7.1; earlier versions asked for 8 GB), 8 GB recommended. Support for 4 GB is experimental. Enable memory expansion if available.
+- Memory: 6 GB minimum (since version 0.7.1; earlier versions asked for 8 GB), 8 GB recommended. Devices with 4 GB or less are not supported.
 - Free storage: 50 GB for iOS, or about 39 GB when installing from an IPSW file already on the phone; 24 to 65 GB for the other systems.
 - GPU: Metal is translated to Vulkan on supported GPUs with Android 11 or later, at up to 120 FPS: most Adreno GPUs, and the Mali and PowerVR models tested so far (see Known issues below). Other devices are not supported: CPU rendering can be chosen there, and is slow.
 - No root, no unlocked bootloader, no computer (except ADB for the child-process limit on Android 12).
@@ -66,7 +66,7 @@ Chosen in the setup guide or added later in Settings → Device. They are instal
 - [Keyboards, mice, controllers](https://idroid.run/docs/accessories/): connect them to Android and use them in iOS.
 - [macOS](https://idroid.run/docs/macos/): sign in, trackpad, external display and apps.
 - [Apple TV, HomeView, iPad, Watch](https://idroid.run/docs/tv/): how each one is controlled.
-- [Network problems](https://idroid.run/docs/network/): no internet in iOS, or in one app.
+- [Network problems](https://idroid.run/docs/network/) on iOS and macOS, including apps that work only on Wi-Fi.
 - [How it works](https://idroid.run/docs/how-it-works/): iOS on Android without an emulator.
 - [iOS does not start or closes](https://idroid.run/docs/startup/): what to try, by symptom.
 - [GPU support and drawing problems](https://idroid.run/docs/gpu/): what the GPU check means and the driver choices.

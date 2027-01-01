@@ -31,6 +31,7 @@ bool listed_at(const uint8_t* block, size_t used, size_t* at, Listed* out) {
   if (reclen < 22 || reclen > used - *at || reclen < 22 + namlen) return false;
   memcpy(&out->ino, block + *at, 8);
   out->namlen = namlen;
+  out->type = block[*at + 20];
   out->name = reinterpret_cast<const char*>(block + *at + 21);
   *at += reclen;
   return true;

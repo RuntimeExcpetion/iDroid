@@ -49,6 +49,10 @@ static int standInSession(void) {
     if ([kind isEqualToString:@"exec"]) return vp_session_exec();
     vp_session_detach();
     if ([kind isEqualToString:@"eval"]) {
+        if (getenv("VP_TEST_IGNORE_STDIN")) {
+            sleep(3);
+            return 0;
+        }
         NSData *input = [[NSFileHandle fileHandleWithStandardInput] readDataToEndOfFile];
         NSString *source = [[NSString alloc] initWithData:input encoding:NSUTF8StringEncoding] ?: @"";
         if ([source isEqualToString:@"abort"]) abort();
@@ -184,6 +188,30 @@ static void oneShotEvaluation(void) {
     expect(reply == NULL && errno == ETIMEDOUT, "a runaway script times out");
     expect((double)time(NULL) - started < 10, "and is killed near its deadline");
     free(reply);
+
+    // A source larger than the pipe buffer must not block past the timeout
+    // when the child never reads stdin.
+    size_t largeSize = 256 * 1024;
+    char *largeSource = malloc(largeSize + 1);
+    if (largeSource) {
+        memset(largeSource, 'x', largeSize);
+        largeSource[largeSize] = '\0';
+        setenv("VP_TEST_IGNORE_STDIN", "1", 1);
+        struct timespec begin = {0}, end = {0};
+        clock_gettime(CLOCK_MONOTONIC, &begin);
+        reply = vp_session_evaluate(largeSource, 0.3, &status);
+        clock_gettime(CLOCK_MONOTONIC, &end);
+        unsetenv("VP_TEST_IGNORE_STDIN");
+        double elapsed = (double)(end.tv_sec - begin.tv_sec) +
+                         (double)(end.tv_nsec - begin.tv_nsec) / 1e9;
+        expect(reply == NULL && errno == ETIMEDOUT,
+               "large eval input honoring timeout returns ETIMEDOUT (errno %d)", errno);
+        expect(elapsed < 1.5, "large eval input timed out promptly (%.3fs)", elapsed);
+        free(reply);
+        free(largeSource);
+    } else {
+        expect(false, "allocated large eval input");
+    }
 }
 
 static void interactiveSession(void) {
@@ -252,6 +280,59 @@ static void collectedProgram(void) {
     expect(failure == ENOENT, "a missing program is reported, not spawned: %s", strerror(failure));
     free(output);
     free(errors);
+
+    // Input larger than the pipe buffer must not deadlock while cat echoes it.
+    // Run in its own process group with a deadline so a regression fails fast.
+    size_t largeSize = 256 * 1024;
+    char *large = malloc(largeSize + 1);
+    if (large) {
+        memset(large, 'A', largeSize);
+        large[largeSize] = '\0';
+        pid_t runner = fork();
+        expect(runner >= 0, "forked bounded large cat runner");
+        if (runner == 0) {
+            setpgid(0, 0);
+            int childFailure = vp_spawn_collect("/bin/cat", argv, large, &status, &output, &errors);
+            bool ok = childFailure == 0 && output && strlen(output) == largeSize &&
+                      strcmp(output, large) == 0 && errors && strcmp(errors, "") == 0 &&
+                      WIFEXITED(status) && WEXITSTATUS(status) == 0;
+            free(output);
+            free(errors);
+            free(large);
+            _exit(ok ? 0 : 1);
+        } else if (runner > 0) {
+            struct timespec begin = {0}, now = {0};
+            clock_gettime(CLOCK_MONOTONIC, &begin);
+            int runnerStatus = 0;
+            bool finished = false;
+            for (;;) {
+                pid_t waited = waitpid(runner, &runnerStatus, WNOHANG);
+                if (waited == runner) {
+                    finished = true;
+                    break;
+                }
+                if (waited < 0 && errno != EINTR) break;
+                clock_gettime(CLOCK_MONOTONIC, &now);
+                double elapsed = (double)(now.tv_sec - begin.tv_sec) +
+                                 (double)(now.tv_nsec - begin.tv_nsec) / 1e9;
+                if (elapsed >= 5.0) {
+                    kill(-runner, SIGKILL);
+                    kill(runner, SIGKILL);
+                    while (waitpid(runner, &runnerStatus, 0) < 0 && errno == EINTR) {}
+                    break;
+                }
+                struct timespec delay = {.tv_sec = 0, .tv_nsec = 20000000};
+                nanosleep(&delay, NULL);
+            }
+            expect(finished, "cat ran with large stdin within 5s timeout");
+            expect(finished && WIFEXITED(runnerStatus) && WEXITSTATUS(runnerStatus) == 0,
+                   "it echoed all %zu bytes cleanly without deadlocking (status %d)",
+                   largeSize, runnerStatus);
+        }
+        free(large);
+    } else {
+        expect(false, "allocated large stdin buffer");
+    }
 }
 
 // MARK: - Entry

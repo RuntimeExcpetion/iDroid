@@ -1075,6 +1075,7 @@ struct ButtonLayout {
 struct ButtonState {
   static constexpr size_t kMaxArrayUsages = 8;
   uint64_t pressed_mask = 0;
+  uint64_t pending_release_mask = 0;
   uint8_t hat_dir_mask = 0;   // bit 0: Up, 1: Down, 2: Right, 3: Left
   uint8_t axis_dir_mask = 0;  // bit 0: Up (-Y), 1: Down (+Y), 2: Right (+X), 3: Left (-X)
   uint8_t array_count[ButtonLayout::kMaxArrayGroups]{};
@@ -1299,6 +1300,9 @@ inline bool decode_button_report_ex(const ButtonLayout& layout, ButtonState& sta
 
   static constexpr uint16_t kDpadUsages[4] = {0x90u, 0x91u, 0x92u, 0x93u};
   uint64_t next_mask = state.pressed_mask;
+  uint64_t next_pending_release = state.pending_release_mask;
+  bool saw_hat = false;
+  uint8_t next_hat_mask = state.hat_dir_mask;
   bool saw_axis = false;
   uint8_t next_axis_mask = state.axis_dir_mask;
   bool saw_any_array = false;
@@ -1309,25 +1313,10 @@ inline bool decode_button_report_ex(const ButtonLayout& layout, ButtonState& sta
   for (uint8_t i = 0; i < layout.field_count; ++i) {
     const ButtonField& f = layout.fields[i];
     if (f.report_id != rid) continue;
-    if (f.is_relative) {
-      int32_t delta = read_sbits(payload, payload_len, f.bit_offset, f.bit_size);
-      if (delta == 0) continue;
-      if (scroll) {
-        if (f.usage == 0x38u) scroll->y += delta;
-        else scroll->z += delta;
-      } else {
-        int steps = delta < 0 ? -delta : delta;
-        if (steps > 8) steps = 8;
-        uint16_t nav_usage = (delta > 0) ? 0x8eu /* legacy dial right */ : 0x8fu /* legacy dial left */;
-        for (int s = 0; s < steps && out_count + 2u <= 32u; ++s) {
-          out[out_count++] = {0x01u, nav_usage, true};
-          out[out_count++] = {0x01u, nav_usage, false};
-        }
-      }
-      continue;
-    }
     if (f.is_hat) {
-      int64_t raw = static_cast<int64_t>(read_ubits(payload, payload_len, f.bit_offset, f.bit_size));
+      int64_t raw = (f.logical_min < 0)
+                        ? static_cast<int64_t>(read_sbits(payload, payload_len, f.bit_offset, f.bit_size))
+                        : static_cast<int64_t>(read_ubits(payload, payload_len, f.bit_offset, f.bit_size));
       uint8_t dir = 0;
       int64_t span = static_cast<int64_t>(f.logical_max) - f.logical_min;
       int64_t v = raw - f.logical_min;
@@ -1342,14 +1331,11 @@ inline bool decode_button_report_ex(const ButtonLayout& layout, ButtonState& sta
         else if (v == 2) dir = 2u;
         else if (v == 3) dir = 8u;
       }
-      for (uint8_t d = 0; d < 4u; ++d) {
-        bool was = (state.hat_dir_mask & (1u << d)) != 0u;
-        bool now = (dir & (1u << d)) != 0u;
-        if (now != was && out_count < 32u) {
-          out[out_count++] = {0x01u, kDpadUsages[d], now};
-        }
+      if (!saw_hat) {
+        next_hat_mask = 0;
+        saw_hat = true;
       }
-      state.hat_dir_mask = dir;
+      next_hat_mask |= dir;
       continue;
     }
     if (f.is_axis) {
@@ -1379,6 +1365,82 @@ inline bool decode_button_report_ex(const ButtonLayout& layout, ButtonState& sta
       }
       continue;
     }
+  }
+  size_t dpad_edges_needed = 0;
+  if (saw_hat || saw_axis) {
+    const uint8_t dpad_diff =
+        static_cast<uint8_t>((state.hat_dir_mask | state.axis_dir_mask) ^ (next_hat_mask | next_axis_mask));
+    for (uint8_t d = 0; d < 4u; ++d) {
+      if ((dpad_diff & (1u << d)) != 0u) ++dpad_edges_needed;
+    }
+  }
+  // Reserve room for combined hat/axis D-pad transitions so ordinary buttons
+  // cannot starve a D-pad release and leave hat/axis state stuck across report IDs.
+  const size_t button_cap = 32u - dpad_edges_needed;
+
+  // Emit ordinary button edges with releases first when saturated so a release
+  // is not displaced by a simultaneous press. Record unemitted releases in
+  // pending_release_mask so a subsequent report still emits the release even
+  // if the button is immediately pressed again; keep unemitted presses clear in
+  // next_mask so a subsequent report with room retries them.
+  for (int pass = 0; pass < 2; ++pass) {
+    const bool want_down = (pass == 1);
+    for (uint8_t i = 0; i < layout.field_count; ++i) {
+      const ButtonField& f = layout.fields[i];
+      if (f.report_id != rid || f.is_hat || f.is_axis || f.is_relative ||
+          (f.is_array && f.array_group < layout.array_group_count)) continue;
+      if ((static_cast<size_t>(f.bit_offset) + f.bit_size + 7u) / 8u > payload_len) return false;
+      bool down = read_ubits(payload, payload_len, f.bit_offset, f.bit_size) != 0u;
+      uint64_t bit = 1ull << i;
+      bool should_emit = false;
+      if (!want_down) {
+        bool was_down = (state.pressed_mask & bit) != 0u;
+        bool need_release = was_down && (!down || (state.pending_release_mask & bit) != 0u);
+        if (!need_release) continue;
+        if (out_count < button_cap) {
+          next_mask &= ~bit;
+          next_pending_release &= ~bit;
+          should_emit = true;
+        } else if (!down) {
+          next_pending_release |= bit;
+        }
+      } else {
+        if (!down || (next_mask & bit) != 0u || out_count >= button_cap) continue;
+        next_mask |= bit;
+        should_emit = true;
+      }
+      if (should_emit) {
+        uint16_t emit_page = f.page;
+        uint16_t emit_usage = f.usage;
+        // Map Generic Button 1 (rotary knob push) to Consumer Menu Pick (Select).
+        if (emit_page == 0x09u && emit_usage == 0x01u) {
+          emit_page = 0x0cu;
+          emit_usage = 0x41u;
+        }
+        out[out_count++] = {emit_page, emit_usage, want_down};
+      }
+    }
+  }
+  for (uint8_t i = 0; i < layout.field_count; ++i) {
+    const ButtonField& f = layout.fields[i];
+    if (f.report_id != rid || f.is_hat || f.is_axis) continue;
+    if (f.is_relative) {
+      int32_t delta = read_sbits(payload, payload_len, f.bit_offset, f.bit_size);
+      if (delta == 0) continue;
+      if (scroll) {
+        if (f.usage == 0x38u) scroll->y += delta;
+        else scroll->z += delta;
+      } else {
+        int steps = delta < 0 ? -delta : delta;
+        if (steps > 8) steps = 8;
+        uint16_t nav_usage = (delta > 0) ? 0x8eu /* legacy dial right */ : 0x8fu /* legacy dial left */;
+        for (int s = 0; s < steps && out_count + 2u <= button_cap; ++s) {
+          out[out_count++] = {0x01u, nav_usage, true};
+          out[out_count++] = {0x01u, nav_usage, false};
+        }
+      }
+      continue;
+    }
     if (f.is_array && f.array_group < layout.array_group_count) {
       saw_any_array = true;
       uint8_t gidx = f.array_group;
@@ -1396,33 +1458,17 @@ inline bool decode_button_report_ex(const ButtonLayout& layout, ButtonState& sta
       }
       continue;
     }
-    if ((static_cast<size_t>(f.bit_offset) + f.bit_size + 7u) / 8u > payload_len) return false;
-    bool down = read_ubits(payload, payload_len, f.bit_offset, f.bit_size) != 0u;
-    uint64_t bit = 1ull << i;
-    bool was_down = (state.pressed_mask & bit) != 0u;
-    if (down != was_down) {
-      if (down) next_mask |= bit;
-      else next_mask &= ~bit;
-      if (out_count < 32u) {
-        uint16_t emit_page = f.page;
-        uint16_t emit_usage = f.usage;
-        // Map Generic Button 1 (rotary knob push) to Consumer Menu Pick (Select).
-        if (emit_page == 0x09u && emit_usage == 0x01u) {
-          emit_page = 0x0cu;
-          emit_usage = 0x41u;
-        }
-        out[out_count++] = {emit_page, emit_usage, down};
-      }
-    }
   }
-  if (saw_axis) {
+  if (saw_hat || saw_axis) {
+    const uint8_t old_dpad = state.hat_dir_mask | state.axis_dir_mask;
+    const uint8_t new_dpad = next_hat_mask | next_axis_mask;
     for (uint8_t d = 0; d < 4u; ++d) {
-      bool was = (state.axis_dir_mask & (1u << d)) != 0u;
-      bool now = (next_axis_mask & (1u << d)) != 0u;
-      if (now != was && out_count < 32u) {
-        out[out_count++] = {0x01u, kDpadUsages[d], now};
-      }
+      const uint8_t bit = static_cast<uint8_t>(1u << d);
+      const bool was = (old_dpad & bit) != 0u;
+      const bool now = (new_dpad & bit) != 0u;
+      if (now != was) out[out_count++] = {0x01u, kDpadUsages[d], now};
     }
+    state.hat_dir_mask = next_hat_mask;
     state.axis_dir_mask = next_axis_mask;
   }
   if (saw_any_array) {
@@ -1454,6 +1500,7 @@ inline bool decode_button_report_ex(const ButtonLayout& layout, ButtonState& sta
     }
   }
   state.pressed_mask = next_mask;
+  state.pending_release_mask = next_pending_release;
   return true;
 }
 
@@ -1467,6 +1514,7 @@ inline void release_all_buttons(const ButtonLayout& layout, ButtonState& state,
   out_count = 0;
   uint64_t mask = state.pressed_mask;
   state.pressed_mask = 0;
+  state.pending_release_mask = 0;
   for (uint8_t i = 0; i < layout.field_count && mask != 0u; ++i) {
     uint64_t bit = 1ull << i;
     if ((mask & bit) == 0u) continue;

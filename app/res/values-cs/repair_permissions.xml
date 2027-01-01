@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="repair_perms">Opravit oprávnění</string>
+    <string name="repair_perms_detail">Obnoví chybějící vlastnictví databází Keychain a trustd, pokud se přihlašování zasekává nebo aplikace nemohou ukládat přihlašovací údaje.</string>
+    <string name="repair_perms_confirm_message">Tím se obnoví chybějící metadata vlastníka hosta u ověřených databázových souborů Keychain a trustd a zkontrolují se režimy standardních systémových složek. Existující změny vlastníka, aplikace a uživatelská data zůstanou zachovány. iOS se během opravy zastaví; potom jej můžete restartovat.</string>
+    <string name="repair_perms_action">Opravit</string>
+    <string name="repair_perms_running">Oprava oprávnění…</string>
+    <string name="repair_perms_done_updated">Oprávnění opravena (aktualizováno %1$d položek).</string>
+    <string name="repair_perms_done_updated_skipped">Oprávnění opravena (aktualizováno %1$d, zachováno %2$d existujících nebo vlastních položek).</string>
+    <string name="repair_perms_done_skipped">Nebyly provedeny žádné změny (zachováno %1$d existujících nebo vlastních položek).</string>
+    <string name="repair_perms_done_clean">Nebyly potřeba žádné změny oprávnění.</string>
+    <string name="repair_perms_failed">Oprávnění se nepodařilo opravit: %1$s</string>
+    <string name="repair_perms_restart">Restartovat nyní</string>
+    <string name="repair_perms_later">Později</string>
+</resources>

@@ -43,9 +43,9 @@ int task_create_for_spawn(int32_t pid, int parent_task, bool inherit_vm = false)
 void become_task(int task);
 // A late reaper must not destroy another process that reused the slot.
 void task_destroy(int task, int32_t pid);
-// A send right to task t's task port, inserted into this task's space; with a pid, only
-// while task t is that process's (0 when it is not).
-uint32_t task_port_name(int task, int32_t pid = -1);
+// A send right to task t's task port, inserted into this task's space, for the process the
+// caller named: 0 when task t is not that process's.
+uint32_t task_port_name(int task, int32_t pid);
 // Published deferred reclamation ring range per task (for mach_vm_deferred_reclamation_buffer_query).
 void set_reclaim_buffer(uint64_t addr, uint64_t size);
 bool get_reclaim_buffer(int task, uint64_t* addr, uint64_t* size);
@@ -58,6 +58,11 @@ int special_port_set(int task, int which, uint32_t name);
 // Host special ports (HOST_PORT 1, HOST_PRIV_PORT 2, others set by launchd).
 int host_special_get(int which, uint32_t* name);
 int host_special_set(int which, uint32_t name);
+// host_request_notification: the send-once right `name` makes with `disposition` hears the
+// next change of the calendar of this type (calendar.h). A kern_return_t.
+int host_request_notification(int type, uint32_t name, uint32_t disposition);
+// Tells everyone who asked, once.
+void host_notify(int type);
 // Registered ports (mach_ports_register/lookup, posix_spawn PSPA_REGISTERED_PORTS).
 int registered_get(int task, int which, uint32_t* name);
 int registered_set(int task, int which, uint32_t name);

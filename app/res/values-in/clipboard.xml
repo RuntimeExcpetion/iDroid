@@ -9,5 +9,4 @@
     <string name="clip_long">Teks melebihi 4.087 byte UTF-8</string>
     <string name="clip_long_mac">Teks melebihi 65.534 byte UTF-8</string>
     <string name="clip_title">Papan klip</string>
-    <string name="clip_detail">Transfer teks biasa lewat iDroid Assistant</string>
 </resources>

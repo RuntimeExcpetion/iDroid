@@ -10,10 +10,15 @@ final class CameraMetering {
     static final class Point {
         int command, cropWidth, cropHeight;
 
-        void update(int value, int width, int height) {
+        // A zoom reprojects the current point into a new crop on each
+        // frame. Update the regions without restarting the AF scan.
+        // An explicit second tap at the same place still requests focus.
+        boolean update(int value, int width, int height) {
+            boolean cropOnly = value == command && (width != cropWidth || height != cropHeight);
             command = value == CLEAR_POINT ? 0 : value;
             cropWidth = width;
             cropHeight = height;
+            return hasPoint() && !cropOnly;
         }
 
         boolean hasPoint() { return command != 0; }

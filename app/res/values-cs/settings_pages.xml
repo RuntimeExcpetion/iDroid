@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">Povoleno</string>
+    <string name="permission_denied">Nepovoleno</string>
+    <string name="settings_rooms_detail">Černé pruhy ponechané Androidu, aby přebíral méně přejetí a klepnutí určených pro iOS.</string>
+    <string name="settings_audio_effects_detail">Posílá zvuk přes mixážní pult Androidu kvůli efektům, jako je Dolby Atmos. Vypněte, pokud vibrace přestanou odpovídat vyzvánění.</string>
+    <string name="settings_privilege_detail">Se Shizuku nebo rootem může iOS hledat sítě Wi-Fi bez omezení Androidu.</string>
+    <string name="settings_mac_keyboard_ways">Když jsou obě volby vypnuté, klávesnici na obrazovce nelze otevřít.</string>
+    <string name="settings_logs_privacy">Protokoly mohou obsahovat údaje o zařízení, názvy souborů a hlášení o pádech. Než je zveřejníte, zkontrolujte, zda neobsahují osobní údaje.</string>
+    <string name="settings_packages_none">Nenainstalováno</string>
+    <string name="mac_desktop_computer">Počítač</string>
+</resources>

@@ -1,12 +1,11 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="phone_display">Tela</string>
-    <string name="display_next_boot">Aplica-se na próxima inicialização do iPhone.</string>
     <string name="phone_zoom">Tamanho da interface</string>
     <string name="phone_quality">Qualidade de renderização</string>
     <string name="phone_pixel_perfect">Exibição pixel-perfect</string>
     <string name="phone_pixel_perfect_detail">Centraliza a tela do iPhone em 1:1 com barras pretas quando cabe. Reduz para caber em janelas menores.</string>
-    <string name="phone_points">%1$d pt de largura · menos pontos aumentam a interface</string>
+    <string name="phone_zoom_detail">Menos pontos aumentam a interface</string>
     <string name="phone_points_native">%1$d pt de largura · corresponde à resolução desta tela em 3×</string>
     <string name="phone_points_auto">Automático · %1$d pt (%2$s em %3$d×, cabe na tela)</string>
     <string name="phone_points_auto_native">Automático · %1$d pt (%2$s em %3$d×, nativo 1:1)</string>
@@ -17,10 +16,9 @@
     <string name="settings_dynamic_island_off">Desligado</string>
     <string name="settings_dynamic_island_activities">Com Atividades ao Vivo</string>
     <string name="settings_dynamic_island_always">Sempre</string>
-    <string name="settings_dynamic_island_detail">O iOS mostra sua própria Dynamic Island onde o iPhone 14 tem o notch, dimensionada para a interface. Com Atividades ao Vivo, a ilha aparece apenas enquanto uma está em execução; Sempre também mostra a pílula quando ociosa, como em um iPhone. Aplica-se na próxima inicialização do iPhone.</string>
     <string name="phone_immersive">Imersivo</string>
-    <string name="phone_immersive_detail">Dá ao layout do iPhone mais espaço vertical em telefones mais altos que 21:9, até 22,5:9, para que a imagem mantenha a proporção e preencha a tela em vez de deixar barras pretas. A predefinição de tamanho da interface do iPhone 14 permanece 390 × 844 pt, então essa escolha ainda pode deixar barras. Aplica-se na próxima inicialização do iPhone. A exibição pixel a pixel ainda centraliza a imagem em 1:1 e pode deixar barras pretas.</string>
+    <string name="phone_immersive_detail">Dá ao layout do iPhone mais espaço vertical em telefones mais altos que 21:9, até 22,5:9, para que a imagem mantenha a proporção e preencha a tela em vez de deixar barras pretas.</string>
     <string name="phone_points_iphone14">iPhone 14 · 390 × 844 pt para apps com sobreposição do teclado</string>
     <string name="settings_lock_screen">Tela de Bloqueio</string>
-    <string name="settings_lock_screen_detail">Bloqueia o iOS quando você sai do iDroid ou a tela do Android desliga, e acorda na própria Tela de Bloqueio quando você retorna. Deslize para cima para desbloquear. Não há senha no convidado, portanto isso não é proteção; o bloqueio do Android é. Reinicie o iOS após ativar ou desativar.</string>
+    <string name="settings_lock_screen_detail">Bloqueia o iOS quando você sai do iDroid ou a tela do Android desliga, e acorda na própria Tela de Bloqueio quando você retorna. Não há senha no convidado, portanto isso não é proteção; o bloqueio do Android é.</string>
 </resources>

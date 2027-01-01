@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="ipa_history">Historia instalacji IPA</string>
-    <string name="ipa_history_detail">Postęp, rejestracja i wyniki przywracania</string>
     <string name="ipa_status_error">Nie można zapisać stanu instalacji.</string>
     <string name="ipa_none">Brak instalacji w tym środowisku.</string>
     <string name="ipa_note">Rejestracja nie weryfikuje pierwszego uruchomienia. Możesz zamknąć ten panel w trakcie instalacji.</string>

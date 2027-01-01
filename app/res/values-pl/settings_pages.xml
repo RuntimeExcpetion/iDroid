@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">Zezwolono</string>
+    <string name="permission_denied">Nie zezwolono</string>
+    <string name="settings_rooms_detail">Czarne pasy pozostawione dla Androida, aby przechwytywał mniej gestów i stuknięć przeznaczonych dla iOS.</string>
+    <string name="settings_audio_effects_detail">Przesyła dźwięk przez mikser Androida, aby działały efekty takie jak Dolby Atmos. Wyłącz, jeśli wibracje przestaną pasować do dzwonka.</string>
+    <string name="settings_privilege_detail">Dzięki Shizuku lub rootowi iOS może wyszukiwać sieci Wi-Fi bez ograniczeń Androida.</string>
+    <string name="settings_mac_keyboard_ways">Gdy obie opcje są wyłączone, nie można otworzyć klawiatury ekranowej.</string>
+    <string name="settings_logs_privacy">Dzienniki mogą zawierać informacje o urządzeniu, nazwy plików i raporty o awariach. Przed publikacją sprawdź, czy nie ma w nich danych osobowych.</string>
+    <string name="settings_packages_none">Nie zainstalowano</string>
+    <string name="mac_desktop_computer">Komputer</string>
+</resources>

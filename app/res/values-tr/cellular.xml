@@ -1,0 +1,6 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="cellular_status">Mobil sinyal</string>
+    <string name="cellular_status_detail">Bu telefonun sinyalini, operatörünü ve ağ türünü iOS durum çubuğunda gösterir. Yalnızca görüntüler.</string>
+    <string name="cellular_status_denied">Android ayarlarında iDroid için Telefon iznini verin, sonra buraya dönüp Mobil sinyali açın.</string>
+</resources>

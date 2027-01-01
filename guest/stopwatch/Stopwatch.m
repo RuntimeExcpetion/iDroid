@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #import <Foundation/Foundation.h>
+#include "clock_socket_io.h"
 // Guest adapter for the built-in stopwatch apps. Selector names and signatures
 // observed via Objective-C runtime introspection on 24B156 and 24S118.
 // Both models use NSDate reference seconds for a running start. Normalize
@@ -207,19 +208,11 @@ static Packet operate(Packet q) {
     return r;
   }
 }
+enum { kStopwatchTimeoutMs = 120000 };
+
 static bool transfer(int fd, Packet *packet, bool sending) {
-  size_t left = sizeof(*packet);
-  char *ptr = (char *)packet;
-  while (left) {
-    ssize_t n = sending ? send(fd, ptr, left, 0) : read(fd, ptr, left);
-    if (n < 0 && errno == EINTR)
-      continue;
-    if (n <= 0)
-      return false;
-    ptr += n;
-    left -= n;
-  }
-  return true;
+  return clock_socket_transfer_all(fd, packet, sizeof(*packet), sending,
+                                   kStopwatchTimeoutMs);
 }
 static void serve(void) {
   int server = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -240,7 +233,7 @@ static void serve(void) {
       break;
     }
     int one = 1;
-    struct timeval tv = {.tv_sec = 120};
+    struct timeval tv = {.tv_sec = kStopwatchTimeoutMs / 1000};
     if (!setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one)) &&
         !setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) &&
         !setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv))) {

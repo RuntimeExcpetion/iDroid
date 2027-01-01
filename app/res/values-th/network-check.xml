@@ -1,10 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="net_lan">เครือข่ายท้องถิ่น</string>
-    <string name="net_lan_on">อนุญาตแล้ว · จัดการสิทธิ์การเข้าถึงในการตั้งค่า Android</string>
-    <string name="net_lan_off">อนุญาตให้แอประบบเกสต์เชื่อมต่อกับอุปกรณ์ในเครือข่ายท้องถิ่นของคุณ</string>
     <string name="net_check">การวินิจฉัยเครือข่าย</string>
-    <string name="net_check_detail">ตรวจสอบการเชื่อมต่อ Android, DNS และ HTTPS ของระบบเกสต์</string>
     <string name="net_host">Android · %s</string>
     <string name="net_validated">ยืนยันอินเทอร์เน็ตแล้ว</string>
     <string name="net_unverified">ยังไม่ได้ยืนยันอินเทอร์เน็ต</string>

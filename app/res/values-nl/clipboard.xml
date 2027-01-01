@@ -9,5 +9,4 @@
     <string name="clip_long">Tekst is langer dan 4087 UTF-8-bytes</string>
     <string name="clip_long_mac">Tekst is langer dan 65.534 UTF-8-bytes</string>
     <string name="clip_title">Klembord</string>
-    <string name="clip_detail">Platte tekst overdragen via iDroid Assistant</string>
 </resources>

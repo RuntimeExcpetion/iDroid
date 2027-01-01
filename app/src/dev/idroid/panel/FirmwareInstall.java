@@ -73,10 +73,16 @@ final class FirmwareInstall {
         return FirmwareStaging.dir(Kernel.home(c));
     }
 
-    /** The step under way, as its name in fwprep's terms, or null. */
-    static String stepName() {
-        int s = status.step;
-        return s >= 0 && s < STEPS.length ? STEPS[s] : null;
+    /** A step's name, as the guide and the notification have it. */
+    static String stepText(Context c, int step) {
+        switch (step >= 0 && step < STEPS.length ? STEPS[step] : "") {
+            case "system": return c.getString(R.string.install_system);
+            case "cryptex": return c.getString(R.string.install_cryptex);
+            case "cache": return c.getString(R.string.install_cache);
+            case "registry": return c.getString(R.string.install_registry);
+            case "data": return c.getString(R.string.install_data);
+            default: return c.getString(R.string.install_starting);
+        }
     }
 
     static String progressDetail(Context c) {
@@ -109,18 +115,22 @@ final class FirmwareInstall {
         status.error = null;
         status.phase = Phase.RUNNING;
         File home = Kernel.home(context), root = new File(home, "root"), staging = staging(context);
+        File firmware = FirmwareDownload.dir(context);
         String libs = context.getApplicationInfo().nativeLibraryDir;
         String lastError = null;
         File socketPath = local == null ? null : new File(home, "ipsw-" + UUID.randomUUID().toString().substring(0, 12) + ".sock");
         try (ParcelFileDescriptor fd = local == null ? null : context.getContentResolver().openFileDescriptor(local, "r")) {
             if (local != null && fd == null) throw new IOException("Cannot open local IPSW");
             ProcessBuilder b = new ProcessBuilder(Pin.wrap(libs + "/libfwprep.so", "install",
-                    "-firmware", FirmwareDownload.dir(context).getPath(),
+                    "-firmware", firmware.getPath(),
                     "-root", staging.getPath(),
                     "-ikernel", libs + "/libikernel.so",
                     "-device", device.model))
                     .directory(home)
                     .redirectError(new File(home, "fwprep.log"));
+            // fwprep would delete the images before the root is in place: an app ended there would
+            // have neither, and download them again. They go below, once it is.
+            b.command().add("-keep");
             if (fd != null) {
                 try { Os.lseek(fd.getFileDescriptor(), 0, OsConstants.SEEK_SET); }
                 catch (android.system.ErrnoException e) { throw new IOException("Select a local, seekable IPSW file", e); }
@@ -161,7 +171,10 @@ final class FirmwareInstall {
             AndroidFolder.stop(device);
             GuestFiles.cancelAppCryptexBackfill(root);
             if (root.exists() && !deleteTree(root)) throw new IOException("cannot remove the old " + root);
+            // Before the rename, so that no moment has a root, the images and nothing to say so.
+            if (local == null) cleanupMarker(firmware).createNewFile();
             if (!staging.renameTo(root)) throw new IOException("cannot rename " + staging);
+            finishCleanup(device, firmware);
             status.done = total();
             status.phase = Phase.DONE;
             Log.i(TAG, "firmware installed");
@@ -186,6 +199,36 @@ final class FirmwareInstall {
             // fails: free it, or the guide's storage check counts it against the retry.
             if (status.phase != Phase.DONE) deleteTree(staging);
         }
+    }
+
+    /** Beside the images from just before their root is in place until they are deleted. */
+    private static File cleanupMarker(File firmware) {
+        return new File(firmware, "installed");
+    }
+
+    /** Whether images are left to delete. Only means that where the root is in place (Kernel.hasFirmware). */
+    static boolean cleanupPending(File firmware) {
+        return cleanupMarker(firmware).exists();
+    }
+
+    /**
+     * Deletes the images in firmware, those of device's root in place, all but the device tree.
+     * Kernel.boot runs it again if the app ended first. It asks for neither here: the app may
+     * have become another device since, whose download is to stay.
+     */
+    static void finishCleanup(Device device, File firmware) {
+        if (!cleanupPending(firmware)) return;
+        boolean gone = true;
+        for (String member : device.members) {
+            String name = member.substring(member.lastIndexOf('/') + 1);
+            if (name.equals(device.deviceTree())) continue;
+            for (File f : new File[] {new File(firmware, name), new File(firmware, name + ".key")}) {
+                if (f.delete() || !f.exists()) continue;
+                Log.w(TAG, "cannot delete " + f);
+                gone = false;
+            }
+        }
+        if (gone) cleanupMarker(firmware).delete();
     }
 
     private String integrityError(Device device, String error) {

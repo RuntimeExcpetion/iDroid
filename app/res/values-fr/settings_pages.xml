@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">Autorisé</string>
+    <string name="permission_denied">Non autorisé</string>
+    <string name="settings_rooms_detail">Des bandes noires laissées à Android, pour qu’il capte moins de balayages et d’appuis destinés à iOS.</string>
+    <string name="settings_audio_effects_detail">Fait passer le son par le mixeur d’Android, pour des effets comme Dolby Atmos. Désactive si les vibrations ne suivent plus la sonnerie.</string>
+    <string name="settings_privilege_detail">Avec Shizuku ou root, iOS peut rechercher les réseaux Wi-Fi sans les limites d’Android.</string>
+    <string name="settings_mac_keyboard_ways">Si les deux sont désactivés, le clavier à l’écran ne peut pas être ouvert.</string>
+    <string name="settings_logs_privacy">Les journaux peuvent contenir des détails sur l’appareil, des noms de fichiers et des rapports de plantage. Vérifie qu’ils ne contiennent pas d’informations personnelles avant de les publier.</string>
+    <string name="settings_packages_none">Non installé</string>
+    <string name="mac_desktop_computer">Ordinateur</string>
+</resources>

@@ -2,7 +2,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="cellular_status">모바일 신호</string>
-    <string name="cellular_status_detail">iOS 상태 막대에 이 휴대전화의 신호, 통신사 및 네트워크 유형을 표시합니다. 표시 전용이며, 켜면 다음 iOS 시작 시 적용됩니다.</string>
+    <string name="cellular_status_detail">iOS 상태 막대에 이 휴대전화의 신호, 통신사 및 네트워크 유형을 표시합니다. 표시 전용입니다.</string>
     <string name="cellular_status_denied">Android 설정에서 iDroid에 전화 권한을 허용한 다음 여기로 돌아와 모바일 신호를 켜세요.</string>
-    <string name="cellular_status_revoked">켜져 있지만 권한이 없습니다. 탭하여 끄세요.</string>
 </resources>

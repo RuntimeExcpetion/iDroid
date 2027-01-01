@@ -15,8 +15,6 @@
     <string name="mac_unicode_retry">Textul nu a fost trimis. Așteaptă finalizarea tastării, apoi încearcă cel mult 256 de caractere odată.</string>
     <string name="mac_desktop_title">Desktop pe un computer</string>
     <string name="mac_desktop_summary_off">Folosește macOS pe tot ecranul pe un computer prin scrcpy sau ecran extern</string>
-    <string name="mac_desktop_summary_on">Pregătit · %1$s</string>
-    <string name="mac_desktop_summary_connected">Ecran conectat · %1$s</string>
 
     <string name="mac_desktop_status_heading">Verificarea mediului</string>
     <string name="mac_desktop_check_android">Android și introducere UHID</string>
@@ -25,23 +23,18 @@
     <string name="mac_desktop_check_android_sdk">Android %1$s (API %2$d): mod Ecran virtual SDK sau Ecran extern (Android 11+ necesar pentru UHID și audio)</string>
     <string name="mac_desktop_check_android_mirror_sdk">Android %1$s (API %2$d): mod Oglindire (SDK) sau Ecran extern (Android 10+ necesar pentru ecran virtual, Android 11+ pentru UHID și audio)</string>
     <string name="mac_desktop_check_dev">Opțiuni pentru dezvoltatori</string>
-    <string name="mac_desktop_check_dev_on">Activat</string>
     <string name="mac_desktop_check_dev_off">Dezactivat: activează-le din Despre telefon (atinge Numărul versiunii de 7 ori) pentru a folosi ADB și scrcpy</string>
     <string name="mac_desktop_check_adb">Remedierea erorilor prin USB</string>
-    <string name="mac_desktop_check_adb_on">Activată</string>
     <string name="mac_desktop_check_adb_off">Dezactivată: activează Remedierea erorilor prin USB în Opțiuni pentru dezvoltatori ca scrcpy să se poată conecta de pe un computer</string>
     <string name="mac_desktop_check_display">Ecran extern</string>
     <string name="mac_desktop_check_display_found">Conectat: %1$s</string>
     <string name="mac_desktop_check_display_none">Niciunul conectat încă — conectează USB-C HDMI/DP sau rulează scrcpy pe computer</string>
 
-    <string name="mac_desktop_setup_heading">Configurare computer (scrcpy)</string>
-    <string name="mac_desktop_setup_body">Instalează scrcpy (se recomandă v3.3 sau o versiune mai nouă) și ADB pe computer, apoi conectează telefonul prin USB sau ADB wireless. Activează Desktop pe un computer sau atinge Pornește înainte de a rula o comandă cu rezoluție personalizată. Alege sistemul de operare al computerului din colțul din dreapta sus al casetei de comandă:</string>
+    <string name="mac_desktop_setup_body">Instalează scrcpy (se recomandă v3.3 sau o versiune mai nouă) și ADB pe computer, apoi conectează telefonul prin USB sau ADB wireless. Activează Desktop pe un computer sau atinge Pornește înainte de a rula o comandă cu rezoluție personalizată.</string>
     <string name="mac_desktop_setup_install_label">Instalează scrcpy</string>
     <string name="mac_desktop_setup_linux_note">Dacă distribuția ta Linux include o versiune mai veche de scrcpy (&lt; 3.3), descarcă cea mai recentă versiune de pe GitHub.</string>
     <string name="mac_desktop_setup_releases">Deschide versiunile scrcpy</string>
-    <string name="mac_desktop_setup_done">Am instalat scrcpy</string>
     <string name="mac_desktop_setup_reopen">Ghid de configurare computer</string>
-    <string name="mac_desktop_setup_reopen_detail">Instrucțiuni de instalare scrcpy și ADB (atinge pentru a le revedea)</string>
 
     <string name="mac_desktop_launch_heading">Lansare și comandă</string>
     <string name="mac_desktop_launch_cmd_label">Comandă de lansare</string>
@@ -57,8 +50,6 @@
 
     <string name="mac_desktop_options_heading">Afișaj și introducere</string>
     <string name="mac_desktop_enable">Activează Desktop pe un computer</string>
-    <string name="mac_desktop_enable_on">Folosește preferințele de rezoluție și introducere de mai jos la pornirea macOS</string>
-    <string name="mac_desktop_enable_off">Dezactivat: folosește geometria implicită a ecranului sau a ecranului extern</string>
     <string name="mac_desktop_resolution">Rezoluție și raport de aspect</string>
     <string name="mac_desktop_resolution_auto_detail">Auto · corespunde ecranului țintă (%1$s)</string>
     <string name="mac_desktop_resolution_custom_detail">Personalizat · %1$s</string>
@@ -98,29 +89,19 @@
     <string name="mac_desktop_video_bitrate_80_desc">Fidelitate maximă prin USB</string>
 
     <string name="mac_desktop_full_range_color">Culoare BT.709 în gamă completă</string>
-    <string name="mac_desktop_full_range_color_on">Solicită ieșire BT.709 completă 0–255 pentru a reduce culorile spălăcite (color-range=1, color-standard=1)</string>
-    <string name="mac_desktop_full_range_color_off">Folosește gama și matricea de culoare implicite ale codificatorului</string>
 
     <string name="mac_desktop_swap_alt_cmd">Inversează Alt ↔ Cmd</string>
     <string name="mac_desktop_swap_alt_cmd_on">Alt acționează ca Command (⌘), iar Meta/Win acționează ca Option (⌥) — util pe tastaturile Windows/Linux</string>
-    <string name="mac_desktop_swap_alt_cmd_off">Mapare standard: Alt → Option (⌥), Meta/Win/Cmd → Command (⌘)</string>
     <string name="mac_desktop_natural_scroll">Derulare naturală</string>
-    <string name="mac_desktop_natural_scroll_on">Direcția de derulare urmărește mișcarea degetelor pe trackpad</string>
-    <string name="mac_desktop_natural_scroll_off">Direcție standard de derulare a rotiței mouse-ului</string>
     <string name="mac_desktop_hide_overlay">Ascunde butonul tastaturii pe ecran</string>
-    <string name="mac_desktop_hide_overlay_on">Ascunde butonul flotant ⌨ cât timp este conectată o tastatură fizică</string>
-    <string name="mac_desktop_hide_overlay_off">Păstrează butonul flotant ⌨ pe ecran când este activat în Setări</string>
     <string name="mac_desktop_forward_audio">Redirecționează sunetul către computer</string>
-    <string name="mac_desktop_forward_audio_on">Transmite sunetul din macOS prin scrcpy către difuzoarele computerului</string>
-    <string name="mac_desktop_forward_audio_off">Păstrează sunetul pe telefon (--no-audio)</string>
     <string name="mac_desktop_turn_screen_off">Stinge ecranul telefonului</string>
-    <string name="mac_desktop_turn_screen_off_on">Stinge ecranul telefonului în timpul oglindirii (--turn-screen-off)</string>
-    <string name="mac_desktop_turn_screen_off_off">Menține ecranul telefonului aprins în timpul oglindirii</string>
-    <string name="mac_desktop_footer">Rezoluția și raportul de aspect se aplică la pornirea sau repornirea macOS.</string>
 
     <string name="mac_desktop_restart_title">Repornești macOS la %1$s?</string>
     <string name="mac_desktop_restart_body">macOS rulează acum la %1$s. Îl repornești acum pentru ca noua rezoluție și raportul de aspect să intre în vigoare?</string>
     <string name="mac_desktop_restart_body_unknown">macOS rulează deja dintr-o sesiune anterioară. Îl repornești acum pentru ca %1$s să intre în vigoare?</string>
     <string name="mac_desktop_restart_now">Repornește și deschide</string>
     <string name="mac_desktop_open_without_restart">Deschide sesiunea curentă</string>
+    <string name="mac_external_display">Extern</string>
+    <string name="mac_use_external_display">Folosește extern</string>
 </resources>

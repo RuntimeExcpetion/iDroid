@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="vision_gpu_required">visionOS потребує драйвера Vulkan, здатного намалювати весь дисплей. Спробуйте інший драйвер GPU у Налаштуваннях. Рендеринг на CPU недоступний.</string>
+    <string name="vision_intro">Експериментальний одиночний дисплей 1920 × 1080. Торкайтеся або клацайте, щоб вибрати, перетягуйте, щоб прокрутити, а двома пальцями масштабуйте й переміщуйте. Кнопки праворуч відкривають головний екран, перемикають масштаб, повертають дисплей і показують компактну клавіатуру.</string>
+    <string name="vision_prepare_failed">Не вдалося підготувати visionOS 27.2.1 (24N124). Перевірте прошивку та журнали підготовки.</string>
+    <string name="vision_home">Головний екран</string>
+    <string name="vision_home_hint">Торкніться застосунку, коли з’являться значки головного екрана. Перша сцена може малюватися не одразу.</string>
+    <string name="vision_zoom">Масштаб або вписати дисплей</string>
+    <string name="vision_rotate">Повернути дисплей Android</string>
+    <string name="vision_keys">Показати компактну клавіатуру</string>
+    <string name="vision_hide_keys">Сховати компактну клавіатуру</string>
+    <string name="vision_space">Пробіл</string>
+    <string name="vision_keys_busy">Немає вільного слота клавіатури. Повторіть, коли дисплей підключено, або від’єднайте зовнішню клавіатуру.</string>
+    <string name="vision_wait">Очікування дисплея visionOS</string>
+    <string name="vision_wait_detail">Перше завантаження може тривати кілька хвилин. Якщо дисплей лишається чорним, перевірте журнали завантаження та GPU.</string>
+</resources>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <plurals name="settings_waiting">
+        <item quantity="one">%1$d изменение ожидает</item>
+        <item quantity="few">%1$d изменения ожидают</item>
+        <item quantity="many">%1$d изменений ожидают</item>
+        <item quantity="other">%1$d изменения ожидают</item>
+    </plurals>
+    <string name="settings_waiting_detail">Вступит в силу после перезапуска iOS</string>
+    <string name="settings_waiting_restart">Перезапустить</string>
+    <string name="settings_waiting_restart_detail">Приложения, запущенные в %1$s, закроются, а несохранённые в них данные будут потеряны.</string>
+
+    <string name="phone_points_short">%1$d pt</string>
+</resources>

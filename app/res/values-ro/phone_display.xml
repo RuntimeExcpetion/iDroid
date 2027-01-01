@@ -1,15 +1,14 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="phone_display">Afișaj</string>
-    <string name="display_next_boot">Se aplică la următoarea pornire a iPhone-ului.</string>
     <string name="phone_zoom">Dimensiunea interfeței</string>
     <string name="phone_quality">Calitatea randării</string>
     <string name="phone_immersive">Imersiv</string>
-    <string name="phone_immersive_detail">Oferă interfeței iPhone mai mult spațiu pe verticală pe telefoanele mai alungite de 21:9, până la 22,5:9, astfel încât imaginea își păstrează proporțiile și umple ecranul în loc să lase benzi negre. Presetarea iPhone 14 pentru dimensiunea interfeței rămâne la 390 × 844 pt, deci cu ea pot rămâne benzi. Se aplică la următoarea pornire a iPhone-ului. Afișarea pixel cu pixel centrează în continuare imaginea la 1:1 și poate lăsa benzi negre.</string>
+    <string name="phone_immersive_detail">Oferă interfeței iPhone mai mult spațiu pe verticală pe telefoanele mai alungite de 21:9, până la 22,5:9, astfel încât imaginea își păstrează proporțiile și umple ecranul în loc să lase benzi negre.</string>
     <string name="phone_pixel_perfect">Afișare pixel cu pixel</string>
     <string name="phone_pixel_perfect_detail">Centrează afișajul iPhone la 1:1 cu benzi negre când încape. Îl micșorează pentru a încăpea în ferestre mai mici.</string>
     <string name="phone_points_iphone14">iPhone 14 · 390 × 844 pt pentru aplicațiile în care tastatura acoperă conținutul</string>
-    <string name="phone_points">lățime %1$d pt · mai puține puncte măresc interfața</string>
+    <string name="phone_zoom_detail">Mai puține puncte măresc interfața</string>
     <string name="phone_points_native">lățime %1$d pt · corespunde rezoluției acestui ecran la 3×</string>
     <string name="phone_points_auto">Auto · %1$d pt (%2$s la %3$d×, se potrivește ecranului)</string>
     <string name="phone_points_auto_native">Auto · %1$d pt (%2$s la %3$d×, nativ 1:1)</string>
@@ -20,5 +19,6 @@
     <string name="settings_dynamic_island_off">Dezactivat</string>
     <string name="settings_dynamic_island_activities">Cu Activități live</string>
     <string name="settings_dynamic_island_always">Întotdeauna</string>
-    <string name="settings_dynamic_island_detail">iOS afișează propria Dynamic Island în locul decupajului de pe iPhone 14, dimensionată după interfață. Cu Activități live, insula apare doar când una rulează; Întotdeauna îi afișează pilula și în repaus, ca pe un iPhone. Se aplică la următoarea pornire a iPhone-ului.</string>
+    <string name="settings_lock_screen">Ecran de blocare</string>
+    <string name="settings_lock_screen_detail">Blochează iOS când pleci din iDroid sau când ecranul Android se stinge. Nu există cod, deci aceasta nu este o protecție; blocarea Android este.</string>
 </resources>

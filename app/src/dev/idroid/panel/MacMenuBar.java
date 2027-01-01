@@ -13,32 +13,48 @@ import java.io.IOException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
+import java.util.function.IntSupplier;
 
 /** macOS 26B131 handles direct taps in open menus, but not on their titles. */
 final class MacMenuBar {
+    interface Pointer {
+        void send(long nanos, int buttons, int flags, float x, float y);
+    }
+
     private static final Executor worker = Executors.newSingleThreadExecutor();
     private static final int TIMEOUT_MS = 250;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Runnable timeout = this::restore;
-    private final File home;
     private final int slop;
     private final Consumer<MotionEvent> direct;
+    private final Executor executor;
+    private final IntSupplier query;
     private MotionEvent down, up;
-    private PanelLink link;
+    private Pointer link;
     private float x, y;
+    private volatile int generation;
     private boolean edge, checking, visible;
 
     MacMenuBar(File home, int slop, Consumer<MotionEvent> direct) {
-        this.home = home;
+        this(slop, direct, worker, () -> height(home));
+    }
+
+    MacMenuBar(int slop, Consumer<MotionEvent> direct, Executor executor, IntSupplier query) {
         this.slop = slop;
         this.direct = direct;
+        this.executor = executor;
+        this.query = query;
     }
 
     // Only a single, short tap near the top can become a menu click. Ask
     // Aqua for the actual bounds (including HiDPI) off the input thread.
     boolean begin(MotionEvent e, RectF screen, PanelLink target) {
+        return begin(e, screen, (Pointer) target::pointer);
+    }
+
+    boolean begin(MotionEvent e, RectF screen, Pointer target) {
         restore();
-        if (checking || !screen.contains(e.getX(), e.getY())) return false;
+        if (!screen.contains(e.getX(), e.getY())) return false;
         y = (e.getY() - screen.top) / screen.height();
         if (y > 0.1f) return false;
         x = (e.getX() - screen.left) / screen.width();
@@ -47,11 +63,14 @@ final class MacMenuBar {
         down = MotionEvent.obtain(e);
         ui.postDelayed(timeout, TIMEOUT_MS);
         checking = true;
-        worker.execute(() -> {
-            int height = height();
+        final int gen = ++generation;
+        executor.execute(() -> {
+            if (gen != generation) return;
+            int height = query.getAsInt();
+            if (gen != generation) return;
             ui.post(() -> {
+                if (gen != generation || down == null) return;
                 checking = false;
-                if (down == null) return;
                 visible = height > 0;
                 boolean hit = visible ? y * 65535 < height : height == 0 && edge;
                 if (!hit) restore();
@@ -61,7 +80,7 @@ final class MacMenuBar {
         return true;
     }
 
-    private int height() {
+    private static int height(File home) {
         try (HostSocket socket = MacInputSource.connect(home)) {
             socket.setSoTimeout(TIMEOUT_MS);
             socket.getOutputStream().write('M');
@@ -106,10 +125,10 @@ final class MacMenuBar {
         // At the hidden edge only hover. Pressing there would click the
         // full-screen app underneath before the menu bar slides into view.
         long start = PanelView.timeOf(down);
-        link.pointer(start, 0, PanelLink.POINTER_ABSOLUTE, x, visible ? y : 0f);
+        link.send(start, 0, PanelLink.POINTER_ABSOLUTE, x, visible ? y : 0f);
         if (visible) {
-            link.pointer(start, 1, PanelLink.POINTER_ABSOLUTE, x, y);
-            link.pointer(PanelView.timeOf(up), 0, PanelLink.POINTER_ABSOLUTE, x, y);
+            link.send(start, 1, PanelLink.POINTER_ABSOLUTE, x, y);
+            link.send(PanelView.timeOf(up), 0, PanelLink.POINTER_ABSOLUTE, x, y);
         }
         cancel();
     }
@@ -123,6 +142,8 @@ final class MacMenuBar {
 
     void cancel() {
         if (down == null) return;
+        ++generation;
+        checking = false;
         ui.removeCallbacks(timeout);
         down.recycle();
         if (up != null) up.recycle();

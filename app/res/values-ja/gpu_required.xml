@@ -1,19 +1,20 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
-    <string name="gpu_required">iOS には描画できる GPU が必要ですが、このデバイスの GPU では描画できません。インストール済みの内容は残ります。</string>
-    <string name="gpu_unsupported">GPU は iOS を描画できません。このデバイスには対応していません。</string>
-    <string name="gpu_start_failed">iOS の GPU 描画を開始できませんでした。インストール済みのアプリとデータは保持されます。</string>
-    <string name="gpu_check_failed">GPU の確認を完了できませんでした。もう一度確認してください。</string>
-    <string name="gpu_required_before">以前のバージョンでは、このデバイスで iOS を自動的にプロセッサで描画していました。現在はご自身で選ぶ必要があり、このページの下部から選べます。インストール済みの内容は残ります。</string>
-    <string name="gpu_required_android">ハードウェアレンダリングには Android 11 以降が必要です。このデバイスには対応していません。</string>
-    <string name="gpu_required_build">このビルドのアプリには GPU サポートがありません。</string>
-    <string name="gpu_required_report">このデバイスの GPU を報告するときは、下の詳細をコピーしてください。</string>
-    <string name="gpu_cpu_anyway">それでも CPU レンダリングを使う</string>
-    <string name="gpu_cpu_title">CPU レンダリングを使いますか？</string>
-    <string name="gpu_cpu_detail">GPU の代わりにプロセッサで描画すると、iOS はカクつき、フレームレートが低く、一部の画面やアプリは正しく表示されません。\n\nこれは想定された動作で、バグではありません。このデバイスでの速度や表示の問題は対応されません。</string>
+    <string name="gpu_required">iOSには描画できるGPUが必要ですが、この端末のGPUは対応していません。インストール済みの内容はそのまま残ります。</string>
+    <string name="gpu_unsupported">このGPUではiOSを描画できません。</string>
+    <string name="device_unsupported_title">この端末はサポート対象外です</string>
+    <string name="gpu_start_failed">iOSのGPU描画を開始できませんでした。インストール済みのアプリとデータは保持されます。</string>
+    <string name="gpu_check_failed">GPUの確認を完了できませんでした。もう一度確認してください。</string>
+    <string name="gpu_required_before">以前のバージョンでは、この端末でiOSを自動的にプロセッサで描画していました。現在は手動で選択する方式になり、このページ下部から有効にできます。インストール済みの内容はそのまま残ります。</string>
+    <string name="gpu_required_android">ハードウェア描画にはAndroid 11以降が必要です。この端末はサポート対象外です。</string>
+    <string name="gpu_required_build">このアプリのビルドにはGPUサポートが含まれていません。</string>
+    <string name="gpu_required_report">この端末のGPUを報告する際は、上記の詳細を添えてください。</string>
+    <string name="gpu_cpu_anyway">それでもCPU描画を使う</string>
+    <string name="gpu_cpu_title">CPU描画を使いますか？</string>
+    <string name="gpu_cpu_detail">GPUの代わりにプロセッサで描画すると、iOSはカクつきフレームレートが低下します。一部の画面やアプリが正しく表示されないこともあります。\n\nこれは仕様上の動作であり、不具合ではありません。この端末での速度や表示の問題はサポート対象外です。</string>
     <string name="gpu_cpu_confirm">それでも使う</string>
     <string name="gpu_cpu_wait">それでも使う（%1$d）</string>
-    <string name="settings_cpu_rendering">代替の CPU レンダリングを許可（サポート対象外）</string>
-    <string name="settings_cpu_rendering_detail">GPU で描画できない場合に、CPU での描画を許可して iOS を起動します。CPU での描画は遅く、表示が乱れることがあります。</string>
-    <string name="settings_cpu_rendering_lighter">CPU で描画する場合、iPhone の表示倍率は 2× になり、「透明度を下げる」がオンになります。変更は次回の iPhone 起動時に反映されます。</string>
+    <string name="settings_cpu_rendering">CPUフォールバックを許可（サポート対象外）</string>
+    <string name="settings_cpu_rendering_detail">GPU描画を利用できない場合、CPU描画でiOSを起動できます。CPU描画は動作が遅く、表示が乱れることがあります。</string>
+    <string name="settings_cpu_rendering_lighter">CPUでiPhoneの画面を描画する場合、iOSは2×の解像度を使用し、「透明度を下げる」をオンにします。</string>
 </resources>

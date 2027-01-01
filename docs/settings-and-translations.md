@@ -3,19 +3,22 @@
 
 ## Where does a new setting go?
 
-Give it one home in the Android launcher's [SettingsActivity](../app/src/dev/idroid/panel/SettingsActivity.java).
-Its first page lists the categories and each one is a page of its own (a `Page` and its
-method). Group by what the person wants to do. Keep everyday controls first, advanced
-choices in a labelled group below them and feedback within reach without enabling a
-developer mode.
+Give it one home in the app's settings. Their first page lists the categories, and each is
+a page of its own: a class such as [HardwarePage](../app/src/dev/idroid/panel/HardwarePage.kt),
+listed in `Pages` ([SettingsPage](../app/src/dev/idroid/panel/SettingsPage.kt)). Group by
+what the person wants to do. Keep everyday controls first, advanced choices in a labelled
+group below them and feedback within reach without enabling a developer mode.
 
-Add a row to the page it belongs to, beside its peers.
+Add a row to the `sections()` of the page it belongs to, beside its peers. The search finds
+it from there, by its texts in any of the app's languages, by the page's and the group's
+title, and by the row's `keywords`: other names that people look for it by.
+A setting that iOS takes only as it boots also goes into `BootedSettings.now`.
 
 | Page | Examples | When to show it |
 | --- | --- | --- |
 | Device (`device`) | Switch system, safe mode, watch charger, serial number, download connections, package manager (Irisin) and the password of its accounts, delete a system | All devices. Safe mode and the package manager only on iPhone, charger only on Watch |
-| Display and graphics (`display`) | Interface size, Immersive, rendering quality, Dynamic Island, Lock Screen, brightness, refresh rate, performance overlay, advanced graphics | All devices. Size, Immersive, quality, Dynamic Island and the Lock Screen only on iPhone. Driver choices only in builds carrying a bundled Mesa driver (Turnip or PanVK) |
-| Navigation and input (`controls`) | Quick actions, floating button, picture in picture, Android bars, iPad zoom, Mac touch input | iPhone, iPad and Mac. Check PiP support and the Android version for the respective controls |
+| Display and graphics (`display`) | Interface size, Immersive, rendering quality, Dynamic Island, Lock Screen, brightness, refresh rate, performance overlay, advanced graphics | All devices. Size, Immersive, quality, Dynamic Island and the Lock Screen only on iPhone, Immersive only on a screen taller than 21:9, where it makes a difference. Driver choices only in builds carrying a bundled Mesa driver (Turnip or PanVK) |
+| Navigation and input (`controls`) | Quick actions, floating button, picture in picture, Android bars, Home Screen touch boost, iPad zoom, Mac touch input | iPhone, iPad and Mac. Touch boost is experimental and only on iPhone. Check PiP support and the Android version for the respective controls |
 | Apps and files (`apps`) | Install an IPA, install history, iDroid Assistant, clipboard, shared Android folder, extract Mac apps, Mac Downloads | iPhone, iPad, Mac and Apple TV. Clipboard only on iPhone. Mac only shows DMG extraction and Downloads. Apple TV only shows Install an IPA and install history |
 | Hardware and permissions (`hardware`) | Camera, microphone, system sound effects, background playback, location permission, mobile signal, local network, battery optimization | All devices (battery optimization on all devices; camera, microphone, sound effects and mobile signal only on iPhone; background playback and location on iPhone and iPad; local network on Android 17+) |
 | Language (`language`) | App language, guest system language | All devices. Guest language only on iPhone and iPad |
@@ -23,8 +26,8 @@ Add a row to the page it belongs to, beside its peers.
 | About and updates (`about`) | Version, updates, beta builds, project links, licenses | All devices |
 
 **Desktop on a computer** (Mac) and **Shut down all instances** stay on the first page.
-A page with nothing to show for the running device is left out: list it in `available`,
-which is also asked of a page restored after the device changed.
+A page with nothing to show for the running device says so in `available`. It is then left
+out, also where the app was on it as the device changed.
 
 - Prefer **Settings → category → control**. Reserve another page for a real task such
   as reading a license. A new top-level category needs a reason the existing ones do
@@ -33,10 +36,13 @@ which is also asked of a page restored after the device changed.
   preference keys independent of visible text. Back goes to the parent, then out of
   Settings. Check both system Back and the back button. Update help, issue templates
   and troubleshooting instructions when a path changes.
-- Say what a control does or show its current value. Keep warnings, consent and
-  confirmations in the action itself. Use the optional information button for a
-  longer explanation of scope, when a change applies, how to undo it or what data
-  would be shared.
+- A row is a title and its current value. Choose words that need no explanation, and
+  leave out what goes without saying, a switch that does nothing on this device, and
+  that a change waits for iOS to restart: the bar at the bottom says so when one does.
+  What a person has to know goes, in a sentence or two, below the group (a `Section`'s
+  `footer`; a row that needs its own is a group of its own) or beside the choice it is
+  about (an `Option`'s `detail`, a menu's `note`). No information buttons. Keep warnings,
+  consent and confirmations in the action itself.
 
 On the **Language** page, **App language** offers the system default
 and the translated languages listed in [AppLanguage](../app/src/dev/idroid/panel/AppLanguage.java);
@@ -47,15 +53,16 @@ to override the guest's language and region, at the next boot. `Locales.apply` a
 the simple keyboards it names by language and region; Japanese and Chinese input methods
 stay configured in iOS Settings.
 
-The refresh rate row uses the shared [Ui](../app/src/dev/idroid/panel/Ui.java) helper.
+The refresh rate, from the kit in [ui/Settings.kt](../app/src/dev/idroid/panel/ui/Settings.kt):
 
-```java
-ui.row(rate, getString(R.string.settings_refresh), getString(refresh.detail),
-        R.string.settings_refresh_help, v -> chooseRefreshMode(refresh));
+```kotlin
+ChoiceItem(
+    text(R.string.settings_refresh), text(refresh.label),
+    { Gpu.RefreshMode.entries.map { Option(text(it.label), text(it.detail)) } }, refresh.ordinal,
+) { Gpu.RefreshMode.entries[it].save(a); a.changed() }
 ```
 
-The row opens the chooser. The separate button only opens a message. Its accessible
-name includes the translated row title. Use the shorter overload for a self-explanatory row.
+The row shows the choice made and opens a menu of them, each with a line on what it is for.
 
 ## New text anywhere in the Android app
 
@@ -77,13 +84,13 @@ Run `python3 scripts/check-translations.py --missing values-es` for a list of so
 files and keys, even before the Spanish directory exists. Follow the same steps for
 another locale, e.g. `values-fr`, `values-pt-rBR` or `values-b+zh+Hant`.
 
-For example, a translation of the information button goes in
-`app/res/values-es/settings_help.xml`.
+For example, a translation of the clipboard's title goes in
+`app/res/values-es/clipboard.xml`.
 
 ```xml
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
-    <string name="settings_help_button">Ayuda sobre %1$s</string>
+    <string name="clip_title">Portapapeles</string>
 </resources>
 ```
 
@@ -98,8 +105,7 @@ For example, a translation of the information button goes in
   `AppLanguage.NATIVE_NAMES` when it should appear in Settings → Language. Offered
   languages should have a complete translation. Check the proposed locale with
   `--require-complete` before adding it to the picker. This
-  project builds with aapt2, without Gradle, and uses `AppLanguage` rather than a
-  manifest locale config. Keep the Android UI language separate from the system
+  project uses `AppLanguage` rather than a manifest locale config. Keep the Android UI language separate from the system
   preferences passed to the guest by `Locales.apply` and `fwprep locale`: App language
   changes only the app, while the separate Guest system language row defaults to
   Follow Android and is the explicit guest override.
@@ -140,8 +146,7 @@ with `--require-complete`. This counts keys present in each named directory, bef
 
 Review placement and wording separately. Test the applicable device types and one
 unsupported case. Check a long translation, large text, screen reader focus and, for
-right-to-left languages, direction and button order. Open and dismiss help without
-changing the setting or collecting data. Check the primary action still works. Try a
+right-to-left languages, direction and button order. Search for the setting. Try a
 missing translation and a language change. Verify that changing App language leaves
 guest preferences alone, and that changing Guest system language takes effect on the
 guest at the next boot.

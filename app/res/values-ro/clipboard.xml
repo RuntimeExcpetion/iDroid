@@ -9,5 +9,4 @@
     <string name="clip_long">Textul depășește 4087 de octeți UTF-8</string>
     <string name="clip_long_mac">Textul depășește 65.534 de octeți UTF-8</string>
     <string name="clip_title">Clipboard</string>
-    <string name="clip_detail">Transferă text simplu prin iDroid Assistant</string>
 </resources>

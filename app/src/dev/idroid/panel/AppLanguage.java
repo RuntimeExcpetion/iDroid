@@ -76,10 +76,6 @@ final class AppLanguage {
         return labels;
     }
 
-    static String guestSummary(Context c) {
-        return guestLabels(c)[guestSelected(c)];
-    }
-
     /** The languages for the guest; Android's system list unless a guest language is set. */
     static LocaleList guestLocales(Context c) {
         String tag = guest(c);

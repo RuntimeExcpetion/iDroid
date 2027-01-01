@@ -176,7 +176,7 @@ func openSparseImage(f io.ReaderAt, fileSize int64) (*sparseImage, error) {
 		if id == 0 {
 			break
 		}
-		if k == slots-1 {
+		if k == slots-1 && fileSize > sparseHeader+int64(slots)*s.bandSize {
 			return nil, errors.New("sparse images of more than one header are not supported")
 		}
 		at := sparseHeader + int64(k)*s.bandSize

@@ -1,13 +1,14 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="gpu_required">iOS memerlukan GPU yang dapat merender grafisnya, sedangkan GPU perangkat ini tidak dapat melakukannya. Yang sudah terinstal tidak dihapus.</string>
-    <string name="gpu_unsupported">GPU tidak dapat merender grafis untuk iOS: perangkat ini tidak didukung.</string>
+    <string name="gpu_unsupported">GPU tidak dapat merender grafis untuk iOS.</string>
+    <string name="device_unsupported_title">Perangkat ini tidak didukung</string>
     <string name="gpu_start_failed">Rendering GPU untuk iOS gagal dimulai. Aplikasi yang terinstal dan data Anda tetap tersimpan.</string>
     <string name="gpu_check_failed">Pemeriksaan GPU tidak dapat diselesaikan. Coba periksa lagi.</string>
     <string name="gpu_required_before">Versi sebelumnya otomatis merender iOS dengan prosesor di perangkat ini. Sekarang Anda dapat memilihnya sendiri di bagian bawah halaman ini. Yang sudah terinstal tidak dihapus.</string>
     <string name="gpu_required_android">Rendering perangkat keras memerlukan Android 11 atau lebih baru: perangkat ini tidak didukung.</string>
     <string name="gpu_required_build">Build aplikasi ini tidak memiliki dukungan GPU.</string>
-    <string name="gpu_required_report">Untuk melaporkan GPU perangkat ini, salin detail di bawah.</string>
+    <string name="gpu_required_report">Sertakan detail tersebut saat melaporkan GPU perangkat ini.</string>
     <string name="gpu_cpu_anyway">Tetap gunakan rendering CPU</string>
     <string name="gpu_cpu_title">Gunakan rendering CPU?</string>
     <string name="gpu_cpu_detail">Jika dirender lewat prosesor alih-alih GPU, iOS akan terasa patah-patah dengan frame rate rendah, dan sebagian layar maupun aplikasi tidak tampil dengan benar.\n\nIni memang perilaku wajar, bukan bug: laporan soal performa atau tampilan di perangkat ini tidak akan ditangani.</string>
@@ -15,5 +16,5 @@
     <string name="gpu_cpu_wait">Tetap gunakan (%1$d)</string>
     <string name="settings_cpu_rendering">Izinkan fallback CPU (tidak didukung)</string>
     <string name="settings_cpu_rendering_detail">Jika rendering GPU tidak tersedia, iOS dapat dimulai menggunakan CPU. Rendering CPU lambat dan dapat menimbulkan masalah tampilan.</string>
-    <string name="settings_cpu_rendering_lighter">Saat CPU merender layar iPhone, iOS menggunakan resolusi 2× dan mengaktifkan Kurangi Transparansi. Perubahan berlaku saat iPhone dimulai lagi.</string>
+    <string name="settings_cpu_rendering_lighter">Saat CPU merender layar iPhone, iOS menggunakan resolusi 2× dan mengaktifkan Kurangi Transparansi.</string>
 </resources>

@@ -1,8 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="mic_input">マイク</string>
-    <string name="mic_disabled">オフ · iOS からは非表示です。カメラの音声は次回の再起動時に反映されます。</string>
-    <string name="mic_enabled">オン · iDroid にフォーカスがある間だけ使えます。カメラの音声は次回の再起動時に反映されます。</string>
-    <string name="mic_denied">Android の設定で iDroid にマイクの使用を許可してから、ここに戻ってマイクをオンにしてください。</string>
-    <string name="mic_revoked">オンですが、録音の権限がありません。タップしてオフにします。</string>
+    <string name="mic_denied">Androidの設定でiDroidのマイク権限を許可してから、ここに戻ってマイクをオンにしてください。</string>
 </resources>

@@ -69,8 +69,39 @@ func TestTVRegistry(t *testing.T) {
 		}
 		if n.class == "IOMobileFramebufferShim" {
 			frames++
+			if v, _ := n.props.get("AppleTV"); v != vBool(true) {
+				t.Errorf("AppleTV = %v, want true", v)
+			}
+			if v, _ := n.props.get("IOMFBDisplayExternal"); v != vBool(true) {
+				t.Errorf("IOMFBDisplayExternal = %v, want true", v)
+			}
+			if tr, _ := n.props.get("Transport"); tr == nil {
+				t.Error("missing Transport dict")
+			} else {
+				if d, _ := tr.(vDict).get("Downstream"); d != vStr("HDMI") {
+					t.Errorf("Transport.Downstream = %v", d)
+				}
+				if u, _ := tr.(vDict).get("Upstream"); u != vStr("HDMI") {
+					t.Errorf("Transport.Upstream = %v", u)
+				}
+			}
+			if colors, idx := n.props.get("ColorElements"); idx < 0 || len(colors.(vArray)) != 7 {
+				t.Errorf("ColorElements = %v, want 7 SDR+HDR10 entries", colors)
+			}
 			modes, _ := n.props.get("TimingElements")
+			if len(modes.(vArray)) != 1 {
+				t.Errorf("TimingElements len = %d, want 1 active mode", len(modes.(vArray)))
+			}
 			timing := modes.(vArray)[0].(vDict)
+			if cm, _ := timing.get("ColorModes"); len(cm.(vArray)) != 7 {
+				t.Errorf("TimingElements[0].ColorModes len = %d, want 7", len(cm.(vArray)))
+			} else if _, ok := cm.(vArray)[0].(vDict); !ok {
+				t.Errorf("TimingElements[0].ColorModes[0] must be a ColorElement dict")
+			}
+			pref, _ := n.props.get("PreferredTimingElements")
+			if len(pref.(vArray)) != 1 {
+				t.Errorf("PreferredTimingElements len = %d, want 1", len(pref.(vArray)))
+			}
 			for axis, want := range map[string]vU32{"HorizontalAttributes": 3840, "VerticalAttributes": 2160} {
 				attrs, _ := timing.get(axis)
 				if v, _ := attrs.(vDict).get("Active"); v != want {
@@ -82,9 +113,32 @@ func TestTVRegistry(t *testing.T) {
 			visit(child)
 		}
 	}
-	visit(buildRegistry(dt, false))
+	var avCtrl, avSvc, avVid int
+	var checkAV func(*regNode)
+	checkAV = func(n *regNode) {
+		switch n.class {
+		case "IOAVController":
+			avCtrl++
+		case "IOAVService":
+			avSvc++
+		case "IOAVVideoInterface":
+			avVid++
+		}
+		for _, child := range n.children {
+			checkAV(child)
+		}
+	}
+	reg := buildRegistry(dt, false)
+	visit(reg)
+	checkAV(reg)
 	if frames != 1 || keys != 1 || pads != 1 || buttons != 1 {
 		t.Fatalf("got %d displays, %d keyboards, %d touchpads and %d buttons", frames, keys, pads, buttons)
+	}
+	if avCtrl != 1 || avSvc != 1 || avVid != 1 {
+		t.Fatalf("got IOAV services ctrl=%d svc=%d vid=%d, want 1 each", avCtrl, avSvc, avVid)
+	}
+	if got := stampFor(dt); got != "tv-4\n" {
+		t.Fatalf("AppleTV14,1 stamp = %q, want %q", got, "tv-4\n")
 	}
 }
 
@@ -151,8 +205,27 @@ func TestHomeViewRegistry(t *testing.T) {
 		case "touchscreen":
 			touches++
 		}
+		if n.class == "IOAVController" || n.class == "IOAVService" || n.class == "IOAVVideoInterface" {
+			t.Errorf("unexpected Apple TV HDMI service %s on HomeView", n.class)
+		}
+		if n.class == "AppleM2ScalerCSCDriver" {
+			if caps, _ := n.props.get("IOSurfaceAcceleratorCapabilitiesDict"); caps != nil {
+				if hv, j := caps.(vDict).get("IOSurfaceAcceleratorCapabilitiesHDR"); j >= 0 && hv == vBool(true) {
+					t.Error("unexpected HDR scaler capability on HomeView")
+				}
+			}
+		}
 		if n.class == "IOMobileFramebufferShim" {
 			frames++
+			if v, _ := n.props.get("AppleTV"); v == vBool(true) {
+				t.Error("unexpected AppleTV flag on HomeView framebuffer")
+			}
+			if v, _ := n.props.get("IOMFBDisplayExternal"); v == vBool(true) {
+				t.Error("unexpected IOMFBDisplayExternal=true on HomeView framebuffer")
+			}
+			if colors, idx := n.props.get("ColorElements"); idx >= 0 && len(colors.(vArray)) > 1 {
+				t.Errorf("HomeView got %d ColorElements, want <= 1", len(colors.(vArray)))
+			}
 		}
 		for _, child := range n.children {
 			visit(child)
@@ -167,6 +240,9 @@ func TestHomeViewRegistry(t *testing.T) {
 	}
 	if p := panels["HomeAccessory17,1"]; p[0] != 1088 || p[1] != 1088 {
 		t.Errorf("panel = %v", p)
+	}
+	if got := stampFor(dt); got != "homeview-3\n" {
+		t.Fatalf("HomeAccessory17,1 stamp = %q, want %q", got, "homeview-3\n")
 	}
 }
 

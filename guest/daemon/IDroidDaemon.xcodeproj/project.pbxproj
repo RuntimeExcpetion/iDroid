@@ -374,7 +374,7 @@
 			repositoryURL = "https://github.com/apple/swift-nio.git";
 			requirement = {
 				kind = exactVersion;
-				version = 2.83.0;
+				version = 2.106.1;
 			};
 		};
 		C10000000000000000000074 /* XCRemoteSwiftPackageReference "swift-collections" */ = {

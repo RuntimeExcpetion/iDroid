@@ -1,33 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
-    <string name="nav_wifi">Wi-Fi 설정</string>
-    <string name="nav_location">위치 설정</string>
-    <string name="nav_switch">시스템 전환</string>
     <string name="nav_restart">길게 눌러 iOS 다시 시작</string>
     <string name="nav_unavailable">바로가기를 사용할 수 없습니다</string>
-    <string name="nav_control">제어 센터</string>
-    <string name="nav_offline">오프라인</string>
-    <string name="nav_mobile">셀룰러</string>
-    <string name="nav_ethernet">이더넷</string>
-    <string name="nav_network">네트워크</string>
-    <string name="nav_online">온라인</string>
-    <string name="nav_limited">확인되지 않음</string>
-    <string name="nav_enable_assist">iOS AssistiveTouch 켜기</string>
     <string name="nav_control_hint">탭하면 제어 센터, 길게 누르면 알림 센터</string>
     <string name="nav_title">게스트 빠른 동작</string>
-    <string name="nav_detail">AssistiveTouch, Wi-Fi, 위치 및 게스트 제어</string>
     <string name="nav_button">떠 있는 빠른 동작 버튼</string>
     <string name="nav_button_detail">탭하면 게스트 빠른 동작이 열리고, 길게 누르면 iOS 홈으로 갑니다. 끌어서 버튼을 옮길 수 있습니다.</string>
     <string name="nav_confirm_restart">현재 iOS 게스트를 다시 시작할까요?</string>
     <string name="nav_back">뒤로</string>
     <string name="nav_switcher">앱 전환기</string>
-    <string name="nav_output">Android 미디어 출력</string>
-    <string name="nav_pin">화면 고정(Android 제스처 차단)</string>
+    <string name="nav_pin">화면 고정</string>
     <string name="nav_unpin">화면 고정 해제</string>
     <string name="nav_pin_unavailable">먼저 Android 보안 설정에서 앱 고정을 켜세요</string>
     <string name="companion_alarms">새 Apple Watch 알람 동기화</string>
-    <string name="companion_alarms_detail">두 시스템을 다시 시작하고 양쪽 알람 목록을 여세요. 연결된 동안 새로운 일회성 알람의 시간, 스위치 및 삭제가 동기화됩니다. 첫 1분 동안 한쪽을 끄면 양쪽이 꺼질 수 있습니다. 다시 알림은 각 기기에 유지됩니다. 연결이 끊긴 뒤에도 양쪽이 울릴 수 있습니다.</string>
+    <string name="companion_alarms_detail">둘이 연결된 동안 새로운 일회성 알람이 서로 맞춰집니다. 다시 시작한 뒤에는 먼저 각각의 알람 목록을 여세요. 울린 뒤 첫 1분 안에 한쪽을 끄면 양쪽이 꺼질 수 있습니다.</string>
     <string name="companion_auto_float">iPhone과 함께 Apple Watch 열기</string>
     <string name="companion_auto_float_detail">iPhone이 시작될 때 시계를 플로팅 창으로 엽니다. 두 시스템을 동시에 실행하면 메모리와 배터리를 더 많이 사용합니다.</string>
     <string name="companion_connecting">디스플레이 확인 중…</string>
@@ -48,4 +35,6 @@
     <string name="companion_switch">시스템을 전환하면 iPhone과 Apple Watch가 모두 꺼집니다. 먼저 두 기기에서 작업 내용을 저장하세요. 펌웨어가 없는 시스템은 다운로드합니다.</string>
     <string name="companion_unavailable">연결되지 않았습니다. 먼저 두 시스템을 모두 여세요.</string>
     <string name="companion_unconfirmed">버튼 입력이 확인되지 않았습니다. 다시 시도하기 전에 다른 기기를 확인하세요.</string>
+    <string name="nav_home_cores">홈 화면 터치 부스트(실험적)</string>
+    <string name="nav_home_cores_detail">다음 iOS 시작부터 화면을 터치할 때 홈 화면에 더 빠른 CPU 코어를 잠시 우선 사용합니다. 앱 안의 터치에도 적용되며 전력을 더 쓸 수 있습니다.</string>
 </resources>

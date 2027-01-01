@@ -203,6 +203,7 @@ class FrameHint {
     for (int field = 3; field <= 15; ++field) {
       while (*p == ' ' || *p == '\t') ++p;
       if (!*p || *p == '\n' || *p == '\r') return false;
+      if (field == 3 && (*p == 'Z' || *p == 'X' || *p == 'x')) return false;
       if (field == 14 || field == 15) {
         if (*p < '0' || *p > '9') return false;
         errno = 0;
@@ -239,6 +240,26 @@ class FrameHint {
   // rejects TIDs recycled into another process).
   static bool proc_thread_alive(int32_t tid) {
     return tid > 0 && syscall(SYS_tgkill, getpid(), static_cast<pid_t>(tid), 0) == 0;
+  }
+
+  // Any thread's name, by its id alone; reads /proc/<tid>/stat via parse_proc_stat so unreaped
+  // zombie/dead guest processes ('Z'/'X'/'x') — whose /proc/<tid>/comm still succeeds until
+  // wait4() runs — are rejected and pruned before PowerHintSession setThreads rejects them.
+  static bool any_thread_comm(int32_t tid, char (&comm)[64]) {
+    if (tid <= 0) return false;
+    char path[48];
+    snprintf(path, sizeof path, "/proc/%d/stat", tid);
+    const int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    char buf[512];
+    const ssize_t n = read(fd, buf, sizeof buf - 1);
+    close(fd);
+    if (n <= 0) return false;
+    buf[n] = '\0';
+    std::string parsed;
+    if (!parse_proc_stat(buf, &parsed, nullptr)) return false;
+    snprintf(comm, sizeof comm, "%s", parsed.c_str());
+    return true;
   }
 
   // The hint service's functions, this process's threads and clock, and what each of those
@@ -289,6 +310,24 @@ class FrameHint {
     if (!hold) return;
     pending_at_ = seams_.now();
     pending_.swap(threads);
+  }
+
+  // True when the periodic ADPF thread snapshot is overdue and no fresh scan is queued or
+  // already requested within the refresh interval. Preserves suppression during sustained
+  // cheap sparse (e.g. 10 Hz idle Home Screen) updates until active, busy, or resumed work.
+  bool needs_snapshot(int64_t actual_ns) {
+    std::unique_lock<std::mutex> hold(lock_, std::try_to_lock);
+    if (!hold || unsupported_) return false;
+    const int64_t now = seams_.now();
+    if (threads_at_ < 0 || now - threads_at_ < kThreadRefreshNs) return false;
+    if (pending_at_ > threads_at_ && now - pending_at_ <= 500000000) return false;
+    if (snapshot_requested_at_ >= 0 && now - snapshot_requested_at_ < kThreadRefreshNs) return false;
+    const int64_t gap = last_report_at_ < 0 ? 0 : now - last_report_at_;
+    const bool active_or_resumed =
+        gap > 0 && (active_interval(gap) || gap > kIdleGapNs || busy_frame(gap, actual_ns));
+    if (sparse_since_ >= 0 && !active_or_resumed) return false;
+    snapshot_requested_at_ = now;
+    return true;
   }
 
   // A present against a refresh of `period_ns`: `actual_ns` after the compositor's swap for a
@@ -523,17 +562,6 @@ class FrameHint {
       return false;
     }
     return true;
-  }
-
-  // Any thread's name, by its id alone.
-  static bool any_thread_comm(int32_t tid, char (&comm)[64]) {
-    char path[48];
-    snprintf(path, sizeof path, "/proc/%d/comm", tid);
-    const int fd = open(path, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return false;
-    const ssize_t n = read(fd, comm, sizeof comm - 1);
-    close(fd);
-    return n > 0;
   }
 
   // What `tid` is, from one comm read: `reims-vgpu.wind` draws the window; the translator's
@@ -960,9 +988,11 @@ class FrameHint {
     }
   }
 
-  // Whether a guest thread name matches SpringBoard (with or without /proc's trailing newline).
+  // Whether a guest thread name matches SpringBoard or tvOS's PineBoard (with or without
+  // /proc's trailing newline).
   static bool is_shell_guest(const std::string& comm) {
-    return comm == "SpringBoard" || comm == "SpringBoard\n";
+    return comm == "SpringBoard" || comm == "SpringBoard\n" ||
+           comm == "PineBoard" || comm == "PineBoard\n";
   }
 
   // The order the guest's session takes iOS's threads in where it takes fewer than all: the
@@ -1156,6 +1186,7 @@ class FrameHint {
   int32_t reporter_ = 0;  // last reporter observed at the normal scan interval
   std::vector<Thread> pending_;
   int64_t pending_at_ = -1;
+  int64_t snapshot_requested_at_ = -1;
   int64_t threads_at_ = -1;     // when they were last read
   int64_t last_report_at_ = -1;
   int64_t sparse_since_ = -1;

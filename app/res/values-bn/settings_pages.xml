@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">অনুমোদিত</string>
+    <string name="permission_denied">অনুমোদিত নয়</string>
+    <string name="settings_rooms_detail">কালো অংশগুলো Android-এর জন্য রাখা হয়, যাতে iOS-এর জন্য করা সোয়াইপ ও ট্যাপ Android কম নেয়।</string>
+    <string name="settings_audio_effects_detail">Dolby Atmos-এর মতো ইফেক্টের জন্য শব্দ Android-এর মিক্সারের মাধ্যমে পাঠায়। রিংটোনের সঙ্গে ভাইব্রেশন না মিললে বন্ধ করুন।</string>
+    <string name="settings_privilege_detail">Shizuku বা রুট থাকলে iOS Android-এর সীমা ছাড়াই Wi-Fi নেটওয়ার্ক খুঁজতে পারে।</string>
+    <string name="settings_mac_keyboard_ways">দুটিই বন্ধ থাকলে অন-স্ক্রিন কীবোর্ড খোলা যাবে না।</string>
+    <string name="settings_logs_privacy">লগে ডিভাইসের বিবরণ, ফাইলের নাম ও ক্র্যাশ রিপোর্ট থাকতে পারে। প্রকাশ্যে পোস্ট করার আগে ব্যক্তিগত তথ্য আছে কি না দেখে নিন।</string>
+    <string name="settings_packages_none">ইনস্টল করা নেই</string>
+    <string name="mac_desktop_computer">কম্পিউটার</string>
+</resources>

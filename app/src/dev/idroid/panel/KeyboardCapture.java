@@ -18,6 +18,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.BitSet;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import moe.shizuku.server.IRemoteProcess;
 import moe.shizuku.server.IShizukuService;
@@ -180,8 +181,11 @@ final class KeyboardCapture {
         if (stopped) return;
         Backend selected = enabled(context) ? backend(context) : Backend.NONE;
         if (helper != null && helper.backend != selected) closeHelper();
-        if (helper != null) helper.session(active);
-        else if (wanted && selected != Backend.NONE && !launching) start(selected);
+        if (helper != null) {
+            // A broken pipe during session setup may mean su exited before answering (refusal);
+            // close the helper without marking it as a user-initiated teardown.
+            if (!helper.session(active)) closeHelper(false);
+        } else if (wanted && selected != Backend.NONE && !launching) start(selected);
     }
 
     // The session ends: those keys it pressed are let go, and a new one starts if still wanted.
@@ -195,7 +199,12 @@ final class KeyboardCapture {
     }
 
     private void closeHelper() {
+        closeHelper(true);
+    }
+
+    private void closeHelper(boolean userInitiated) {
         if (helper != null) {
+            if (userInitiated) helper.markUserClosed();
             helper.close();
             helper = null;
         }
@@ -218,6 +227,7 @@ final class KeyboardCapture {
                 if (mine == launch) launching = false;
                 if (started == null) return;
                 if (stopped || mine != launch || helper != null) {
+                    started.markUserClosed();
                     started.close();
                     return;
                 }
@@ -231,24 +241,30 @@ final class KeyboardCapture {
     // Helper lines: "n COUNT" keyboards found, "s N" session N started, "k N CODE VALUE" a key
     // read in session N.
     private void read(Helper h) {
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(h.in, StandardCharsets.US_ASCII))) {
-            for (String line; (line = r.readLine()) != null; ) {
-                if (!h.answered) {
-                    h.answered = true;
-                    if (h.backend == Backend.ROOT) rootAnswer(context, true);
+        try {
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(h.in, StandardCharsets.US_ASCII))) {
+                for (String line; (line = r.readLine()) != null; ) {
+                    if (!h.answered) {
+                        h.answered = true;
+                        if (h.backend == Backend.ROOT) rootAnswer(context, true);
+                    }
+                    String[] f = line.split(" ");
+                    if (f.length != 4 || !f[0].equals("k")) continue;
+                    int n = Integer.parseInt(f[1]);
+                    if (n != active) continue;  // read in a session already over
+                    int code = Integer.parseInt(f[2]);
+                    boolean down = f[3].equals("1");
+                    main.post(() -> deliver(h, n, code, down));
                 }
-                String[] f = line.split(" ");
-                if (f.length != 4 || !f[0].equals("k")) continue;
-                int n = Integer.parseInt(f[1]);
-                if (n != active) continue;  // read in a session already over
-                int code = Integer.parseInt(f[2]);
-                boolean down = f[3].equals("1");
-                main.post(() -> deliver(h, n, code, down));
+            } catch (IOException | NumberFormatException e) {
+                Log.w(TAG, "Keyboard capture ended", e);
             }
-        } catch (IOException | NumberFormatException e) {
-            Log.w(TAG, "Keyboard capture ended", e);
+        } finally {
+            if (h.backend == Backend.ROOT && !h.answered && !h.userClosed) rootAnswer(context, false);
+            // Close stdin and terminate the helper on every reader exit so a broken or
+            // malformed stdout stream never leaves keygrab holding EVIOCGRAB.
+            h.close();
         }
-        if (h.backend == Backend.ROOT && !h.answered && !h.closed) rootAnswer(context, false);
         main.post(() -> {
             if (helper != h) return;
             helper = null;
@@ -270,7 +286,8 @@ final class KeyboardCapture {
         final OutputStream out;
         final Runnable kill;
         volatile boolean answered;
-        volatile boolean closed;
+        volatile boolean userClosed;
+        private final AtomicBoolean closed = new AtomicBoolean();
         private int sent;  // main thread: the session last asked of it, 0 for released
 
         Helper(Backend backend, InputStream in, OutputStream out, Runnable kill) {
@@ -296,19 +313,25 @@ final class KeyboardCapture {
 
         // Main thread. "g N" starts session N, grabbing; "r" ends it, releasing. The helper
         // takes them one at a time, in order, before reading any further key.
-        void session(int n) {
-            if (n == sent) return;
-            sent = n;
+        boolean session(int n) {
+            if (n == sent) return true;
             try {
                 out.write((n != 0 ? "g " + n + "\n" : "r\n").getBytes(StandardCharsets.US_ASCII));
                 out.flush();
+                sent = n;
+                return true;
             } catch (IOException e) {
                 Log.w(TAG, "Keyboard capture: helper gone", e);
+                return false;
             }
         }
 
+        void markUserClosed() {
+            userClosed = true;
+        }
+
         void close() {
-            closed = true;
+            if (!closed.compareAndSet(false, true)) return;
             try { out.close(); } catch (IOException ignored) { }
             kill.run();
         }

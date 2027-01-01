@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">Dibenarkan</string>
+    <string name="permission_denied">Tidak dibenarkan</string>
+    <string name="settings_rooms_detail">Jalur hitam yang dibiarkan untuk Android, supaya ia mengambil lebih sedikit leretan dan ketikan untuk iOS.</string>
+    <string name="settings_audio_effects_detail">Menghantar bunyi melalui pengadun Android untuk kesan seperti Dolby Atmos. Matikan jika getaran tidak lagi sepadan dengan nada dering.</string>
+    <string name="settings_privilege_detail">Dengan Shizuku atau root, iOS boleh mencari rangkaian Wi-Fi tanpa had Android.</string>
+    <string name="settings_mac_keyboard_ways">Jika kedua-duanya dimatikan, papan kekunci pada skrin tidak dapat dibuka.</string>
+    <string name="settings_logs_privacy">Log mungkin mengandungi butiran peranti, nama fail dan laporan ranap. Semak maklumat peribadi sebelum menyiarkannya kepada umum.</string>
+    <string name="settings_packages_none">Belum dipasang</string>
+    <string name="mac_desktop_computer">Komputer</string>
+</resources>

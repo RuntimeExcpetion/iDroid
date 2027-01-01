@@ -17,13 +17,13 @@
 __attribute__((visibility("default"))) void H264H7EncoderRegister(void) {
   const char *prog = getprogname();
   if (!prog) return;
-  // ikernel opens the app's encoder for avconferenced alone (open_screen_encoder).
+  // ikernel opens the app's encoder for an iPhone's avconferenced alone (open_screen_encoder).
   if (!strcmp(prog, "avconferenced")) {
     // The ID VideoProcessing asks for, which is the firmware's own encoder's: that one is not
     // there without Apple's hardware.
     registerVideoEncoder(kCMVideoCodecType_HEVC, @"com.apple.videotoolbox.videoencoder.hevc");
     return;
   }
-  // ikernel exposes /dev/idroid-carplay-encoder to an iPhone's airplayd alone.
+  // ikernel exposes /dev/idroid-carplay-encoder to an iPhone's or iPad's airplayd alone.
   if (!strcmp(prog, "airplayd")) idroidRegisterCarPlayDisplay();
 }

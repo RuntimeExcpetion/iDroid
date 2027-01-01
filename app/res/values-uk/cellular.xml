@@ -2,7 +2,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="cellular_status">Мобільний сигнал</string>
-    <string name="cellular_status_detail">Показує сигнал, оператора й тип мережі цього телефону в рядку стану iOS. Лише для відображення. Після ввімкнення набуде чинності під час наступного запуску iOS.</string>
+    <string name="cellular_status_detail">Показує сигнал, оператора й тип мережі цього телефону в рядку стану iOS. Лише для відображення.</string>
     <string name="cellular_status_denied">Надайте iDroid дозвіл «Телефон» у налаштуваннях Android, а потім поверніться сюди й увімкніть «Мобільний сигнал».</string>
-    <string name="cellular_status_revoked">Увімкнено, бракує дозволу. Торкніться, щоб вимкнути.</string>
 </resources>

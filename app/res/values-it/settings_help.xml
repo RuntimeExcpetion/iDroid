@@ -2,11 +2,8 @@
 <resources>
     <string name="settings_advanced_graphics">Grafica avanzata</string>
     <string name="settings_developer_diagnostics">Diagnostica sviluppatore</string>
-    <string name="settings_help_button">Aiuto per %1$s</string>
-    <string name="settings_mac_resolution_help">Limita la risoluzione di rendering di macOS sullo schermo integrato di questo dispositivo mantenendo le proporzioni. Monitor esterni e Desktop su un computer non sono interessati. Ridurla diminuisce il carico di GPU e memoria su tablet ad alta risoluzione e GPU di fascia media. Le modifiche hanno effetto al prossimo avvio di macOS.</string>
-    <string name="settings_refresh_help">Automatico segue la frequenza di aggiornamento consentita da Android. Un limite di 60 Hz o 30 Hz può risparmiare batteria ma rendere il movimento meno fluido. Le modifiche hanno effetto al prossimo avvio dell’ospite.</string>
+    <string name="settings_mac_resolution_help">Limita la risoluzione di rendering di macOS sullo schermo integrato di questo dispositivo mantenendo le proporzioni. Ridurla diminuisce il carico di GPU e memoria su tablet ad alta risoluzione e GPU di fascia media.</string>
     <string name="settings_turnip_help">Questa impostazione si applica solo quando iDroid usa il driver grafico Turnip. Se vedi punti neri o grafica distorta, scegli Sicuro (senza UBWC) e riavvia l’ospite.</string>
-    <string name="settings_logs_help">Tocca Condividi log per creare un file ZIP su questo dispositivo e scegliere dove condividerlo. Il file può contenere dettagli del dispositivo, nomi di file e rapporti di arresto anomalo. Controlla se ci sono informazioni personali prima di pubblicarlo. Lo ZIP può includere gli ultimi 64 KiB del log dell’avvio precedente.</string>
     <string name="rebuild_icons">Ricostruisci icone app</string>
-    <string name="rebuild_icons_detail">Per icone vuote o errate. Al prossimo avvio completo con GPU, il sistema svuota la cache delle icone e le ridisegna una volta sulla CPU. Attendi qualche minuto. Le app e i relativi dati vengono mantenuti.</string>
+    <string name="rebuild_icons_detail">Per icone vuote o sbagliate. Il prossimo avvio dura alcuni minuti in più. Le app e i loro dati restano.</string>
 </resources>

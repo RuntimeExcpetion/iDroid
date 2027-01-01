@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="vision_gpu_required">visionOS memerlukan pemacu Vulkan yang boleh melukis keseluruhan paparan. Cuba pemacu GPU lain dalam Tetapan. Pemaparan CPU tidak tersedia.</string>
+    <string name="vision_intro">Paparan tunggal eksperimental pada 1920 × 1080. Ketik atau klik untuk memilih, seret untuk menatal, dan guna dua jari untuk mengezum dan menyorot. Butang di sebelah kanan membuka Skrin Utama, menukar zum, memutarkan paparan dan menunjukkan papan kekunci padat.</string>
+    <string name="vision_prepare_failed">Tidak dapat menyediakan visionOS 27.2.1 (24N124). Semak perisian tegar dan log penyediaan.</string>
+    <string name="vision_home">Utama</string>
+    <string name="vision_home_hint">Ketik aplikasi apabila ikon Utama muncul. Adegan pertama mungkin mengambil sedikit masa untuk dilukis.</string>
+    <string name="vision_zoom">Zum masuk atau muatkan paparan</string>
+    <string name="vision_rotate">Putarkan paparan Android</string>
+    <string name="vision_keys">Tunjukkan papan kekunci padat</string>
+    <string name="vision_hide_keys">Sembunyikan papan kekunci padat</string>
+    <string name="vision_space">Ruang</string>
+    <string name="vision_keys_busy">Tiada slot papan kekunci tersedia. Cuba lagi apabila paparan bersambung atau cabut papan kekunci luaran.</string>
+    <string name="vision_wait">Menunggu paparan visionOS</string>
+    <string name="vision_wait_detail">But pertama boleh mengambil beberapa minit. Jika paparan kekal kosong, semak log but dan GPU.</string>
+</resources>

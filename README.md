@@ -118,7 +118,7 @@ The in-app setup guide checks your device automatically. See
 | --- | --- |
 | **Processor** | arm64 with LSE atomics |
 | **Kernel** | Linux 4.19+ without pointer authentication. With it, Linux 5.13+ or a kernel with PAC key control backported (e.g. Android 5.10 GKI). |
-| **Memory** | 6 GB RAM for iOS, 8 GB recommended. Support for 4 GB is experimental. Enable memory expansion if available. |
+| **Memory** | 6 GB RAM minimum (8 GB recommended). Devices with 4 GB or less are not supported. |
 | **Free storage** | 50 GB free for iOS (less when using a local IPSW file), 24 to 65 GB for [the other systems](#supported-systems) |
 | **GPU** | Android 11 or later and a supported GPU ([KNOWN-ISSUES.md](KNOWN-ISSUES.md#gpu)). Other devices are not supported: iOS starts there only once you choose CPU rendering, which is slow. |
 | **Firmware** | iOS 27.2.1 for iPhone 14, or [another system's](#supported-systems), downloaded from Apple's servers during setup (Apple's software, under Apple's license; complying with that license is up to you) |
@@ -143,6 +143,16 @@ The in-app setup guide checks your device automatically. See
    window instead: sign in as `darwin` with the password `darwin`.
 4. **Add another system** (optional) in **Settings → Device**, and switch between the
    installed ones there. Switching shuts down the one that is running.
+
+### Getting back to Android
+
+Leave iDroid the way you leave any app, with the Android home gesture or the recents button, then long press the iDroid icon on your home screen, open Settings, and scroll to the bottom of the first page. **Shut down all instances** stops the running systems, the GPU host and the background service, then closes the app, and you are back on Android. Apps and data stay where they are.
+
+The Android back button will not do it. On iPhone it sends the iOS home command, which keeps you inside.
+
+Swiping the app away is not the same thing either. iOS keeps running in the background until you shut it down, unless you turn on **Shut down iOS on swipe** under Settings, Navigation and input.
+
+If you want the space back rather than a way out, delete the system instead: Settings, Device, **Delete a system**.
 
 ### External keyboards
 
@@ -243,6 +253,10 @@ Want to build iDroid from source, inspect how it works, or contribute?
 | [docs/building.md](docs/building.md) | Building from source, deploying from a computer, and host-side firmware setup |
 | [docs/development.md](docs/development.md) | Running tests, `ikernel` options, remote panel/audio tools, and debugging |
 | [docs/tvos.md](docs/tvos.md), [docs/homeview.md](docs/homeview.md) | Using the Apple TV and HomeView systems, and how their firmware is prepared |
+| [docs/visionos.md](docs/visionos.md) | Running visionOS on one display, requirements, and controls |
+| [docs/layers.md](docs/layers.md) | Layered architecture and the contracts in `docs/contracts/` |
+| [docs/pacga.md](docs/pacga.md) | Rewriting trapping `pacga` instructions to stubs on cores without PAuth |
+| [docs/settings-and-translations.md](docs/settings-and-translations.md) | Android Settings layout and translation guidelines |
 | [docs/architecture.md](docs/architecture.md) | System internals, Android app details, host links, and repository layout |
 | [gpu/README.md](gpu/README.md) | Hardware rendering, GPU build, tests, and frame-rate benchmarks |
 | [docs/gpu/README.md](docs/gpu/README.md) | GPU engineering notes and driver workarounds |
@@ -289,6 +303,8 @@ Other people's work in the repository and in the app stays under its own license
   sources at the commits `gpu/sources.lock` pins, with these patches.
 - `tools/fwprep/aea/` is blacktop's, under the MIT license
   ([its LICENSE](tools/fwprep/aea/LICENSE)).
+- `kernel/gen/unicode_names.inc` is data of the Unicode Character Database, under the
+  Unicode License V3 ([its text](kernel/gen/UNICODE-LICENSE.txt)).
 
 Contributions are under the license of the files they change, signed off under the
 Developer Certificate of Origin: [CONTRIBUTING.md](CONTRIBUTING.md).

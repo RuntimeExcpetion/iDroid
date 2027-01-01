@@ -6,15 +6,21 @@
 // for another process leave it quiet. The process watcher reads the process table only for
 // this process's EVFILT_PROC/EVFILT_SIGNAL knotes, however many other knotes it has, and not at
 // all once they are gone.
+#include <linux/futex.h>
 #include <pthread.h>
+#include <sys/syscall.h>
 #include <sys/uio.h>
 #include <unistd.h>
 
 #include <atomic>
+#include <cerrno>
+#include <climits>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <thread>
 
 #include "../../kernel/darwin.h"
 #include "../../kernel/ipc.h"
@@ -28,6 +34,21 @@
 namespace idroid {
 // signals.cpp's: no thread here is being ended by thread_terminate.
 bool thread_ending() { return false; }
+
+// signals.cpp's: whether the thread has a guest signal pending that it does not block. With
+// g_signal_after_check set, a signal comes right after this look, before the futex wait, as
+// signals.cpp's handler makes it: the pending bit, then the word published in location_wait.
+static bool g_signal_after_check;
+bool guest_signal_has_pending(ThreadHost* th) {
+  const bool pending = (__atomic_load_n(&th->pending_sigs, __ATOMIC_ACQUIRE) & ~th->guest_sigmask) != 0;
+  if (g_signal_after_check) {
+    g_signal_after_check = false;
+    __atomic_fetch_or(&th->pending_sigs, 1u << 13, __ATOMIC_RELEASE);  // SIGALRM
+    if (auto* word = __atomic_load_n(&th->location_wait, __ATOMIC_ACQUIRE))
+      word->fetch_add(1, std::memory_order_release);
+  }
+  return pending;
+}
 
 ThreadHost* current_thread() { return nullptr; }
 
@@ -168,6 +189,20 @@ struct DarwinTimespec {
   int64_t sec;
   int64_t nsec;
 };
+
+// What signals.cpp's handler does with a guest signal that reaches a thread inside a system
+// call: the pending bit, then the word published in location_wait changed and woken.
+idroid::ThreadHost* g_signal_target;
+void host_signal(int) {
+  const int saved = errno;
+  idroid::ThreadHost* th = g_signal_target;
+  __atomic_fetch_or(&th->pending_sigs, 1u << 13, __ATOMIC_RELEASE);
+  if (auto* word = __atomic_load_n(&th->location_wait, __ATOMIC_ACQUIRE)) {
+    word->fetch_add(1, std::memory_order_release);
+    syscall(SYS_futex, word, FUTEX_WAKE, INT_MAX, nullptr, nullptr, 0);
+  }
+  errno = saved;
+}
 
 }  // namespace
 
@@ -378,6 +413,67 @@ int main() {
   check(few_scans >= 75 && many_scans >= 75 &&
             many / many_scans < 3 * (few / few_scans) + 0.01,
         "process events cost a watcher with many knotes no knote-table walk");
+
+  // 11. A guest signal the thread takes ends its wait with EINTR, as XNU's kevent does: one
+  // already pending, one that comes between the last look and the futex wait, and one that
+  // comes during the wait (a host signal interrupts it). A blocked one lets the wait go on.
+  // Each wait would take its 3 s and end with no EINTR if the signal did not end it.
+  {
+    const auto kq_sig = kevent::kqueue_create();
+    DarwinTimespec long_wait{3, 0}, brief{0, 50000000};
+    Kevent64 out{};
+    uint64_t args_long[8] = {kq_sig.v0, 0, 0, reinterpret_cast<uint64_t>(&out), 1, 0,
+                             reinterpret_cast<uint64_t>(&long_wait), 0};
+    uint64_t args_brief[8] = {kq_sig.v0, 0, 0, reinterpret_cast<uint64_t>(&out), 1, 0,
+                              reinterpret_cast<uint64_t>(&brief), 0};
+    ThreadHost th{};
+    trap::Ctx guest{};
+    guest.th = &th;
+    constexpr uint32_t kAlrm = 1u << 13;
+    trap::Sys r;
+    auto wait_ms = [&](uint64_t* args) {
+      struct timespec a, b;
+      clock_gettime(CLOCK_MONOTONIC, &a);
+      r = kevent::kevent(guest, 369, args);
+      clock_gettime(CLOCK_MONOTONIC, &b);
+      return (b.tv_sec - a.tv_sec) * 1e3 + (b.tv_nsec - a.tv_nsec) / 1e6;
+    };
+
+    th.pending_sigs = kAlrm;
+    double ms = wait_ms(args_long);
+    check(kq_sig.err == 0 && r.err == darwin::EINTR_ && ms < 2000 && !th.location_wait,
+          "a pending guest signal ends a kevent wait with EINTR");
+
+    th.guest_sigmask = kAlrm;
+    ms = wait_ms(args_brief);
+    check(r.err == 0 && r.v0 == 0 && ms >= 40 && !th.location_wait,
+          "a blocked one lets the wait time out");
+    th.pending_sigs = 0;
+    th.guest_sigmask = 0;
+
+    g_signal_after_check = true;
+    ms = wait_ms(args_long);
+    check(r.err == darwin::EINTR_ && !g_signal_after_check && ms < 2000 && !th.location_wait,
+          "one that comes between the last look and the futex wait ends it");
+    th.pending_sigs = 0;
+
+    struct sigaction sa{};
+    sa.sa_handler = host_signal;  // no SA_RESTART, as ikernel installs a caught signal's
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGUSR2, &sa, nullptr);
+    g_signal_target = &th;
+    const pthread_t waiter = pthread_self();
+    std::thread sender([&] {
+      for (int i = 0; i < 2000 && !__atomic_load_n(&th.location_wait, __ATOMIC_ACQUIRE); ++i) usleep(1000);
+      usleep(100000);
+      pthread_kill(waiter, SIGUSR2);
+    });
+    ms = wait_ms(args_long);
+    sender.join();
+    signal(SIGUSR2, SIG_DFL);
+    check(r.err == darwin::EINTR_ && ms >= 80 && ms < 2000 && !th.location_wait,
+          "one that comes during the wait ends it");
+  }
 
   return failures ? 1 : 0;
 }

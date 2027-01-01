@@ -7,11 +7,14 @@ import (
 	"compress/zlib"
 	"crypto/rand"
 	"encoding/binary"
+	"hash/crc32"
 	"io"
 	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/blacktop/go-plist"
@@ -533,4 +536,70 @@ func TestAPFSPartitionMalformedGPT(t *testing.T) {
 	if _, err := part.ReadAt(m, 32); err != nil || string(m) != "NXSB" {
 		t.Fatalf("magic = %q, err = %v", m, err)
 	}
+}
+
+// A chunk's xz or LZMA header may ask for a dictionary of gigabytes, whatever the chunk holds.
+func TestUDIFDictionaryLimit(t *testing.T) {
+	want := bytes.Repeat([]byte("dictionary"), 100)
+	// dictOf is an xz stream of want whose block header says this dictionary size.
+	dictOf := func(code byte) []byte {
+		b := compressXZ(t, want)
+		h := b[12 : 12+4*(int(b[12])+1)]
+		at := bytes.Index(h, []byte{0x21, 1})
+		h[at+2] = code
+		binary.LittleEndian.PutUint32(h[len(h)-4:], crc32.ChecksumIEEE(h[:len(h)-4]))
+		return b
+	}
+	// A file of the image may be xz itself, and is kept as it is where it does not get smaller.
+	noise := make([]byte, 4096)
+	rand.Read(noise)
+	var file, holds []byte
+	for pad := range 4 {
+		file = slices.Concat(noise[:pad], dictOf(40), noise)
+		holds = compressXZ(t, file)
+		if at := bytes.Index(holds, dictOf(40)); at < 0 {
+			t.Fatal("the file in the chunk is compressed")
+		} else if at%4 == 0 {
+			break
+		}
+	}
+	// A packet that claims 4 bytes more than its data takes: the reader goes on with those 4.
+	claims := dictOf(28)
+	h := 12 + 4*(int(claims[12])+1)
+	binary.BigEndian.PutUint16(claims[h+3:], binary.BigEndian.Uint16(claims[h+3:])+4)
+	claims = xzWithBlocks(claims, dictOf(40))
+	lzmaHead := append([]byte{0x5d, 0xff, 0xff, 0xff, 0x7f}, bytes.Repeat([]byte{0xff}, 8)...)
+	for _, tc := range []struct {
+		name string
+		in   []byte
+		out  int
+		ok   bool
+	}{
+		{"xz of 64 MiB", dictOf(28), len(want), true},
+		{"xz of 4 GiB", dictOf(40), len(want), false},
+		{"a second xz stream of 4 GiB", append(dictOf(28), dictOf(40)...), 2 * len(want), false},
+		{"a third, after zeroes", slices.Concat(dictOf(28), dictOf(28), make([]byte, 8), dictOf(40)), 3 * len(want), false},
+		{"a file of 4 GiB in an xz of 64 MiB", holds, len(file), true},
+		{"4 GiB after a packet that claims too much", claims, 2 * len(want), false},
+		{"LZMA of 2 GiB", append(lzmaHead, make([]byte, 64)...), 512, false},
+	} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		err := udifDecode(udifLZMA, tc.in, make([]byte, tc.out))
+		runtime.ReadMemStats(&after)
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+		if n := after.TotalAlloc - before.TotalAlloc; n > 256<<20 {
+			t.Errorf("%s: allocated %d MB", tc.name, n>>20)
+		}
+	}
+}
+
+// xzWithBlocks is an xz stream of the blocks of a and b, without its index and footer.
+func xzWithBlocks(a, b []byte) []byte {
+	blocks := func(s []byte) []byte {
+		return s[12 : len(s)-12-4*(int(binary.LittleEndian.Uint32(s[len(s)-8:]))+1)]
+	}
+	return slices.Concat(a[:12], blocks(a), blocks(b))
 }

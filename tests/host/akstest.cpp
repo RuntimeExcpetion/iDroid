@@ -242,6 +242,47 @@ int main() {
   check(ref_key_method(0, del_req.data(), del_req.size(), out) == kReturnSuccess && out.empty(),
         "delete with empty-flag ACL succeeds");
 
+  // 5a. An operation this model does not implement: refused as before, and the name comes back
+  // so the caller can say which one a client asked for. The answer is unchanged: this reports,
+  // it does not grant anything.
+  {
+    const auto unknown_req = make_dict({{"o", der_str("ob")}});
+    std::vector<uint8_t> unknown_out;
+    std::string unknown_op;
+    check(ref_key_method(0, unknown_req.data(), unknown_req.size(), unknown_out, fixed_rng, nullptr,
+                         &unknown_op) == kReturnUnsupported && unknown_out.empty(),
+          "an unimplemented operation is still refused with kReturnUnsupported");
+    check(unknown_op == "ob", "the refused operation's name is reported back");
+  }
+
+  // 5b. A modelled operation reports no name, so the caller logs nothing for it, and a caller
+  // that asks for nothing keeps the old behaviour.
+  {
+    std::vector<uint8_t> known_out;
+    std::string known_op;
+    check(ref_key_method(0, del_req.data(), del_req.size(), known_out, fixed_rng, nullptr, &known_op) ==
+                  kReturnSuccess &&
+              known_op.empty(),
+          "a modelled operation reports no unimplemented name");
+    check(ref_key_method(0, del_req.data(), del_req.size(), known_out) == kReturnSuccess,
+          "a caller that passes no name is unaffected");
+  }
+
+  // 5c. The name comes from the request, so what is logged is printable ASCII only: a guest
+  // that sends a newline in the operation name cannot forge a line in the kernel log.
+  {
+    const auto odd_req = make_dict({{"o", der_str("o\nb")}});
+    std::vector<uint8_t> odd_out;
+    std::string odd_op;
+    check(ref_key_method(0, odd_req.data(), odd_req.size(), odd_out, fixed_rng, nullptr, &odd_op) ==
+                  kReturnUnsupported &&
+              odd_op == "o\nb",
+          "the name is reported as it arrived");
+    check(printable_op(odd_op) == "o?b", "printable_op turns a byte that is not printable into '?'");
+    check(printable_op(std::string(40, 'x')) == std::string(16, 'x') + "...",
+          "printable_op cuts a long name");
+  }
+
   // 5b. Security der_encode_boolean true (0x01) and OCTET STRING-wrapped external_data
   {
     const std::vector<uint8_t> apple_true = {kTagBool, 1, 0x01};

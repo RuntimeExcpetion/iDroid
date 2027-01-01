@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="ipa_history">Histórico de instalações de IPA</string>
-    <string name="ipa_history_detail">Progresso, registro e resultados de reversão</string>
     <string name="ipa_status_error">Não foi possível salvar o status da instalação.</string>
     <string name="ipa_none">Nenhuma instalação neste ambiente ainda.</string>
     <string name="ipa_note">O registro não verifica a primeira inicialização. Você pode fechar este painel enquanto a instalação continua.</string>

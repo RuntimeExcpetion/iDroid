@@ -64,6 +64,8 @@ int main(void) {
   }
   REC("relpath without extended option", "%d", ask(path, 0, ATTR_CMNEXT_RELPATH, 0));
   REC("fork totalsize with extended option", "%d", ask(path, 0, ATTR_FORK_TOTALSIZE, FSOPT_ATTR_CMN_EXTENDED));
+  // The flags themselves depend on the file system: that there is an answer is what counts.
+  REC("extended flags", "%d", ask(path, 0, ATTR_CMNEXT_EXT_FLAGS, FSOPT_ATTR_CMN_EXTENDED));
 
   ABI_END();
   return 0;

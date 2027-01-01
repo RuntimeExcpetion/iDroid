@@ -8,6 +8,7 @@
 //   0               indirect BSD syscall, number in x0, arguments from x1
 //   positive        BSD syscall; on error PSTATE.C is set and x0 = errno
 #pragma once
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <cstddef>
 #include <cstdint>
@@ -18,6 +19,9 @@
 
 namespace idroid {
 struct ThreadHost;
+namespace darwin {
+struct stat64_;
+}
 namespace proc {
 struct ResponsibleProcess;
 }
@@ -127,20 +131,34 @@ void open_after_fork(bool child);
 
 // Serialize close and replacement against file range operations.
 void reset_fd_slots_after_fork();
+// Every descriptor of the process, the kernel's own too: only right before its end. False: some
+// may still be open.
+int open_file_list();  // for close_all_files; -1 also where no other descriptor would be left
+bool close_all_files(int list);
+// A lock of an open file description (flock, F_OFD_SETLK) outlives the last close where the file is
+// mapped, whichever process took it. Whether this one, or the one it was forked from, maps a file
+// that may have such a one.
+void note_description_lock(int fd);  // before it is taken
+void forget_mapped_files();          // exec: the mappings are gone
+bool may_hold_mapped_lock();
 int close_guest_slot(int fd);
 int replace_guest_slot(int from, int to, int flags);
 
 // Shared (fsid, inode) -> guest path cache in shm (bsd_fs.cpp), used by fsgetpath /
 // openbyid_np to resolve file-reference URLs and bookmarks across processes.
 void init_ino_cache();
+void init_locked_files();  // note_description_lock's, before the first fork
 // Optional Mac volume backed by an existing casefold directory. Set once at boot.
 bool set_casefold_volume(const char* guest);
 // Set kern.bootsessionuuid and kern.boottime once before any guest forks.
 void init_boot_session();
 void record_inode_path(int32_t fsid, uint64_t ino, const char* guest_path, bool listed = false);
 void note_inode_path(int32_t fsid, uint64_t ino, const char* guest_path);
+void record_dir_path(int32_t fsid, uint64_t ino, const char* guest_path);
 bool lookup_inode_path(int32_t fsid, uint64_t ino, char* out, size_t cap);
 bool lookup_local_inode_path(int32_t fsid, uint64_t ino, char* out, size_t cap);
+// The real name of a file by volume and inode: fsgetpath's answer (path::g_path_of_id).
+bool path_of_id(int32_t fsid, uint64_t ino, char* out, size_t cap);
 bool find_inode_path(int32_t fsid, uint64_t ino, char* out, size_t cap,
                      const char* stale = nullptr);
 
@@ -246,19 +264,27 @@ bool on_attached_volume(const char* host_path);
 // first word of an fsid (statfs, getattrlist) and dyld's file identities all are, one per
 // guest mount. By host path (resolved, as path::resolve leaves it) or descriptor; -1 when
 // the file is outside the guest's root (pipes, sockets, the host's device nodes).
-int32_t volume_dev(const char* host_path, bool* at_root = nullptr);
+// root_id: volume_root_id. real: the volume the file is on, not the one the joined volumes report
+// (fstatat's AT_REALDEV), where the root is 2.
+int32_t volume_dev(const char* host_path, uint64_t* root_id = nullptr, bool real = false);
 // Whether the file at host_path answers to fsid: the device it reports (volume_dev), or, for
-// a file on a Mac's firmlinked trees (/Users, /Applications, ...), also the Data volume's own
-// fsid, which statfs and ATTR_CMNEXT_REALFSID give for it.
+// a file of a Mac's joined System and Data volumes, also the fsid that statfs gives for "/".
 bool identity_matches(int32_t fsid, const char* host_path);
-// The fsid a Mac's firmlinked files report (that of "/") when fsid is the Data volume's own;
+// The device a Mac's joined System and Data volumes report (Data's) when fsid is that of "/";
 // fsid itself otherwise.
-int32_t firmlink_alias(int32_t fsid);
+int32_t joined_dev(int32_t fsid);
 int32_t volume_dev(int fd);
+// What the guest's stat tells of the file at host_path (bsd.cpp), from the host's `st` of it:
+// the guest's owner, mode, flags and times, and the device of its volume. fd: the file opened
+// by this process, or -1.
+darwin::stat64_ stat_of_file(const char* host_path, struct stat st, int fd = -1, bool follow = true);
 Sys quarantine_file(uint32_t call, uint64_t arg);
 Sys unlink_file(const char* name);
 Sys rename_files(const char* from, const char* to, unsigned flags);
-bool volume_root(const char* guest);
+// The object number of the volume root at a guest path (0: it is none), and the path of the root
+// with that number on the volume fsid names (nullptr: none).
+uint64_t volume_root_id(const char* guest);
+const char* volume_root_path(int32_t fsid, uint64_t id);
 // Prefix for the physical spelling of a Mac firmlink, or nullptr.
 const char* firmlink_mount(const char* guest);
 
@@ -301,6 +327,10 @@ int fchmod_extended(int held, uint32_t uid, uint32_t gid, int32_t mode, const vo
 // POSIX named semaphores (bsd_fs.cpp).
 Sys named_sem_open(const char* name, int oflag, uint32_t value);
 Sys freadlink(int fd, uint64_t buf, size_t cap);
+// fsync, fdatasync (data_only) and fcntl's F_FULLFSYNC and F_BARRIERFSYNC: the file is on the
+// host's disk when this returns. SQLite and whoever saves a document count on that order.
+Sys file_sync(int fd, bool data_only);
+Sys make_node(const char* guest_path, int64_t dirfd, uint32_t mode, uint32_t dev);
 Sys named_sem_unlink(const char* name);
 
 // APFS fsctl/ffsctl handlers, path getattrlist, and fd setattrlist (bsd_fs.cpp).

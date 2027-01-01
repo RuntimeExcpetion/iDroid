@@ -2,12 +2,25 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="phone_display">Экран</string>
-    <string name="display_next_boot">Применяется при следующей загрузке iPhone.</string>
     <string name="phone_zoom">Размер интерфейса</string>
     <string name="phone_quality">Качество рендеринга</string>
     <string name="phone_pixel_perfect">Попиксельный экран</string>
     <string name="phone_pixel_perfect_detail">Центрирует экран iPhone 1:1 с чёрными полосами, когда помещается. Масштабирует вниз для меньших окон.</string>
     <string name="phone_points_iphone14">iPhone 14 · 390 × 844 pt, если клавиатура закрывает поле ввода</string>
-    <string name="phone_points">%1$d pt в ширину · меньше точек — крупнее интерфейс</string>
+    <string name="phone_zoom_detail">Меньше точек — крупнее интерфейс</string>
     <string name="phone_points_native">%1$d pt в ширину · при масштабе 3× соответствует разрешению этого экрана</string>
+
+    <string name="phone_immersive">Полноэкранный</string>
+    <string name="phone_immersive_detail">Заполняет экраны телефонов выше 21:9 (до 22.5:9), не оставляя чёрных полос над и под изображением.</string>
+    <string name="phone_points_auto">Авто · %1$d pt (%2$s при %3$d×, по размеру экрана)</string>
+    <string name="phone_points_auto_native">Авто · %1$d pt (%2$s при %3$d×, родной масштаб 1:1)</string>
+    <string name="phone_points_auto_min">Авто · %1$d pt (%2$s при %3$d×, минимальная ширина)</string>
+    <string name="phone_points_auto_fallback">Авто · %1$d pt (%2$s при %3$d×)</string>
+    <string name="phone_points_auto_cpu">Авто · при использовании CPU — %1$d pt (%2$s при 2×)</string>
+    <string name="settings_dynamic_island">Dynamic Island</string>
+    <string name="settings_dynamic_island_off">Выкл.</string>
+    <string name="settings_dynamic_island_activities">С Live Activities</string>
+    <string name="settings_dynamic_island_always">Всегда</string>
+    <string name="settings_lock_screen">Экран блокировки</string>
+    <string name="settings_lock_screen_detail">Блокирует iOS, когда вы выходите из iDroid или гаснет экран Android. Код-пароля нет, поэтому это не защита; защищает блокировка Android.</string>
 </resources>

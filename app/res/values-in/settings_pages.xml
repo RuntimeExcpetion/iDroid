@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">Diizinkan</string>
+    <string name="permission_denied">Tidak diizinkan</string>
+    <string name="settings_rooms_detail">Bidang hitam yang disisakan untuk Android, agar Android lebih jarang mengambil geseran dan ketukan yang ditujukan untuk iOS.</string>
+    <string name="settings_audio_effects_detail">Menyalurkan suara lewat mixer Android untuk efek seperti Dolby Atmos. Nonaktifkan jika getaran tidak lagi selaras dengan nada dering.</string>
+    <string name="settings_privilege_detail">Dengan Shizuku atau root, iOS dapat mencari jaringan Wi-Fi tanpa batasan Android.</string>
+    <string name="settings_mac_keyboard_ways">Jika keduanya nonaktif, keyboard di layar tidak dapat dibuka.</string>
+    <string name="settings_logs_privacy">Log mungkin berisi detail perangkat, nama file, dan laporan crash. Periksa apakah ada informasi pribadi sebelum membagikannya secara publik.</string>
+    <string name="settings_packages_none">Belum terinstal</string>
+    <string name="mac_desktop_computer">Komputer</string>
+</resources>

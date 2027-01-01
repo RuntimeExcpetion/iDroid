@@ -1,0 +1,7 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="airdrop_looking">Se caută dispozitive în apropiere…</string>
+    <string name="airdrop_not_opened">Quick Share nu a putut fi deschis.</string>
+    <string name="airdrop_cannot_send">Acest conținut nu poate fi trimis.</string>
+    <string name="airdrop_partial">O parte din acest conținut nu poate fi trimisă. Nu s-a trimis nimic.</string>
+</resources>

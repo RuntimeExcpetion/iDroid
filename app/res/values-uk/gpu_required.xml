@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="gpu_required">iOS потрібен GPU, здатний виконувати її рендеринг, але GPU цього пристрою не підтримує це. Усе встановлене збережено.</string>
-    <string name="gpu_unsupported">GPU не може виконувати рендеринг для iOS: цей пристрій не підтримується.</string>
+    <string name="gpu_unsupported">GPU не може виконувати рендеринг для iOS.</string>
+    <string name="device_unsupported_title">Цей пристрій не підтримується</string>
     <string name="gpu_start_failed">Не вдалося запустити рендеринг GPU для iOS. Ваші встановлені застосунки та дані збережено.</string>
     <string name="gpu_check_failed">Не вдалося завершити перевірку GPU. Спробуйте перевірити ще раз.</string>
     <string name="gpu_required_before">Раніші версії відтворювали iOS на процесорі без запиту. Тепер це ваш вибір — унизу цієї сторінки. Усе встановлене збережено.</string>
@@ -15,5 +16,5 @@
     <string name="gpu_cpu_wait">Усе одно використовувати (%1$d)</string>
     <string name="settings_cpu_rendering">Дозволити резервний рендеринг CPU (не підтримується)</string>
     <string name="settings_cpu_rendering_detail">Якщо рендеринг GPU недоступний, iOS може запускатися на CPU. Рендеринг CPU повільний і може спричиняти проблеми з відображенням.</string>
-    <string name="settings_cpu_rendering_lighter">Коли CPU відтворює екран iPhone, iOS використовує роздільну здатність 2× і вмикає параметр «Зменшити прозорість». Зміни застосуються під час наступного завантаження iPhone.</string>
+    <string name="settings_cpu_rendering_lighter">Коли CPU відтворює екран iPhone, iOS використовує роздільну здатність 2× і вмикає параметр «Зменшити прозорість».</string>
 </resources>

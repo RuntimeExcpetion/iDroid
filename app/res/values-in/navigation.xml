@@ -1,28 +1,15 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
-    <string name="nav_wifi">Pengaturan Wi-Fi</string>
-    <string name="nav_location">Pengaturan lokasi</string>
-    <string name="nav_switch">Ganti sistem</string>
     <string name="nav_restart">Tahan untuk memulai ulang iOS</string>
     <string name="nav_unavailable">Pintasan tidak tersedia</string>
-    <string name="nav_control">Pusat Kontrol</string>
-    <string name="nav_offline">Offline</string>
-    <string name="nav_mobile">Seluler</string>
-    <string name="nav_ethernet">Ethernet</string>
-    <string name="nav_network">Jaringan</string>
-    <string name="nav_online">Online</string>
-    <string name="nav_limited">Belum terverifikasi</string>
-    <string name="nav_enable_assist">Aktifkan AssistiveTouch iOS</string>
     <string name="nav_control_hint">Ketuk untuk Pusat Kontrol, tahan untuk Pusat Notifikasi</string>
     <string name="nav_title">Tindakan cepat sistem tamu</string>
-    <string name="nav_detail">AssistiveTouch, Wi-Fi, lokasi, dan kontrol sistem tamu</string>
     <string name="nav_button">Tombol tindakan cepat mengambang</string>
     <string name="nav_button_detail">Ketuk untuk membuka tindakan cepat sistem tamu. Tahan untuk ke Layar Utama di iOS. Seret untuk memindahkan tombol.</string>
     <string name="nav_confirm_restart">Mulai ulang sistem iOS yang sedang berjalan?</string>
     <string name="nav_back">Kembali</string>
     <string name="nav_switcher">Pengalih App</string>
-    <string name="nav_output">Output media Android</string>
-    <string name="nav_pin">Sematkan layar (blokir gestur Android)</string>
+    <string name="nav_pin">Sematkan layar</string>
     <string name="nav_unpin">Lepas sematan layar</string>
     <string name="nav_pin_unavailable">Aktifkan Penyematan aplikasi di Pengaturan Keamanan Android terlebih dahulu</string>
     <string name="companion_auto_float">Buka Apple Watch bersama iPhone</string>
@@ -46,5 +33,7 @@
     <string name="companion_pip">Mengambang</string>
     <string name="companion_pip_failed">Picture-in-picture tidak tersedia. Periksa izin Android untuk iDroid.</string>
     <string name="companion_alarms">Sinkronkan alarm Apple Watch baru</string>
-    <string name="companion_alarms_detail">Mulai ulang kedua sistem lalu buka daftar alarm di keduanya. Saat terhubung, waktu, status aktif/nonaktif, dan penghapusan alarm satu kali yang baru akan disinkronkan. Menghentikan satu alarm pada menit pertama bisa ikut menghentikan alarm lainnya. Fitur tunda hanya berlaku di masing-masing perangkat, dan keduanya tetap bisa berbunyi setelah koneksi terputus.</string>
+    <string name="companion_alarms_detail">Alarm satu kali yang baru tetap sinkron saat keduanya terhubung. Setelah memulai ulang, buka dulu daftar alarm di masing-masing perangkat. Menghentikan satu alarm pada menit pertama bisa ikut menghentikan alarm lainnya.</string>
+    <string name="nav_home_cores">Peningkatan sentuhan Layar Utama (eksperimental)</string>
+    <string name="nav_home_cores_detail">Saat iOS dimulai berikutnya, inti CPU yang lebih cepat dipakai sebentar untuk Layar Utama saat layar disentuh. Ini juga berlaku untuk sentuhan di aplikasi dan bisa memakai daya lebih banyak.</string>
 </resources>

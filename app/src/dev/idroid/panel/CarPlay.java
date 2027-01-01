@@ -85,6 +85,9 @@ final class CarPlay {
                 wm.addLocalOnlyConnectionFailureListener(main::post, failureListener);
                 failureListenerRegistered = true;
             } catch (RuntimeException unavailable) {
+                // Without this listener onUnavailable() has no failure reason
+                // and releases instead of running the factory retry ladder.
+                Log.w(TAG, "No local-only Wi-Fi failure reasons", unavailable);
                 failureListenerRegistered = false;
             }
         }
@@ -310,6 +313,7 @@ final class CarPlay {
             req.pending = null;
             try {
                 owner.cm.requestNetwork(pending, req, owner.main, 45000);
+                req.approved();
                 Log.i(TAG, "Requested head unit Wi-Fi");
             } catch (RuntimeException failure) {
                 Log.w(TAG, "Unable to request head unit Wi-Fi");
@@ -515,6 +519,16 @@ final class CarPlay {
             main.postDelayed(expiry, 45000);
         }
 
+        // The framework is not asked until the guest approves, and its own
+        // prompt has a 45 s budget from requestNetwork(). Restart the address
+        // deadline there so the approval wait is not spent from the same
+        // timer that bounds the association.
+        void approved() {
+            main.removeCallbacks(expiry);
+            waiting = true;
+            main.postDelayed(expiry, 45000);
+        }
+
         Request(Handoff handoff, String ssid, String passphrase, byte[] peer, boolean hidden,
                 int security, int channel, int retryStep, WifiNetworkSpecifier spec, NetworkRequest pending) {
             super(ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO);
@@ -649,6 +663,10 @@ final class CarPlay {
                 release(this);
                 return;
             }
+            // Android's request has ended without an association; do not let the stale
+            // 45 s address timer cancel the 200 ms failure wait or 1500 ms factory retry.
+            main.removeCallbacks(expiry);
+            waiting = false;
             if (retryableFailure) {
                 scheduleFactoryRetry();
                 return;

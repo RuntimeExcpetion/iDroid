@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="vision_gpu_required">visionOS ต้องใช้ไดรเวอร์ Vulkan ที่วาดได้ทั้งหน้าจอ โปรดลองไดรเวอร์ GPU อื่นในการตั้งค่า การเรนเดอร์ด้วย CPU ใช้ไม่ได้</string>
+    <string name="vision_intro">จอแสดงผลเดียวแบบทดลองที่ 1920 × 1080 แตะหรือคลิกเพื่อเลือก ลากเพื่อเลื่อน และใช้สองนิ้วเพื่อซูมและเลื่อนภาพ ปุ่มด้านขวาใช้เปิดหน้าโฮม สลับการซูม หมุนจอแสดงผล และแสดงคีย์บอร์ดแบบกะทัดรัด</string>
+    <string name="vision_prepare_failed">ไม่สามารถเตรียม visionOS 27.2.1 (24N124) ได้ โปรดตรวจสอบเฟิร์มแวร์และบันทึกการเตรียม</string>
+    <string name="vision_home">โฮม</string>
+    <string name="vision_home_hint">แตะแอปเมื่อไอคอนหน้าโฮมปรากฏขึ้น ฉากแรกอาจใช้เวลาสักครู่ในการวาด</string>
+    <string name="vision_zoom">ซูมเข้าหรือปรับให้พอดีจอ</string>
+    <string name="vision_rotate">หมุนจอแสดงผล Android</string>
+    <string name="vision_keys">แสดงคีย์บอร์ดแบบกะทัดรัด</string>
+    <string name="vision_hide_keys">ซ่อนคีย์บอร์ดแบบกะทัดรัด</string>
+    <string name="vision_space">เว้นวรรค</string>
+    <string name="vision_keys_busy">ไม่มีช่องคีย์บอร์ดว่าง โปรดลองอีกครั้งเมื่อจอแสดงผลเชื่อมต่อแล้ว หรือถอดคีย์บอร์ดภายนอกออก</string>
+    <string name="vision_wait">กำลังรอจอแสดงผล visionOS</string>
+    <string name="vision_wait_detail">การบูตครั้งแรกอาจใช้เวลาหลายนาที หากจอยังว่างอยู่ โปรดตรวจสอบบันทึกการบูตและบันทึก GPU</string>
+</resources>

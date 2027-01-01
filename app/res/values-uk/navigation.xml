@@ -1,28 +1,40 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
-    <string name="nav_wifi">Налаштування Wi-Fi</string>
-    <string name="nav_location">Налаштування місцезнаходження</string>
-    <string name="nav_switch">Перемкнути систему</string>
     <string name="nav_restart">Утримуйте, щоб перезапустити iOS</string>
     <string name="nav_unavailable">Швидка дія недоступна</string>
-    <string name="nav_control">Control Center</string>
-    <string name="nav_offline">Офлайн</string>
-    <string name="nav_mobile">Мобільна мережа</string>
-    <string name="nav_ethernet">Ethernet</string>
-    <string name="nav_network">Мережа</string>
-    <string name="nav_online">Онлайн</string>
-    <string name="nav_limited">Не підтверджено</string>
-    <string name="nav_enable_assist">Увімкнути iOS AssistiveTouch</string>
     <string name="nav_control_hint">Натисніть для Control Center, утримуйте для Центру сповіщень</string>
     <string name="nav_title">Швидкі дії гостьової системи</string>
-    <string name="nav_detail">AssistiveTouch, Wi-Fi, місцезнаходження та керування гостьовою системою</string>
     <string name="nav_button">Плаваюча кнопка швидких дій</string>
     <string name="nav_button_detail">Натисніть, щоб відкрити швидкі дії. Утримуйте, щоб перейти на головний екран iOS. Перетягуйте, щоб перемістити кнопку.</string>
     <string name="nav_confirm_restart">Перезапустити поточну гостьову систему iOS?</string>
     <string name="nav_back">Назад</string>
     <string name="nav_switcher">Перемикач застосунків</string>
-    <string name="nav_output">Виведення звуку Android</string>
-    <string name="nav_pin">Закріпити екран (заблокувати жести Android)</string>
+    <string name="nav_pin">Закріпити екран</string>
     <string name="nav_unpin">Відкріпити екран</string>
     <string name="nav_pin_unavailable">Спочатку ввімкніть закріплення застосунків у налаштуваннях безпеки Android</string>
+
+    <string name="companion_auto_float">Відкривати Apple Watch разом з iPhone</string>
+    <string name="companion_auto_float_detail">Показувати годинник в окремому вікні під час запуску iPhone. Одночасна робота обох систем витрачає більше пам’яті та заряду.</string>
+    <string name="companion_open">Відкрити Apple Watch</string>
+    <string name="companion_remote">Пульт</string>
+    <string name="companion_return">iPhone</string>
+    <string name="companion_failed">Не вдалося запустити годинник-компаньйон. Перевірте, що iPhone працює, а watchOS налаштовано.</string>
+    <string name="companion_crown">Натисніть Digital Crown</string>
+    <string name="companion_home">На головний екран</string>
+    <string name="companion_refresh">Оновити</string>
+    <string name="companion_sending">Очікування другого пристрою…</string>
+    <string name="companion_received">Пульт отримав натискання кнопки. %1$s.</string>
+    <string name="companion_unconfirmed">Натискання не підтверджено. Перевірте другий пристрій, перш ніж повторити.</string>
+    <string name="companion_connecting">Перевірка дисплея…</string>
+    <string name="companion_on">Дисплей увімкнено</string>
+    <string name="companion_off">Дисплей вимкнено</string>
+    <string name="companion_unavailable">Немає підключення. Спершу запустіть обидві системи.</string>
+    <string name="companion_switch">Перемикання систем вимкне і iPhone, і Apple Watch. Спершу збережіть роботу на обох пристроях. Система без прошивки завантажить її.</string>
+    <string name="companion_restart">Перезапустити iPhone і вимкнути Apple Watch? Спершу збережіть роботу на обох пристроях.</string>
+    <string name="companion_pip">В окремому вікні</string>
+    <string name="companion_pip_failed">Картинка в картинці недоступна. Перевірте дозвіл Android для iDroid.</string>
+    <string name="companion_alarms">Синхронізувати нові будильники Apple Watch</string>
+    <string name="companion_alarms_detail">Нові одноразові будильники синхронізуються, поки підключено обидва пристрої. Після перезапуску спершу відкрийте список будильників на кожному з них. Зупинка будильника в першу хвилину може зупинити обидва.</string>
+    <string name="nav_home_cores">Прискорення торкань на головному екрані (експериментально)</string>
+    <string name="nav_home_cores_detail">Із наступного запуску iOS під час торкання екрана для головного екрана ненадовго надається перевага швидшим ядрам CPU. Це стосується й торкань у програмах і може витрачати більше енергії.</string>
 </resources>

@@ -133,9 +133,11 @@ uint32_t kobject_port(mig::Kobj, uint64_t) { return g_next_port; }
 namespace gpu {
 // The GPU host's alignment of linear images' rows, as the device info gives it (64: none).
 uint32_t g_rows = 64;
+SurfacePlaneLayout g_plane_layout{64, 64, 0, 0};
 int g_ram_fd = -1;
 uint64_t g_ram_size = 0;
 uint32_t surface_row_alignment() { return g_rows; }
+SurfacePlaneLayout surface_plane_layout() { return g_plane_layout; }
 bool g_polling = false;
 bool surface_ram(int* fd, uint64_t* size, bool* polling) {
   if (g_ram_fd < 0) return false;
@@ -934,6 +936,65 @@ int main() {
     gpu::g_rows = 64;
   }
   {
+    // Driver-probed plane layout: Maleoon 910 (512B rows, 4 KiB offset/size alignment) keeps
+    // 512B row strides and page-aligns derived plane offsets/sizes.
+    gpu::g_rows = 512;
+    gpu::g_plane_layout = {4096, 4096, 0, 0};
+    iosurface::Props p{};
+    p.width = 1170;
+    p.height = 659;
+    p.pixel_format = 0x62336138;  // 'b3a8'
+    p.plane_count = 2;
+    p.planes[0] = {1170, 659, 0, 0, 0, 4, 1, 1};
+    p.planes[1] = {1170, 659, 0, 0, 0, 1, 1, 1};
+    check(iosurface::layout(p) && p.planes[0].bytes_per_row == 5120 &&
+              p.planes[1].bytes_per_row == 1536 &&
+              p.planes[0].size == 3375104 &&
+              p.planes[1].base == 3375104 &&
+              p.planes[1].offset == 3375104 &&
+              p.planes[1].size == 1015808 &&
+              p.alloc_size == 4390912,
+          "512B host alignment keeps 512B row strides and page-aligns derived plane offsets/sizes");
+    // Mali-G715 (64B rows/alignment, 256B per 128x64 tile + 64B header tail) appends exact tail.
+    gpu::g_rows = 64;
+    gpu::g_plane_layout = {64, 64, 256, 64};
+    iosurface::Props m{};
+    m.width = 1170;
+    m.height = 659;
+    m.pixel_format = 0x62336138;  // 'b3a8'
+    m.plane_count = 2;
+    m.planes[0] = {1170, 659, 0, 0, 0, 4, 1, 1};
+    m.planes[1] = {1170, 659, 0, 0, 0, 1, 1, 1};
+    check(iosurface::layout(m) && m.planes[0].bytes_per_row == 4736 &&
+              m.planes[1].bytes_per_row == 1216 &&
+              m.planes[0].size == 3149248 &&
+              m.planes[1].base == 3149248 &&
+              m.planes[1].offset == 3149248 &&
+              m.planes[1].size == 829568 &&
+              m.alloc_size == vm::round_up(3978816),
+          "64B host alignment with 256B/tile+64B tail pads 'b3a8' 1170x659 planes to exact req.size");
+    gpu::g_plane_layout = {64, 64, 0, 0};
+  }
+  {
+    // Plain fallback must preserve unrounded omitted plane sizes for tightly sized explicit-stride
+    // surfaces (96x1 'b3a8', strides 384/96, offsets 0/384, alloc_size 480).
+    gpu::g_rows = 64;
+    gpu::g_plane_layout = {64, 64, 0, 0};
+    iosurface::Props t{};
+    t.width = 96;
+    t.height = 1;
+    t.pixel_format = 0x62336138;  // 'b3a8'
+    t.alloc_size = 480;
+    t.plane_count = 2;
+    t.planes[0] = {96, 1, 0, 384, 0, 4, 1, 1};
+    t.planes[0].has_offset = true;
+    t.planes[1] = {96, 1, 384, 96, 0, 1, 1, 1};
+    t.planes[1].has_offset = true;
+    check(iosurface::layout(t) && t.planes[0].size == 384 && t.planes[1].size == 96 &&
+              t.alloc_size == vm::round_up(480),
+          "plain fallback preserves unrounded plane sizes for tight explicit-stride 'b3a8' 96x1");
+  }
+  {
     // has_base = false with explicit offset = top_lead recovers base = 0 and fits tightly in alloc_size.
     iosurface::Props p{};
     p.width = 64;
@@ -1192,6 +1253,13 @@ int main() {
       return static_cast<uint32_t>(iosurface::trap(9, a));
     };
     if (state) {
+      auto read_st_word = [&](uint64_t off) {
+        uint32_t w = 0;
+        memcpy(&w, reinterpret_cast<const uint8_t*>(state + off), 4);
+        return w;
+      };
+      check(read_st_word(0x20) == 1 && read_st_word(0x28) == 8,
+            "fresh surface exposes empty dict size before any bulk write");
       const auto* at = reinterpret_cast<const uint8_t*>(state + 0x34);  // where clients read them
       check(set(1, 0x4000 | 0x8) == 0 && at[100] == 1 && at[56] == 1, "attachments set on a surface are in its state page");
       check(take(id, 0x4000) == 0 && at[100] == 0 && at[56] == 1, "one taken away is zero again, the other stays");
@@ -1284,8 +1352,8 @@ int main() {
       }
       // Single-key set_value ([value, key]) and bulk attachment coexist cleanly.
       check(set(3, 0x4000) == 0 && at[100] == 3, "bulk attachment still active before KV writes");
-      check(st_word(0x20) == 3 && st_word(0x28) == 8,
-            "bulk attachment exposes empty dict size so IOSurfaceCopyAllValues does not return NULL");
+      check(st_word(0x20) == 1 && st_word(0x28) == 8,
+            "fresh/bulk-only surface exposes empty dict size so IOSurfaceCopyAllValues does not return NULL");
       {
         std::vector<uint8_t> empty_dict;
         uint32_t emagic = 0, edef = 0;
@@ -1378,7 +1446,8 @@ int main() {
                     std::string::npos,
             "SharedB stays intact after removing SharedA");
       check(kv_get(id, "", reply) == 0 && reply.size() > 20, "selector 10 empty key returns all attachments dict");
-      check(kv_remove(id, "", reply) == 0 && st_word(0x28) == 0, "selector 11 empty key clears all and zeros size");
+      check(kv_remove(id, "", reply) == 0 && st_word(0x28) == 8,
+            "selector 11 empty key clears all and keeps 8B empty dict size");
       // Leave one key present before trap(5) so rmdir(g_shm_dir) verifies drop_global unlinks ios-<id>-kv.
       check(iosurface::method(9, {}, set1, nullptr, out, reply) == 0 && at[100] == 3,
             "KV re-set before release leaves bulk attachment intact");
@@ -1670,9 +1739,9 @@ int main() {
               "KV round-trip remove_all_values clears store");
         uint32_t attach_sz = 0;
         if (st) memcpy(&attach_sz, reinterpret_cast<const uint8_t*>(st + 0x28), 4);
-        check(attach_sz == 0 && iosurface::method(10, {}, make_key_arg(rid, ""), nullptr, out, rep) == 0 &&
+        check(attach_sz == 8 && iosurface::method(10, {}, make_key_arg(rid, ""), nullptr, out, rep) == 0 &&
                   rep.size() == 20,
-              "KV round-trip remove_all_values leaves empty dict and zero size");
+              "KV round-trip remove_all_values leaves empty dict and 8B size");
 
         const uint32_t bogus = rid + 9999;
         constexpr int32_t kNotFound = static_cast<int32_t>(0xe00002f0);

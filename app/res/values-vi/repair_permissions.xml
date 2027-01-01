@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="repair_perms">Sửa quyền</string>
+    <string name="repair_perms_detail">Khôi phục quyền sở hữu còn thiếu cho cơ sở dữ liệu Keychain và trustd nếu đăng nhập bị treo hoặc ứng dụng không lưu được thông tin xác thực.</string>
+    <string name="repair_perms_confirm_message">Thao tác này khôi phục siêu dữ liệu quyền sở hữu của hệ thống khách còn thiếu trên các tệp cơ sở dữ liệu Keychain và trustd đã được xác minh, đồng thời kiểm tra chế độ quyền của các thư mục hệ thống tiêu chuẩn. Các ghi đè quyền sở hữu hiện có, ứng dụng và dữ liệu người dùng được giữ nguyên. iOS sẽ dừng trong lúc sửa; bạn có thể khởi động lại sau đó.</string>
+    <string name="repair_perms_action">Sửa</string>
+    <string name="repair_perms_running">Đang sửa quyền…</string>
+    <string name="repair_perms_done_updated">Đã sửa quyền (%1$d mục đã cập nhật).</string>
+    <string name="repair_perms_done_updated_skipped">Đã sửa quyền (%1$d mục đã cập nhật, %2$d mục hiện có hoặc tùy chỉnh được giữ nguyên).</string>
+    <string name="repair_perms_done_skipped">Không có thay đổi nào đủ điều kiện được thực hiện (%1$d mục hiện có hoặc tùy chỉnh được giữ nguyên).</string>
+    <string name="repair_perms_done_clean">Không cần thay đổi quyền nào đủ điều kiện.</string>
+    <string name="repair_perms_failed">Không sửa được quyền: %1$s</string>
+    <string name="repair_perms_restart">Khởi động lại ngay</string>
+    <string name="repair_perms_later">Để sau</string>
+</resources>

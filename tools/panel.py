@@ -96,7 +96,7 @@ class Frames(threading.Thread):
                     if kind == "power":
                         self.on = f
                     else:
-                        self.last, self.count, self.at = f, self.count + 1, time.time()
+                        self.last, self.count, self.at = f, self.count + 1, time.monotonic()
                         if self.keep is not None:
                             self.keep.append(f)
                     self.cond.notify_all()
@@ -109,17 +109,21 @@ class Frames(threading.Thread):
                 self.closed = True
                 self.cond.notify_all()
 
-    def settled(self, quiet):
-        """The newest frame once none has arrived for `quiet` seconds, or after twice that
-        if the screen keeps animating."""
+    def settled(self, quiet, after=None):
+        """Wait for `quiet` seconds since the last input or frame, whichever came later.
+        Stop after twice that if the screen keeps animating."""
         with self.cond:
             while self.last is None and not self.closed:
                 self.cond.wait()
             if self.last is None:
                 raise EOFError(self.close_reason or "panel link closed")
-            end = time.time() + 2 * quiet
-            while time.time() - self.at < quiet and time.time() < end:
-                self.cond.wait(min(quiet - (time.time() - self.at), end - time.time()) + 0.01)
+            end = time.monotonic() + 2 * quiet
+            while not self.closed:
+                latest = self.at if after is None else max(self.at, after)
+                remaining = min(latest + quiet, end) - time.monotonic()
+                if remaining <= 0:
+                    break
+                self.cond.wait(remaining)
             return self.last
 
 
@@ -383,13 +387,13 @@ def _run_panel(s, actions):
     s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     frames = Frames(s)
     frames.start()
-    acted = False
+    last_input = None
     for action in actions:
         cmd = action[0]
         if cmd == "shot":
             path = action[1]
             try:
-                w, h, seq, px = frames.settled(1.5 if acted else 0.3)
+                w, h, seq, px = frames.settled(1.5 if last_input is not None else 0.3, after=last_input)
             except EOFError as e:
                 sys.exit(e)
             write_png(path, w, h, px)
@@ -399,13 +403,13 @@ def _run_panel(s, actions):
             touch(s, 0, x, y)
             time.sleep(0.08)
             touch(s, 2, x, y)
-            acted = True
+            last_input = time.monotonic()
         elif cmd == "hold":
             _, x, y, seconds = action
             touch(s, 0, x, y)
             time.sleep(seconds)
             touch(s, 2, x, y)
-            acted = True
+            last_input = time.monotonic()
         elif cmd == "swipe":
             _, x1, y1, x2, y2, seconds = action
             steps = max(2, int(seconds / 0.016))
@@ -414,7 +418,7 @@ def _run_panel(s, actions):
                 time.sleep(seconds / steps)
                 touch(s, 1, x1 + (x2 - x1) * k / steps, y1 + (y2 - y1) * k / steps)
             touch(s, 2, x2, y2)
-            acted = True
+            last_input = time.monotonic()
         elif cmd == "wake":  # the side button, if the panel is off
             with frames.cond:
                 while frames.on is None and not frames.closed:
@@ -426,26 +430,26 @@ def _run_panel(s, actions):
                 for down in (1, 0):
                     s.sendall(struct.pack("<5I", KEY, 0x0C, 0x30, down, 0))
                     time.sleep(0.08)
+                last_input = time.monotonic()
                 with frames.cond:
                     frames.cond.wait_for(lambda: frames.on, 5)
                     on = frames.on
                 if not on:
                     sys.exit("the panel is still off: the side button did not wake it")
-            acted = True
         elif cmd == "key":
             name = action[1]
             usage = {"power": 0x30, "volup": 0xE9, "voldown": 0xEA, "home": 0x40}[name]
             s.sendall(struct.pack("<5I", KEY, 0x0C, usage, 1, 0))
             time.sleep(0.08)
             s.sendall(struct.pack("<5I", KEY, 0x0C, usage, 0, 0))
-            acted = True
+            last_input = time.monotonic()
         elif cmd == "crown":  # a watch's Digital Crown, turned: so far in all, in small steps
             total = action[1]
             steps = 20
             for _ in range(steps):
                 s.sendall(struct.pack("<If3I", WHEEL, total / steps, 0, 0, 0))
                 time.sleep(0.02)
-            acted = True
+            last_input = time.monotonic()
         elif cmd == "watch":
             out, seconds = action[1], action[2]
             with frames.cond:

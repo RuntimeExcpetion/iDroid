@@ -1,29 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
-    <string name="nav_wifi">Wi-Fi सेटिंग्स</string>
-    <string name="nav_location">स्थान सेटिंग्स</string>
-    <string name="nav_switch">सिस्टम बदलें</string>
-    <string name="nav_restart">iOS को पुनरारंभ करने के लिए दबाए रखें</string>
+    <string name="nav_restart">iOS रीस्टार्ट के लिए दबाए रखें</string>
     <string name="nav_unavailable">शॉर्टकट उपलब्ध नहीं है</string>
-    <string name="nav_control">Control Center</string>
-    <string name="nav_offline">ऑफ़लाइन</string>
-    <string name="nav_mobile">सेल्युलर</string>
-    <string name="nav_ethernet">ईथरनेट</string>
-    <string name="nav_network">नेटवर्क</string>
-    <string name="nav_online">ऑनलाइन</string>
-    <string name="nav_limited">असत्यापित</string>
-    <string name="nav_enable_assist">iOS AssistiveTouch सक्षम करें</string>
     <string name="nav_control_hint">Control Center के लिए टैप करें, Notification Center के लिए दबाए रखें</string>
     <string name="nav_title">गेस्ट त्वरित क्रियाएं</string>
-    <string name="nav_detail">AssistiveTouch, Wi-Fi, स्थान और गेस्ट नियंत्रण</string>
     <string name="nav_button">फ़्लोटिंग त्वरित क्रिया बटन</string>
     <string name="nav_button_detail">गेस्ट त्वरित क्रियाएं खोलने के लिए टैप करें। iOS में होम पर जाने के लिए दबाए रखें। बटन को ले जाने के लिए ड्रैग करें।</string>
     <string name="nav_confirm_restart">वर्तमान iOS गेस्ट को पुनरारंभ करें?</string>
     <string name="nav_back">पीछे</string>
     <string name="nav_switcher">ऐप स्विचर</string>
-    <string name="nav_output">Android मीडिया आउटपुट</string>
-    <string name="nav_pin">स्क्रीन पिन करें (Android जेस्चर ब्लॉक करें)</string>
+    <string name="nav_pin">स्क्रीन पिन करें</string>
     <string name="nav_unpin">स्क्रीन अनपिन करें</string>
     <string name="nav_pin_unavailable">पहले Android सुरक्षा सेटिंग्स में ऐप पिनिंग सक्षम करें</string>
+    <string name="companion_auto_float">iPhone के साथ Apple Watch खोलें</string>
+    <string name="companion_auto_float_detail">iPhone शुरू होने पर वॉच को फ़्लोट करें। दोनों सिस्टम चलाने से ज़्यादा मेमोरी और बैटरी लगती है।</string>
+    <string name="companion_open">Apple Watch खोलें</string>
+    <string name="companion_remote">रिमोट</string>
+    <string name="companion_return">iPhone</string>
+    <string name="companion_failed">साथी वॉच शुरू नहीं हो सकी। जांचें कि iPhone चल रहा है और watchOS सेटअप है।</string>
+    <string name="companion_crown">Digital Crown दबाएं</string>
+    <string name="companion_home">होम स्क्रीन पर जाएं</string>
+    <string name="companion_refresh">रीफ़्रेश करें</string>
+    <string name="companion_sending">दूसरे डिवाइस की प्रतीक्षा हो रही है…</string>
+    <string name="companion_received">रिमोट पैनल को बटन दबाव मिला। %1$s।</string>
+    <string name="companion_unconfirmed">बटन दबाव की पुष्टि नहीं हुई। फिर से प्रयास करने से पहले दूसरा डिवाइस जांचें।</string>
+    <string name="companion_connecting">डिस्प्ले की जांच हो रही है…</string>
+    <string name="companion_on">डिस्प्ले चालू है</string>
+    <string name="companion_off">डिस्प्ले बंद है</string>
+    <string name="companion_unavailable">कनेक्ट नहीं है। पहले दोनों सिस्टम खोलें।</string>
+    <string name="companion_switch">सिस्टम बदलने पर iPhone और Apple Watch दोनों बंद हो जाएंगे। पहले दोनों डिवाइस पर अपना काम सेव करें। जिस सिस्टम में फ़र्मवेयर नहीं है, वह उसे डाउनलोड करेगा।</string>
+    <string name="companion_restart">iPhone रीस्टार्ट करें और Apple Watch बंद करें? पहले दोनों डिवाइस पर अपना काम सेव करें।</string>
+    <string name="companion_pip">फ़्लोट करें</string>
+    <string name="companion_pip_failed">पिक्चर-इन-पिक्चर उपलब्ध नहीं है। Android में iDroid की अनुमति जांचें।</string>
+    <string name="companion_alarms">Apple Watch के नए अलार्म सिंक करें</string>
+    <string name="companion_alarms_detail">दोनों के कनेक्ट रहने पर नए एक-बार वाले अलार्म एक साथ चलते रहते हैं। रीस्टार्ट के बाद पहले दोनों पर अलार्म सूची खोलें। किसी एक को उसके पहले मिनट में रोकने से दोनों रुक सकते हैं।</string>
+    <string name="nav_home_cores">होम स्क्रीन टच बूस्ट (प्रयोगात्मक)</string>
+    <string name="nav_home_cores_detail">iOS के अगले स्टार्ट से, स्क्रीन छूने पर होम स्क्रीन के लिए कुछ देर तक तेज़ CPU कोर को प्राथमिकता दी जाएगी। यह ऐप्स में टच पर भी लागू होता है और अधिक बिजली ले सकता है।</string>
 </resources>

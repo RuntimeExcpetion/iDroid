@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="ipa_history">Sejarah pemasangan IPA</string>
-    <string name="ipa_history_detail">Kemajuan, pendaftaran dan keputusan undur balik</string>
     <string name="ipa_status_error">Tidak dapat menyimpan status pemasangan.</string>
     <string name="ipa_none">Belum ada pemasangan dalam persekitaran ini.</string>
     <string name="ipa_note">Pendaftaran tidak mengesahkan pelancaran pertama. Anda boleh menutup panel ini semasa pemasangan diteruskan.</string>

@@ -2,10 +2,9 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="phone_display">디스플레이</string>
-    <string name="display_next_boot">다음 iPhone 부팅부터 적용됩니다.</string>
     <string name="phone_zoom">인터페이스 크기</string>
     <string name="phone_quality">렌더링 품질</string>
-    <string name="phone_points">너비 %1$d pt · 포인트가 적을수록 인터페이스가 커집니다</string>
+    <string name="phone_zoom_detail">포인트가 적을수록 인터페이스가 커집니다</string>
     <string name="phone_points_native">너비 %1$d pt · 3×에서 이 화면의 해상도와 같습니다</string>
     <string name="phone_pixel_perfect">픽셀 퍼펙트 디스플레이</string>
     <string name="phone_pixel_perfect_detail">화면에 맞으면 iPhone 화면을 1:1 배율로 가운데에 두고 검은 여백을 채웁니다. 창이 작으면 화면에 맞게 축소합니다.</string>
@@ -18,10 +17,9 @@
     <string name="settings_dynamic_island_off">끔</string>
     <string name="settings_dynamic_island_activities">실시간 현황과 함께</string>
     <string name="settings_dynamic_island_always">항상</string>
-    <string name="settings_dynamic_island_detail">iPhone 14의 노치 위치에 iOS가 인터페이스 크기에 맞춘 자체 다이내믹 아일랜드를 표시합니다. 실시간 현황과 함께를 선택하면 실행 중일 때만 아일랜드가 나타나고, 항상을 선택하면 iPhone처럼 유휴 상태에서도 알약 모양이 표시됩니다. 다음 iPhone 부팅 때 적용됩니다.</string>
     <string name="phone_points_iphone14">iPhone 14 · 키보드 겹침 앱용 390 × 844 pt</string>
     <string name="phone_immersive">몰입 모드</string>
-    <string name="phone_immersive_detail">21:9보다 긴 휴대전화(최대 22.5:9)에서 iPhone 레이아웃에 세로 공간을 더 주어 검은 여백 없이 비율을 유지하며 화면을 채웁니다. iPhone 14 프리셋은 390 × 844 pt를 유지하므로 여백이 남을 수 있습니다. 다음 iPhone 부팅 시 적용됩니다. 픽셀 퍼펙트 디스플레이는 여전히 화면을 1:1로 가운데에 두며 검은 여백이 남을 수 있습니다.</string>
+    <string name="phone_immersive_detail">21:9보다 긴 휴대전화(최대 22.5:9)에서 iPhone 레이아웃에 세로 공간을 더 주어 검은 여백 없이 비율을 유지하며 화면을 채웁니다.</string>
     <string name="settings_lock_screen">잠금 화면</string>
-    <string name="settings_lock_screen_detail">iDroid를 벗어나거나 Android 화면이 꺼지면 iOS를 잠그고, 돌아오면 iOS 자체 잠금 화면으로 깨웁니다. 위로 쓸어올려 잠금 해제하세요. 게스트 암호는 없으므로 보안 기능이 아니며 Android 잠금이 보호합니다. 변경 후 iOS를 다시 시작하세요.</string>
+    <string name="settings_lock_screen_detail">iDroid를 벗어나거나 Android 화면이 꺼지면 iOS를 잠그고, 돌아오면 iOS 자체 잠금 화면으로 깨웁니다. 게스트 암호는 없으므로 보안 기능이 아니며 Android 잠금이 보호합니다.</string>
 </resources>

@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="gpu_required">iOS a besoin d’un GPU capable de dessiner pour lui, et celui de cet appareil ne le peut pas. Ce qui est installé est conservé.</string>
-    <string name="gpu_unsupported">Le GPU ne peut pas dessiner pour iOS : cet appareil n’est pas pris en charge.</string>
+    <string name="gpu_unsupported">Le GPU ne peut pas dessiner pour iOS.</string>
+    <string name="device_unsupported_title">Cet appareil n’est pas pris en charge</string>
     <string name="gpu_required_before">Les versions précédentes dessinaient iOS sur le processeur ici sans demander. C’est désormais à toi de choisir, en bas de cette page. Ce qui est installé est conservé.</string>
     <string name="gpu_required_android">Le rendu matériel nécessite Android 11 ou plus récent : cet appareil n’est pas pris en charge.</string>
     <string name="gpu_required_build">Cette version de l’app n’a pas de prise en charge du GPU.</string>
@@ -13,7 +14,7 @@
     <string name="gpu_cpu_wait">Utiliser quand même (%1$d)</string>
     <string name="settings_cpu_rendering">Rendu CPU (non pris en charge)</string>
     <string name="settings_cpu_rendering_detail">iOS démarre même si le GPU de cet appareil ne peut pas dessiner pour lui. Lent ; des problèmes de vitesse ou d’affichage sont à prévoir.</string>
-    <string name="settings_cpu_rendering_lighter">Pour épargner le processeur, l’iPhone est dessiné en 2× et Réduire la transparence d’iOS est activé. S’applique au prochain démarrage de l’iPhone.</string>
+    <string name="settings_cpu_rendering_lighter">Pour épargner le processeur, l’iPhone est dessiné en 2× et Réduire la transparence d’iOS est activé.</string>
     <string name="gpu_start_failed">Le rendu par GPU n’a pas pu démarrer pour iOS. Vos apps et données installées sont conservées.</string>
     <string name="gpu_check_failed">La vérification du GPU n’a pas pu se terminer. Réessaie de vérifier.</string>
 </resources>

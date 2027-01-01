@@ -13,7 +13,7 @@ import java.io.IOException;
  *
  * Mid- and low-tier devices default to 2× rendering and a 60 Hz Auto refresh cap so
  * framebuffers, render targets and GPU fillrate stay within memory and thermal budgets:
- * - <= 6.5 GiB usable physical RAM (4 GB and 6 GB phones, matching metal2vulkan/reims-vgpu)
+ * - <= 6.5 GiB usable physical RAM (6 GB phones, matching metal2vulkan/reims-vgpu)
  * - <= 720 px screen short side (720p phones, where 2× is already 1:1 native)
  * - small-floor GPU (e.g. 2-core Mali-G57 or Vulkan 1.1/1.2 fallback)
  * - mid/low-tier CPU architecture from /proc/cpuinfo ARM MIDR (no Cortex-X2+/C1-Ultra,
@@ -23,6 +23,8 @@ import java.io.IOException;
  * flagship architectures are never misclassified.
  */
 final class DeviceTier {
+    /** Minimum advertised device RAM (GB) supported by the setup guide. */
+    static final int MIN_SUPPORTED_MEMORY_GB = 6;
     /** Physical RAM threshold (6.5 GiB) matching metal2vulkan/reims-vgpu/display_out/jetsam. */
     static final long LOW_RAM_BYTES = 13L << 29;
     /** Screen short-side floor (px) at or below which 2× is already native resolution. */
@@ -39,6 +41,26 @@ final class DeviceTier {
     private static volatile boolean flagshipCpuCached;
 
     private DeviceTier() { }
+
+    /**
+     * The device's memory as sold (GB): what Android reports, rounded up to the nearest size sold,
+     * or 0 if unavailable.
+     */
+    static int soldMemoryGb(long totalMemoryBytes) {
+        if (totalMemoryBytes <= 0) return 0;
+        for (int gb : new int[] {2, 3, 4, 6, 8, 10, 12, 16, 18, 20, 24})
+            if (totalMemoryBytes <= ((long) gb << 30)) return gb;
+        return 32;
+    }
+
+    /**
+     * Whether a device with the given reported physical RAM meets the 6 GB minimum.
+     * Unreadable / zero values stay allowed so a faulty sysinfo read never blocks setup.
+     */
+    static boolean memorySupported(long totalMemoryBytes) {
+        int sold = soldMemoryGb(totalMemoryBytes);
+        return sold == 0 || sold >= MIN_SUPPORTED_MEMORY_GB;
+    }
 
     /**
      * Whether Auto display settings should prefer the lighter 2× / 60 Hz tier for a device

@@ -1,12 +1,11 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="phone_display">Beeldscherm</string>
-    <string name="display_next_boot">Wordt toegepast bij de volgende herstart van de iPhone.</string>
     <string name="phone_zoom">Interfacegrootte</string>
     <string name="phone_quality">Renderingkwaliteit</string>
     <string name="phone_pixel_perfect">Pixel-perfecte weergave</string>
     <string name="phone_pixel_perfect_detail">Centreert het iPhone-scherm op 1:1 met zwarte balken wanneer het past. Schaalt het omlaag om in kleinere vensters te passen.</string>
-    <string name="phone_points">%1$d pt breed · minder punten vergroten de interface</string>
+    <string name="phone_zoom_detail">Minder punten vergroten de interface</string>
     <string name="phone_points_native">%1$d pt breed · komt overeen met de resolutie van dit scherm op 3×</string>
     <string name="phone_points_auto">Auto · %1$d pt (%2$s op %3$d×, past op scherm)</string>
     <string name="phone_points_auto_native">Auto · %1$d pt (%2$s op %3$d×, native 1:1)</string>
@@ -17,10 +16,9 @@
     <string name="settings_dynamic_island_off">Uit</string>
     <string name="settings_dynamic_island_activities">Met Live Activiteiten</string>
     <string name="settings_dynamic_island_always">Altijd</string>
-    <string name="settings_dynamic_island_detail">iOS toont zijn eigen Dynamic Island waar de iPhone 14 zijn inkeping heeft, aangepast aan de interface. Met Live Activiteiten verschijnt het eiland alleen wanneer er een actief is; Altijd toont de pil ook in rust, net als op een iPhone. Wordt toegepast bij de volgende herstart van de iPhone.</string>
     <string name="phone_points_iphone14">iPhone 14 · 390 × 844 pt voor apps met toetsenbordoverlap</string>
     <string name="phone_immersive">Meeslepend</string>
-    <string name="phone_immersive_detail">Geeft de iPhone-indeling meer verticale ruimte op telefoons langer dan 21:9, tot 22.5:9, zodat het beeld zijn verhouding behoudt en het scherm vult zonder zwarte balken. De voorinstelling iPhone 14 blijft 390 × 844 pt, dus daar kunnen nog balken verschijnen. Geldt bij de volgende start van iPhone. Pixel-perfecte weergave centreert het beeld nog steeds op 1:1.</string>
+    <string name="phone_immersive_detail">Geeft de iPhone-indeling meer verticale ruimte op telefoons langer dan 21:9, tot 22.5:9, zodat het beeld zijn verhouding behoudt en het scherm vult zonder zwarte balken.</string>
     <string name="settings_lock_screen">Toegangsscherm</string>
-    <string name="settings_lock_screen_detail">Vergrendelt iOS wanneer je iDroid verlaat of het Android-scherm uitgaat, en opent bij terugkeer het eigen toegangsscherm van iOS. Veeg omhoog om te ontgrendelen. Er is geen toegangscode in de gast, dus dit is geen beveiliging; de Android-vergrendeling wel. Start iOS opnieuw na het aan- of uitzetten.</string>
+    <string name="settings_lock_screen_detail">Vergrendelt iOS wanneer je iDroid verlaat of het Android-scherm uitgaat, en opent bij terugkeer het eigen toegangsscherm van iOS. Er is geen toegangscode in de gast, dus dit is geen beveiliging; de Android-vergrendeling wel.</string>
 </resources>

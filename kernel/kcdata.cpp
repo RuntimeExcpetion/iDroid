@@ -210,7 +210,8 @@ uint32_t collect_dyld_images(DyldUuidInfo64* out, uint32_t cap) {
 
 uint32_t collect_backtrace(uint64_t pc, uint64_t lr, uint64_t fp, uint64_t* out, uint32_t cap) {
   uint32_t n = 0;
-  if (n < cap && pc) out[n++] = strip_pac(pc);
+  const uint64_t first_pc = strip_pac(pc);
+  if (n < cap && first_pc) out[n++] = first_pc;
   uint64_t cur = strip_pac(fp);
   uint64_t first_lr = strip_pac(lr);
   bool added_lr = false;
@@ -219,7 +220,7 @@ uint32_t collect_backtrace(uint64_t pc, uint64_t lr, uint64_t fp, uint64_t* out,
     if (!safe_read(cur, pair, sizeof pair)) break;
     uint64_t next = strip_pac(pair[0]);
     uint64_t ret = strip_pac(pair[1]);
-    if (i == 0 && first_lr && first_lr != ret && first_lr != strip_pac(pc) && vm::in_guest(first_lr)) {
+    if (i == 0 && first_lr && first_lr != ret && first_lr != first_pc && vm::in_guest(first_lr)) {
       out[n++] = first_lr;
       added_lr = true;
     }
@@ -227,7 +228,8 @@ uint32_t collect_backtrace(uint64_t pc, uint64_t lr, uint64_t fp, uint64_t* out,
     if (!next || next <= cur) break;
     cur = next;
   }
-  if (!added_lr && n == 1 && first_lr && first_lr != out[0] && vm::in_guest(first_lr) && n < cap) {
+  if (!added_lr && n <= 1 && first_lr && (n == 0 || first_lr != out[0]) && vm::in_guest(first_lr) &&
+      n < cap) {
     out[n++] = first_lr;
   }
   return n;

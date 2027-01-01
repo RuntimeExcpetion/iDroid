@@ -9,9 +9,11 @@
 #include "../../kernel/cpu_topo.h"
 #include "../../kernel/home_cores.h"
 #include "../../kernel/launch_boost.h"
+#include "../../kernel/start_boost.h"
 
 namespace idroid {
 void logf(const char*, ...) {}
+namespace commpage { uint64_t host_frequency() { return 26000000; } }  // an Exynos 2100, whose CNTFRQ_EL0 differs
 }  // namespace idroid
 
 namespace cpu_topo = idroid::cpu_topo;
@@ -23,6 +25,82 @@ static int failures;
 static void check(bool ok, const char* what) {
   printf("%s %s\n", ok ? "ok" : "FAIL", what);
   if (!ok) ++failures;
+}
+
+static void test_start_boost() {
+  namespace sb = idroid::start_boost;
+  static int64_t now;
+  static int calls;
+  static uint32_t clamp;
+  static long answer;
+  now = 1000, calls = 0, clamp = 0, answer = 0;
+  check(sb::sys_ticks(sb::kForkNs) == 1300000, "start boost: a window is in ticks of the measured rate");
+  sb::g_now = [] { return now; };
+  sb::g_ticks = [](int64_t ns) { return ns; };
+  sb::g_clamped = [] { return static_cast<long>(clamp); };
+  sb::g_clamp = [](uint32_t v) { ++calls; if (!answer) clamp = v; return answer; };
+  sb::begin(100);
+  sb::begin(50);
+  check(sb::active() && clamp == 1024 && calls == 1, "start boost: a second begin asks nothing more");
+  now += 99;
+  sb::tick();
+  check(sb::active(), "start boost: and does not shorten the window");
+  {
+    sb::ThreadGuard guard;
+    check(clamp == 0, "start boost: a new thread inherits no clamp");
+  }
+  check(clamp == 1024, "start boost: its creator has it back");
+  ++now;
+  sb::tick();
+  check(!sb::active() && clamp == 0, "start boost: the window ends");
+  sb::begin(100);
+  now += 100;
+  for (int i = 0; i < 4; ++i) sb::on_trap();
+  check(!sb::active() && clamp == 0, "start boost: at one of the next four traps");
+  calls = 0;
+  sb::tick();
+  { sb::ThreadGuard guard; }
+  check(calls == 0, "start boost: nothing is asked outside a window");
+  sb::begin(100);
+  sb::begin(100, sb::kFast);
+  check(sb::active() && clamp == sb::kFast, "start boost: after a fork the parent asks for less");
+  { sb::ThreadGuard guard; }
+  check(clamp == sb::kFast, "start boost: and still does after a new thread");
+  sb::begin(100);
+  check(clamp == sb::kFastest, "start boost: until it starts a program itself");
+  sb::end();
+  check(!clamp, "start boost: nothing of either stays");
+  clamp = 300;
+  sb::begin(100);
+  {
+    sb::ThreadGuard guard;
+    check(clamp == 300, "start boost: a new thread inherits the clamp there was");
+  }
+  check(clamp == 1024, "start boost: over another clamp");
+  sb::end();
+  check(clamp == 300, "start boost: which is put back");
+  sb::begin(100);
+  clamp = 512;
+  sb::end();
+  check(!sb::active() && clamp == 512, "start boost: one set meanwhile stays");
+  sb::begin(100);
+  clamp = 700;
+  calls = 0;
+  { sb::ThreadGuard guard; }
+  check(!sb::active() && clamp == 700 && !calls, "start boost: and ends the window at a new thread");
+  sb::begin(100, sb::kFast);
+  check(sb::active() && clamp == 700, "start boost: a stronger clamp is not lowered after a fork");
+  sb::begin(100);
+  check(clamp == sb::kFastest, "start boost: only raised");
+  sb::begin(100, sb::kFast);
+  check(clamp == 700, "start boost: and lowered to what it was");
+  sb::end();
+  check(clamp == 700, "start boost: which stays");
+  calls = 0;
+  answer = -1;
+  sb::begin(100);
+  sb::begin(100);
+  check(!sb::active() && calls == 1, "start boost: a host that refuses is asked once");
 }
 
 static cpu_topo::Policy make_policy(long max_khz, const char* list) {
@@ -43,6 +121,7 @@ static bool has_exact_cpus(const cpu_set_t& set, std::initializer_list<int> want
 }
 
 int main() {
+  test_start_boost();
   {
     check(!home_cores::before_clone().owns_lock(), "no placement lock without a watcher");
     home_cores::Placement state;

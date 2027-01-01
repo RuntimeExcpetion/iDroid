@@ -665,6 +665,8 @@ func TestMacTouchRegistry(t *testing.T) {
 		{"PrimaryUsagePage", vNum(0x01)},
 		{"PrimaryUsage", vNum(0x02)},
 		{"SupportedHIDEventMask", vNum(1<<17 | 1<<6)},
+		{"ApplePreferenceIdentifier", vStr("com.apple.AppleMultitouchTrackpad")},
+		{"ApplePreferenceCapability", vNum(2)},
 		{"HIDPointerButtonCount", vU32(5)},
 		{"HIDPointerAccelerationType", vStr("HIDTrackpadAcceleration")},
 		{"HIDScrollAccelerationType", vStr("HIDTrackpadScrollAcceleration")},
@@ -674,6 +676,15 @@ func TestMacTouchRegistry(t *testing.T) {
 		if got, _ := pointer.props.get(want.k); got != want.v {
 			t.Errorf("pointer %s = %v, want %v", want.k, got, want.v)
 		}
+	}
+	if !slices.Contains(pointer.chain, "AppleMultitouchTrackpadHIDEventDriver") ||
+		len(pointer.children) != 1 || pointer.children[0].class != "AppleMultitouchDevice" {
+		t.Fatal("trackpad preference provider or multitouch device missing")
+	}
+	child := pointer.children[0]
+	if match, _ := child.props.get("MTHIDDevice"); match != vBool(true) ||
+		slices.Contains(child.chain, "IOHIDEventService") {
+		t.Fatal("expected a discoverable multitouch device without a duplicate pointer")
 	}
 	if _, idx := pointer.props.get("RelativePointer"); idx < 0 {
 		t.Error("pointer is missing RelativePointer elements")
@@ -1255,6 +1266,55 @@ func padTree() []byte {
 	return b
 }
 
+func TestPadSingleDisplayPipe(t *testing.T) {
+	node := func(name string, children ...*dtNode) *dtNode {
+		return &dtNode{props: []dtProp{{name: "name", value: []byte(name + "\x00")}}, children: children}
+	}
+	tree := node("device-tree", node("arm-io", node("disp0"), node("dispext0"), node("dcpext")))
+	tree.props = append(tree.props, dtProp{name: "model", value: []byte("iPad14,1\x00")})
+	reg := buildRegistry(tree, false)
+	if findRegNode(reg, "dispext0") != nil || findRegNode(reg, "dcpext") == nil {
+		t.Fatal("expected only the unbacked external display pipe to be omitted")
+	}
+	display := findRegNode(reg, "disp0")
+	if display == nil || len(display.children) == 0 || display.children[0].class != "IOMobileFramebufferShim" {
+		t.Fatal("missing primary framebuffer")
+	}
+
+	// An unrelated device with the same node must keep it.
+	phone := node("device-tree", node("arm-io", node("disp0"), node("dispext0")))
+	phone.props = append(phone.props, dtProp{name: "model", value: []byte("iPhone14,7\x00")})
+	if findRegNode(buildRegistry(phone, false), "dispext0") == nil {
+		t.Fatal("unexpected change to the phone registry")
+	}
+
+	// A retained device tree should upgrade an existing iPad once.
+	root := t.TempDir()
+	dir := filepath.Join(root, registryDir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, registryTree), encodeDT(tree), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Restore the extra pipe in the simulated old registry.
+	arm := findRegNode(reg, "arm-io")
+	arm.children = append(arm.children, &regNode{name: "dispext0", class: "IOService", planes: 2})
+	if err := writeRegistryAndStamp(dir, nodeValue(reg), "pad-12\n"); err != nil {
+		t.Fatal(err)
+	}
+	if made, err := refreshRegistry(root, ""); err != nil || !made {
+		t.Fatalf("upgrade: made=%v err=%v", made, err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, registryFile))
+	if err != nil || bytes.Contains(b, []byte("dispext0")) || !bytes.Contains(b, []byte("IOMobileFramebufferShim")) {
+		t.Fatalf("unexpected rebuilt iPad registry: %v", err)
+	}
+	if made, err := refreshRegistry(root, ""); err != nil || made {
+		t.Fatalf("second refresh: made=%v err=%v", made, err)
+	}
+}
+
 func TestRefreshPadRegistryAddsCompassMotion(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, registryDir)
@@ -1790,5 +1850,48 @@ func TestFillZeroDeviceTreeProperties(t *testing.T) {
 				t.Fatalf("second refresh after %q migration: made=%v err=%v", oldStamp, made, err)
 			}
 		})
+	}
+}
+
+func TestScalerHDRCapabilityScopedToAppleTV(t *testing.T) {
+	hasScalerHDR := func(model string, camera bool) (foundScaler, hasHDR bool) {
+		dt := &dtNode{
+			props: []dtProp{
+				{name: "name", value: []byte("device-tree\x00")},
+				{name: "model", value: []byte(model + "\x00")},
+			},
+		}
+		reg := buildRegistry(dt, camera)
+		var walk func(*regNode)
+		walk = func(n *regNode) {
+			if n.class == "AppleM2ScalerCSCDriver" {
+				foundScaler = true
+				if v, i := n.props.get("IOSurfaceAcceleratorCapabilitiesDict"); i >= 0 {
+					if d, ok := v.(vDict); ok {
+						if hv, j := d.get("IOSurfaceAcceleratorCapabilitiesHDR"); j >= 0 && hv == vBool(true) {
+							hasHDR = true
+						}
+					}
+				}
+			}
+			for _, c := range n.children {
+				walk(c)
+			}
+		}
+		walk(reg)
+		return
+	}
+
+	if found, hdr := hasScalerHDR("iPad14,1", true); !found || hdr {
+		t.Fatalf("iPad14,1 camera scaler: found=%v hdr=%v, want found=true hdr=false", found, hdr)
+	}
+	if found, hdr := hasScalerHDR("iPhone14,7", true); !found || hdr {
+		t.Fatalf("iPhone14,7 camera scaler: found=%v hdr=%v, want found=true hdr=false", found, hdr)
+	}
+	if found, hdr := hasScalerHDR("HomeAccessory17,1", false); found || hdr {
+		t.Fatalf("HomeAccessory17,1 scaler: found=%v hdr=%v, want found=false hdr=false", found, hdr)
+	}
+	if found, hdr := hasScalerHDR("AppleTV14,1", false); !found || !hdr {
+		t.Fatalf("AppleTV14,1 scaler: found=%v hdr=%v, want found=true hdr=true", found, hdr)
 	}
 }

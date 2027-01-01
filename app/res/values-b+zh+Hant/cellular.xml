@@ -2,7 +2,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="cellular_status">行動訊號</string>
-    <string name="cellular_status_detail">在 iOS 狀態列顯示此手機的訊號、電信業者與網路類型。僅供顯示。開啟後將於下次啟動 iOS 時生效。</string>
+    <string name="cellular_status_detail">在 iOS 狀態列顯示此手機的訊號、電信業者與網路類型。僅供顯示。</string>
     <string name="cellular_status_denied">請先在 Android 設定中授予 iDroid 電話權限，再返回此處開啟行動訊號。</string>
-    <string name="cellular_status_revoked">已開啟，但缺少權限。點一下以關閉。</string>
 </resources>

@@ -9,5 +9,4 @@
     <string name="clip_long">Le texte dépasse 4087 octets UTF-8</string>
     <string name="clip_long_mac">Le texte dépasse 65 534 octets UTF-8</string>
     <string name="clip_title">Presse-papiers</string>
-    <string name="clip_detail">Transférer du texte brut via iDroid Assistant</string>
 </resources>

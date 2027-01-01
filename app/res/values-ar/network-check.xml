@@ -1,10 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="net_lan">الشبكة المحلية</string>
-    <string name="net_lan_on">مسموح · أدِر الوصول من إعدادات Android</string>
-    <string name="net_lan_off">السماح لتطبيقات النظام الضيف بالاتصال بالأجهزة على شبكتك المحلية</string>
     <string name="net_check">تشخيص الشبكة</string>
-    <string name="net_check_detail">فحص اتصال Android وDNS وHTTPS في النظام الضيف</string>
     <string name="net_host">Android · %s</string>
     <string name="net_validated">تم التحقق من الإنترنت</string>
     <string name="net_unverified">لم يُتحقق من الإنترنت</string>

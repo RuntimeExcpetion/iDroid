@@ -2,8 +2,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="mic_input">Микрофон</string>
-    <string name="mic_disabled">Выкл. · Скрыт от iOS. Звук камеры обновится при следующем перезапуске.</string>
-    <string name="mic_enabled">Вкл. · Доступен, пока iDroid в фокусе. Звук камеры обновится при следующем перезапуске.</string>
     <string name="mic_denied">Разрешите доступ к микрофону для iDroid в настройках Android, затем вернитесь и включите микрофон.</string>
-    <string name="mic_revoked">Вкл., разрешение отсутствует. Нажмите, чтобы выключить.</string>
 </resources>

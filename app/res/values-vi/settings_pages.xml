@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">Đã cho phép</string>
+    <string name="permission_denied">Chưa cho phép</string>
+    <string name="settings_rooms_detail">Các dải đen chừa cho Android, để Android ít giành các thao tác vuốt và chạm dành cho iOS.</string>
+    <string name="settings_audio_effects_detail">Đưa âm thanh qua bộ trộn của Android để dùng hiệu ứng như Dolby Atmos. Hãy tắt nếu rung không còn khớp với nhạc chuông.</string>
+    <string name="settings_privilege_detail">Với Shizuku hoặc root, iOS có thể tìm mạng Wi-Fi mà không bị Android giới hạn.</string>
+    <string name="settings_mac_keyboard_ways">Khi tắt cả hai, không thể mở bàn phím trên màn hình.</string>
+    <string name="settings_logs_privacy">Nhật ký có thể chứa thông tin thiết bị, tên tệp và báo cáo sự cố. Hãy kiểm tra thông tin cá nhân trước khi đăng công khai.</string>
+    <string name="settings_packages_none">Chưa cài đặt</string>
+    <string name="mac_desktop_computer">Máy tính</string>
+</resources>

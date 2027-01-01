@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <plurals name="settings_waiting">
+        <item quantity="one">%1$d zmiana czeka</item>
+        <item quantity="few">%1$d zmiany czekają</item>
+        <item quantity="many">%1$d zmian czeka</item>
+        <item quantity="other">%1$d zmiany czeka</item>
+    </plurals>
+    <string name="settings_waiting_detail">Zadziała po restarcie iOS</string>
+    <string name="settings_waiting_restart">Uruchom ponownie</string>
+    <string name="settings_waiting_restart_detail">Aplikacje działające w %1$s zostaną zamknięte, a niezapisana w nich praca przepadnie.</string>
+    <string name="phone_points_short">%1$d pt</string>
+</resources>

@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">Toegestaan</string>
+    <string name="permission_denied">Niet toegestaan</string>
+    <string name="settings_rooms_detail">Zwarte stroken die voor Android overblijven, zodat het minder veeg- en tikbewegingen overneemt die voor iOS bedoeld zijn.</string>
+    <string name="settings_audio_effects_detail">Stuurt het geluid door de mixer van Android, voor effecten zoals Dolby Atmos. Schakel dit uit als de trilling niet meer gelijkloopt met de beltoon.</string>
+    <string name="settings_privilege_detail">Met Shizuku of root kan iOS wifi-netwerken zoeken zonder de beperkingen van Android.</string>
+    <string name="settings_mac_keyboard_ways">Als beide uit staan, kan het schermtoetsenbord niet worden geopend.</string>
+    <string name="settings_logs_privacy">De logboeken kunnen apparaatgegevens, bestandsnamen en crashrapporten bevatten. Controleer ze op persoonlijke gegevens voordat je ze openbaar plaatst.</string>
+    <string name="settings_packages_none">Niet geïnstalleerd</string>
+    <string name="mac_desktop_computer">Computer</string>
+</resources>

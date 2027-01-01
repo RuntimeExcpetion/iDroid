@@ -1,10 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="net_lan">Lokales Netzwerk</string>
-    <string name="net_lan_on">Erlaubt · Zugriff in den Android-Einstellungen verwalten</string>
-    <string name="net_lan_off">Gast-Apps erlauben, sich mit Geräten in deinem lokalen Netzwerk zu verbinden</string>
     <string name="net_check">Netzwerkdiagnose</string>
-    <string name="net_check_detail">Android-Konnektivität, DNS des Gasts und HTTPS prüfen</string>
     <string name="net_host">Android · %s</string>
     <string name="net_validated">Internet verifiziert</string>
     <string name="net_unverified">Internet nicht verifiziert</string>

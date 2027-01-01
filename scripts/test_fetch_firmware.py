@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests for docker/fetch-firmware.py's retry handling."""
+"""Tests for docker/fetch-firmware.py's ZIP planning, cache and retry handling."""
 
 import importlib.util
 import io
@@ -7,12 +7,68 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+import warnings
+import zipfile
 import zlib
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = importlib.util.spec_from_file_location("fetch_firmware", ROOT / "docker/fetch-firmware.py")
 fetch_firmware = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(fetch_firmware)
+
+
+class ZipPlanTest(unittest.TestCase):
+    def plan(self, *entries, reported_size=None):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as archive, warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="Duplicate name:", category=UserWarning)
+            for name, data in entries:
+                archive.writestr(name, data)
+        raw = buf.getvalue()
+        requests = []
+
+        def respond(request, timeout):
+            header = request.get_header("Range")
+            if not requests:
+                self.assertEqual(header, f"bytes={max(0, len(raw) - 65536)}-{len(raw) - 1}")
+            requests.append(header)
+            start, end = map(int, header.removeprefix("bytes=").split("-"))
+            response = io.BytesIO(raw[start:end + 1])
+            response.status = 206
+            total = len(raw) if reported_size is None else reported_size
+            response.headers = {"Content-Range": f"bytes {start}-{end}/{total}"}
+            return response
+
+        with patch.object(fetch_firmware.urllib.request, "urlopen", respond):
+            return fetch_firmware.parse_zip_plan(
+                "https://example.invalid/archive.ipsw", {"one": 2, "two": 1}, len(raw)
+            )
+
+    def test_bounded_tail_range(self):
+        for padding in (b"x", b"x" * 65536):
+            with self.subTest(size=len(padding)):
+                plan = self.plan(("other", padding), ("one", b"ab"), ("two", b"x"), reported_size="*")
+                self.assertEqual([m["name"] for m in plan], ["two", "one"])
+
+    def test_tail_must_end_at_reported_size(self):
+        with self.assertRaisesRegex(RuntimeError, "Content-Range"):
+            self.plan(("one", b"ab"), ("two", b"x"), reported_size=1000)
+
+    def test_duplicate_cannot_stand_in_for_missing_member(self):
+        with self.assertRaisesRegex(RuntimeError, "duplicate member one"):
+            self.plan(("one", b"ab"), ("one", b"cd"))
+
+    def test_duplicate_after_all_expected_members(self):
+        with self.assertRaisesRegex(RuntimeError, "duplicate member one"):
+            self.plan(("one", b"ab"), ("two", b"x"), ("one", b"cd"))
+
+    def test_missing_member(self):
+        with self.assertRaisesRegex(RuntimeError, "missing expected members: .*two"):
+            self.plan(("one", b"ab"))
+
+    def test_unrequested_duplicates_are_ignored(self):
+        plan = self.plan(("one", b"ab"), ("other", b"y"), ("two", b"x"), ("other", b"z"))
+        self.assertEqual([m["name"] for m in plan], ["two", "one"])
 
 
 class ShortBodyResponse:
@@ -51,6 +107,52 @@ class FetchFirmwareTest(unittest.TestCase):
             fetch_firmware.fetch_member("https://example.invalid/archive.ipsw", out, member)
             self.assertEqual((Path(out) / "member.bin").read_bytes(), data)
             self.assertFalse(part.exists())
+
+    def test_same_size_corrupt_member_is_replaced_then_reused(self):
+        url = "https://example.invalid/archive.ipsw"
+        for method in (0, 8):
+            with self.subTest(method=method), tempfile.TemporaryDirectory() as out:
+                member, raw, data = self.deflated_member()
+                if method == 0:
+                    raw = data
+                    member.update(method=0, csize=len(raw))
+                whole = Path(out) / member["basename"]
+                whole.write_bytes(b"?" + data[1:])
+                response = io.BytesIO(raw)
+                response.status = 206
+                response.headers = {"Content-Range": f"bytes 10-{9 + len(raw)}/100"}
+                with (
+                    patch.object(fetch_firmware.urllib.request, "urlopen", return_value=response) as get,
+                    patch.object(fetch_firmware.time, "sleep", side_effect=AssertionError("unexpected retry")),
+                ):
+                    fetch_firmware.fetch_member(url, out, member)
+                    self.assertEqual(whole.read_bytes(), data)
+                    self.assertEqual(list(Path(out).iterdir()), [whole])
+                    fetch_firmware.fetch_member(url, out, member)
+                    get.assert_called_once()
+                    self.assertEqual(get.call_args.args[0].get_header("Range"), f"bytes=10-{9 + len(raw)}")
+
+    def test_bad_cache_keeps_a_complete_compressed_part(self):
+        member, raw, data = self.deflated_member()
+        with tempfile.TemporaryDirectory() as out, patch.object(fetch_firmware.urllib.request, "urlopen") as get:
+            whole = Path(out) / member["basename"]
+            whole.write_bytes(b"?" + data[1:])
+            (Path(out) / "member.bin.part").write_bytes(raw)
+            fetch_firmware.fetch_member("https://example.invalid/archive.ipsw", out, member)
+            get.assert_not_called()
+            self.assertEqual(whole.read_bytes(), data)
+            self.assertEqual(list(Path(out).iterdir()), [whole])
+
+    def test_cache_read_error_preserves_member(self):
+        member, _, data = self.deflated_member()
+        with tempfile.TemporaryDirectory() as out, patch.object(fetch_firmware.urllib.request, "urlopen") as get:
+            whole = Path(out) / member["basename"]
+            whole.write_bytes(data)
+            with patch.object(fetch_firmware, "file_crc32", side_effect=OSError("read failed")):
+                with self.assertRaisesRegex(OSError, "read failed"):
+                    fetch_firmware.fetch_member("https://example.invalid/archive.ipsw", out, member)
+            get.assert_not_called()
+            self.assertEqual(whole.read_bytes(), data)
 
     def test_failed_publish_preserves_compressed_part_for_restart(self):
         member, raw, data = self.deflated_member()

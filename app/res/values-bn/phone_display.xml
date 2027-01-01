@@ -1,12 +1,11 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="phone_display">ডিসপ্লে</string>
-    <string name="display_next_boot">পরবর্তী iPhone বুটে প্রযোজ্য হবে।</string>
     <string name="phone_zoom">ইন্টারফেসের আকার</string>
     <string name="phone_quality">রেন্ডারিং মান</string>
     <string name="phone_pixel_perfect">পিক্সেল-পারফেক্ট ডিসপ্লে</string>
     <string name="phone_pixel_perfect_detail">জায়গা থাকলে কালো বারসহ iPhone ডিসপ্লেকে 1:1 অনুপাতে কেন্দ্রে রাখে। ছোট উইন্ডোতে মানানসই করতে ছোট করে দেখায়।</string>
-    <string name="phone_points">%1$d pt চওড়া · কম পয়েন্ট মানে বড় ইন্টারফেস</string>
+    <string name="phone_zoom_detail">কম পয়েন্ট মানে বড় ইন্টারফেস</string>
     <string name="phone_points_native">%1$d pt চওড়া · 3× এ এই স্ক্রিনের রেজোলিউশনের সাথে মিলে যায়</string>
     <string name="phone_points_auto">স্বয়ংক্রিয় · %1$d pt (%3$d× এ %2$s, স্ক্রিনের সাথে মানানসই)</string>
     <string name="phone_points_auto_native">স্বয়ংক্রিয় · %1$d pt (%3$d× এ %2$s, নেটিভ 1:1)</string>
@@ -17,10 +16,9 @@
     <string name="settings_dynamic_island_off">বন্ধ</string>
     <string name="settings_dynamic_island_activities">Live Activities-এর সাথে</string>
     <string name="settings_dynamic_island_always">সবসময়</string>
-    <string name="settings_dynamic_island_detail">iPhone 14-এর নচের স্থানে iOS নিজস্ব Dynamic Island দেখায়, ইন্টারফেসের আকার অনুযায়ী। Live Activities চালু থাকলে কেবল কোনো একটি চলাকালীন এটি দেখা যাবে; সবসময় নির্বাচন করলে iPhone-এর মতো নিষ্ক্রিয় অবস্থায়ও এর পিল দেখা যাবে। পরবর্তী iPhone বুটে প্রযোজ্য হবে।</string>
     <string name="phone_points_iphone14">iPhone 14 · কিবোর্ড ওভারল্যাপ থাকা অ্যাপের জন্য 390 × 844 pt</string>
     <string name="phone_immersive">ইমার্সিভ</string>
-    <string name="phone_immersive_detail">21:9-এর চেয়ে লম্বা (22.5:9 পর্যন্ত) ফোনে iPhone লেআউটের জন্য বেশি উল্লম্ব জায়গা দেয়, যাতে কালো বর্ডার ছাড়াই ছবি সঠিক অনুপাতে স্ক্রিন জুড়ে থাকে। iPhone 14 প্রিসেটটি 390 × 844 pt থাকে, তাই তাতে এখনও বর্ডার থাকতে পারে। পরবর্তী iPhone বুটে কার্যকর হবে। পিক্সেল-পারফেক্ট ডিসপ্লে এখনও 1:1 অনুপাতে কেন্দ্রে থাকে।</string>
+    <string name="phone_immersive_detail">21:9-এর চেয়ে লম্বা (22.5:9 পর্যন্ত) ফোনে iPhone লেআউটের জন্য বেশি উল্লম্ব জায়গা দেয়, যাতে কালো বর্ডার ছাড়াই ছবি সঠিক অনুপাতে স্ক্রিন জুড়ে থাকে।</string>
     <string name="settings_lock_screen">লক স্ক্রিন</string>
-    <string name="settings_lock_screen_detail">আপনি iDroid ছেড়ে গেলে বা Android স্ক্রিন বন্ধ হলে iOS লক হয়, এবং ফিরে এলে নিজস্ব লক স্ক্রিন দেখায়। আনলক করতে উপরে সোয়াইপ করুন। গেস্ট পাসকোড নেই, তাই এটি নিরাপত্তা নয়; Android-এর লকই আসল সুরক্ষা। চালু বা বন্ধ করার পর iOS রিস্টার্ট করুন।</string>
+    <string name="settings_lock_screen_detail">আপনি iDroid ছেড়ে গেলে বা Android স্ক্রিন বন্ধ হলে iOS লক হয়, এবং ফিরে এলে নিজস্ব লক স্ক্রিন দেখায়। গেস্ট পাসকোড নেই, তাই এটি নিরাপত্তা নয়; Android-এর লকই আসল সুরক্ষা।</string>
 </resources>

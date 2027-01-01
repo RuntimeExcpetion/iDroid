@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="repair_perms">Baiki kebenaran</string>
+    <string name="repair_perms_detail">Memulihkan pemilikan yang hilang untuk pangkalan data Keychain dan trustd jika log masuk tersekat atau aplikasi gagal menyimpan kelayakan.</string>
+    <string name="repair_perms_confirm_message">Ini memulihkan metadata pemilikan tetamu yang hilang pada fail pangkalan data Keychain dan trustd yang disahkan dan menyemak mod direktori sistem standard. Pengatasan pemilikan sedia ada, aplikasi dan data pengguna dikekalkan. iOS akan berhenti semasa membaiki; anda boleh memulakannya semula selepas itu.</string>
+    <string name="repair_perms_action">Baiki</string>
+    <string name="repair_perms_running">Membaiki kebenaran…</string>
+    <string name="repair_perms_done_updated">Kebenaran dibaiki (%1$d item dikemas kini).</string>
+    <string name="repair_perms_done_updated_skipped">Kebenaran dibaiki (%1$d dikemas kini, %2$d item sedia ada atau tersuai dikekalkan).</string>
+    <string name="repair_perms_done_skipped">Tiada perubahan yang layak dibuat (%1$d item sedia ada atau tersuai dikekalkan).</string>
+    <string name="repair_perms_done_clean">Tiada perubahan kebenaran yang layak diperlukan.</string>
+    <string name="repair_perms_failed">Tidak dapat membaiki kebenaran: %1$s</string>
+    <string name="repair_perms_restart">Mulakan semula sekarang</string>
+    <string name="repair_perms_later">Kemudian</string>
+</resources>

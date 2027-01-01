@@ -15,8 +15,6 @@
     <string name="mac_unicode_retry">Chưa gửi văn bản. Chờ gõ xong rồi thử lại tối đa 256 ký tự mỗi lần.</string>
     <string name="mac_desktop_title">Desktop trên máy tính</string>
     <string name="mac_desktop_summary_off">Dùng macOS toàn màn hình trên máy tính qua scrcpy hoặc màn hình ngoài</string>
-    <string name="mac_desktop_summary_on">Sẵn sàng · %1$s</string>
-    <string name="mac_desktop_summary_connected">Đã kết nối màn hình · %1$s</string>
 
     <string name="mac_desktop_status_heading">Kiểm tra môi trường</string>
     <string name="mac_desktop_check_android">Android &amp; đầu vào UHID</string>
@@ -25,23 +23,18 @@
     <string name="mac_desktop_check_android_sdk">Android %1$s (API %2$d): màn hình ảo SDK hoặc Màn hình ngoài (cần Android 11+ cho UHID &amp; âm thanh)</string>
     <string name="mac_desktop_check_android_mirror_sdk">Android %1$s (API %2$d): chế độ Phản chiếu (SDK) hoặc Màn hình ngoài (cần Android 10+ cho màn hình ảo, Android 11+ cho UHID &amp; âm thanh)</string>
     <string name="mac_desktop_check_dev">Tùy chọn nhà phát triển</string>
-    <string name="mac_desktop_check_dev_on">Đã bật</string>
     <string name="mac_desktop_check_dev_off">Đang tắt: bật trong Giới thiệu điện thoại (chạm Số bản dựng 7 lần) để dùng ADB và scrcpy</string>
     <string name="mac_desktop_check_adb">Gỡ lỗi USB</string>
-    <string name="mac_desktop_check_adb_on">Đã bật</string>
     <string name="mac_desktop_check_adb_off">Đang tắt: bật Gỡ lỗi USB trong Tùy chọn nhà phát triển để scrcpy kết nối từ máy tính</string>
     <string name="mac_desktop_check_display">Màn hình ngoài</string>
     <string name="mac_desktop_check_display_found">Đã kết nối: %1$s</string>
     <string name="mac_desktop_check_display_none">Chưa kết nối — cắm cáp USB-C HDMI/DP hoặc chạy scrcpy trên máy tính</string>
 
-    <string name="mac_desktop_setup_heading">Thiết lập máy tính (scrcpy)</string>
-    <string name="mac_desktop_setup_body">Cài scrcpy (khuyên dùng v3.3 trở lên) và ADB trên máy tính, sau đó kết nối điện thoại qua USB hoặc ADB không dây. Bật Desktop trên máy tính hoặc chạm Bắt đầu trước khi chạy lệnh có độ phân giải tùy chỉnh. Chọn hệ điều hành máy tính ở góc trên bên phải khung lệnh:</string>
+    <string name="mac_desktop_setup_body">Cài scrcpy (khuyên dùng v3.3 trở lên) và ADB trên máy tính, sau đó kết nối điện thoại qua USB hoặc ADB không dây. Bật Desktop trên máy tính hoặc chạm Bắt đầu trước khi chạy lệnh có độ phân giải tùy chỉnh.</string>
     <string name="mac_desktop_setup_install_label">Cài đặt scrcpy</string>
     <string name="mac_desktop_setup_linux_note">Nếu bản phân phối Linux cài sẵn scrcpy cũ hơn (&lt; 3.3), hãy tải bản mới nhất từ GitHub.</string>
     <string name="mac_desktop_setup_releases">Mở trang phát hành scrcpy</string>
-    <string name="mac_desktop_setup_done">Tôi đã cài scrcpy</string>
     <string name="mac_desktop_setup_reopen">Hướng dẫn thiết lập máy tính</string>
-    <string name="mac_desktop_setup_reopen_detail">Hướng dẫn cài scrcpy &amp; ADB (chạm để xem lại)</string>
 
     <string name="mac_desktop_launch_heading">Khởi chạy &amp; lệnh</string>
     <string name="mac_desktop_launch_cmd_label">Lệnh khởi chạy</string>
@@ -57,8 +50,6 @@
 
     <string name="mac_desktop_options_heading">Hiển thị &amp; đầu vào</string>
     <string name="mac_desktop_enable">Bật Desktop trên máy tính</string>
-    <string name="mac_desktop_enable_on">Dùng độ phân giải và tùy chọn đầu vào bên dưới khi macOS khởi động</string>
-    <string name="mac_desktop_enable_off">Đang tắt: dùng kích thước màn hình mặc định hoặc màn hình ngoài</string>
     <string name="mac_desktop_resolution">Độ phân giải &amp; tỉ lệ</string>
     <string name="mac_desktop_resolution_auto_detail">Tự động · khớp màn hình đích (%1$s)</string>
     <string name="mac_desktop_resolution_custom_detail">Tùy chỉnh · %1$s</string>
@@ -98,29 +89,19 @@
     <string name="mac_desktop_video_bitrate_80_desc">Độ trung thực tối đa qua USB</string>
 
     <string name="mac_desktop_full_range_color">Màu BT.709 dải đầy đủ</string>
-    <string name="mac_desktop_full_range_color_on">Yêu cầu xuất BT.709 đầy đủ 0–255 để giảm bạc màu (color-range=1, color-standard=1)</string>
-    <string name="mac_desktop_full_range_color_off">Dùng dải màu và ma trận mặc định của bộ mã hóa</string>
 
     <string name="mac_desktop_swap_alt_cmd">Đổi chỗ Alt ↔ Cmd</string>
     <string name="mac_desktop_swap_alt_cmd_on">Alt hoạt động như Command (⌘) và Meta/Win hoạt động như Option (⌥) — tiện cho bàn phím Windows/Linux</string>
-    <string name="mac_desktop_swap_alt_cmd_off">Ánh xạ chuẩn: Alt → Option (⌥), Meta/Win/Cmd → Command (⌘)</string>
     <string name="mac_desktop_natural_scroll">Cuộn tự nhiên</string>
-    <string name="mac_desktop_natural_scroll_on">Hướng cuộn theo chiều ngón tay trên trackpad</string>
-    <string name="mac_desktop_natural_scroll_off">Hướng cuộn chuẩn của con lăn chuột máy tính</string>
     <string name="mac_desktop_hide_overlay">Ẩn nút bàn phím nổi</string>
-    <string name="mac_desktop_hide_overlay_on">Ẩn nút ⌨ nổi khi đang kết nối bàn phím vật lý</string>
-    <string name="mac_desktop_hide_overlay_off">Giữ nút ⌨ nổi trên màn hình khi được bật trong Cài đặt</string>
     <string name="mac_desktop_forward_audio">Chuyển âm thanh sang máy tính</string>
-    <string name="mac_desktop_forward_audio_on">Truyền âm thanh macOS qua scrcpy ra loa máy tính</string>
-    <string name="mac_desktop_forward_audio_off">Giữ âm thanh trên điện thoại (--no-audio)</string>
     <string name="mac_desktop_turn_screen_off">Tắt màn hình điện thoại</string>
-    <string name="mac_desktop_turn_screen_off_on">Tắt màn hình điện thoại khi đang phản chiếu (--turn-screen-off)</string>
-    <string name="mac_desktop_turn_screen_off_off">Giữ màn hình điện thoại sáng khi đang phản chiếu</string>
-    <string name="mac_desktop_footer">Độ phân giải và tỉ lệ khung hình áp dụng khi macOS khởi động hoặc khởi động lại.</string>
 
     <string name="mac_desktop_restart_title">Khởi động lại macOS ở %1$s?</string>
     <string name="mac_desktop_restart_body">macOS hiện đang chạy ở %1$s. Khởi động lại ngay để áp dụng độ phân giải và tỉ lệ mới?</string>
     <string name="mac_desktop_restart_body_unknown">macOS đã chạy từ phiên trước. Khởi động lại ngay để áp dụng %1$s?</string>
     <string name="mac_desktop_restart_now">Khởi động lại &amp; Bắt đầu</string>
     <string name="mac_desktop_open_without_restart">Mở phiên hiện tại</string>
+    <string name="mac_external_display">Màn hình ngoài</string>
+    <string name="mac_use_external_display">Dùng màn hình ngoài</string>
 </resources>

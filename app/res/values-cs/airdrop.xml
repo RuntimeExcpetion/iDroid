@@ -1,0 +1,7 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="airdrop_looking">Hledání zařízení v okolí…</string>
+    <string name="airdrop_not_opened">Quick Share se nepodařilo otevřít.</string>
+    <string name="airdrop_cannot_send">Tento obsah nelze odeslat.</string>
+    <string name="airdrop_partial">Část tohoto obsahu nelze odeslat. Nic se neodeslalo.</string>
+</resources>

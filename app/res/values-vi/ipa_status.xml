@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="ipa_history">Lịch sử cài đặt IPA</string>
-    <string name="ipa_history_detail">Tiến độ, kết quả đăng ký và khôi phục</string>
     <string name="ipa_status_error">Không thể lưu trạng thái cài đặt.</string>
     <string name="ipa_none">Chưa có lượt cài đặt nào trong môi trường này.</string>
     <string name="ipa_note">Đăng ký thành công không đảm bảo lần mở đầu tiên chạy được. Bạn có thể đóng bảng này trong khi quá trình cài đặt vẫn tiếp tục.</string>

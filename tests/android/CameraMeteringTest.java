@@ -14,9 +14,12 @@ public final class CameraMeteringTest {
     public static void main(String[] args) {
         // onConfigured reuses this same client state after pause/resume.
         CameraMetering.Point point = new CameraMetering.Point();
-        point.update(196, 1440, 1080);
-        if (!point.hasPoint()) throw new AssertionError("real center tap lost");
-        point.update(2, 0, 0);
+        if (!point.update(196, 1440, 1080) || !point.hasPoint()) throw new AssertionError("real center tap lost");
+        if (point.update(196, 720, 540) || point.cropWidth != 720 || point.cropHeight != 540)
+            throw new AssertionError("zoom must move the region without restarting autofocus");
+        if (!point.update(196, 720, 540) || !point.update(200, 720, 540))
+            throw new AssertionError("tap during zoom lost");
+        if (point.update(2, 0, 0)) throw new AssertionError("clear triggered focus");
         if (point.hasPoint() || point.cropWidth != 0 || point.cropHeight != 0)
             throw new AssertionError("reopen would replay a cleared point");
 
@@ -27,6 +30,9 @@ public final class CameraMeteringTest {
         check(90, 1440, 128, 512, 2304);
         check(180, 1440, 128, 3200, 2304);
         check(270, 1440, 128, 3200, 384);
+        CameraMetering crop = new CameraMetering(4096, 3072, 1920, 1440, 120, 90, 0, 128);
+        if (crop.left != 1920 || crop.top != 1438 || crop.size != 192)
+            throw new AssertionError("16x metering must cover the even-aligned visible area");
         if (!CameraMetering.hasMode(new int[]{4, 1}, 1) || CameraMetering.hasMode(new int[]{4}, 1)
                 || CameraMetering.hasMode(null, 1)) throw new AssertionError();
     }

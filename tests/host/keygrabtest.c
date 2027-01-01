@@ -35,6 +35,12 @@ static void expect(const char *want) {
 }
 
 int main(void) {
+  assert(keyboard_bus((struct input_id){.bustype = BUS_USB}));
+  assert(keyboard_bus((struct input_id){.bustype = BUS_VIRTUAL, .vendor = 0x15d9, .product = 0x00a3}));
+  assert(!keyboard_bus((struct input_id){.bustype = BUS_VIRTUAL, .vendor = 0x15d9, .product = 0x00a4}));
+  assert(!keyboard_bus((struct input_id){.bustype = BUS_VIRTUAL, .vendor = 0x0001, .product = 0x00a3}));
+  assert(!keyboard_bus((struct input_id){.bustype = BUS_VIRTUAL}));
+
   int p[2];
   assert(pipe2(p, O_NONBLOCK) == 0 && dup2(p[1], 1) == 1);
   out = p[0];

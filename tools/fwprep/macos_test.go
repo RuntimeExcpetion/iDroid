@@ -421,6 +421,12 @@ func TestMacAPFSPhysicalStores(t *testing.T) {
 		if p := parent[scheme]; !isMedia(p) || p != byBSD[store] {
 			t.Errorf("%s's physical store: %v, want %s", disk, p, store)
 		}
+		// DiskManagement's partitionChildrenForDisk passes over a partition without these.
+		base, _ := byBSD[store].props.get("Base")
+		id, _ := byBSD[store].props.get("Partition ID")
+		if n, ok := base.(vNum); !ok || n == 0 || id != vNum(store[len(store)-1]-'0') {
+			t.Errorf("%s: Base %v, Partition ID %v", store, base, id)
+		}
 		if len(d.children) != 1 || d.children[0].class != "AppleAPFSContainer" {
 			t.Errorf("%s holds %v, want its AppleAPFSContainer", disk, d.children)
 		}
@@ -666,5 +672,30 @@ func TestPruneMacLaunchDirRetriesDisabledJobs(t *testing.T) {
 	}
 	if _, err := os.Stat(dis); !os.IsNotExist(err) {
 		t.Errorf("disabled directory after retry: %v", err)
+	}
+}
+
+func TestRemoveMacRestoreLog(t *testing.T) {
+	root := t.TempDir()
+	if err := removeMacRestoreLog(root); err != nil {
+		t.Fatalf("no log: %v", err)
+	}
+	dir := filepath.Join(root, "System/Volumes/Data/MobileSoftwareUpdate")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"restore.log", "other"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := removeMacRestoreLog(root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "restore.log")); !os.IsNotExist(err) {
+		t.Errorf("restore.log is still there: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "other")); err != nil {
+		t.Errorf("another file went with it: %v", err)
 	}
 }

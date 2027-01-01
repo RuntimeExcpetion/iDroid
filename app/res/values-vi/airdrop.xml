@@ -1,0 +1,7 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="airdrop_looking">Đang tìm thiết bị ở gần…</string>
+    <string name="airdrop_not_opened">Không mở được Quick Share.</string>
+    <string name="airdrop_cannot_send">Không gửi được nội dung này.</string>
+    <string name="airdrop_partial">Một phần nội dung này không gửi được. Chưa có gì được gửi.</string>
+</resources>

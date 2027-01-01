@@ -15,8 +15,6 @@
     <string name="mac_unicode_retry">Text nicht gesendet. Warte, bis das Tippen abgeschlossen ist, und versuche es dann mit bis zu 256 Zeichen auf einmal.</string>
     <string name="mac_desktop_title">Desktop auf einem Computer</string>
     <string name="mac_desktop_summary_off">macOS im Vollbild auf einem Computer über scrcpy oder externen Bildschirm verwenden</string>
-    <string name="mac_desktop_summary_on">Bereit · %1$s</string>
-    <string name="mac_desktop_summary_connected">Anzeige verbunden · %1$s</string>
 
     <string name="mac_desktop_status_heading">Umgebungsprüfung</string>
     <string name="mac_desktop_check_android">Android &amp; UHID-Eingabe</string>
@@ -25,23 +23,18 @@
     <string name="mac_desktop_check_android_sdk">Android %1$s (API %2$d): SDK-virtuelle Anzeige oder Modus „Externer Bildschirm“ (Android 11+ für UHID &amp; Audio nötig)</string>
     <string name="mac_desktop_check_android_mirror_sdk">Android %1$s (API %2$d): Spiegelung (SDK) oder Modus „Externer Bildschirm“ (Android 10+ für virtuelle Anzeige, Android 11+ für UHID &amp; Audio)</string>
     <string name="mac_desktop_check_dev">Entwickleroptionen</string>
-    <string name="mac_desktop_check_dev_on">Aktiviert</string>
     <string name="mac_desktop_check_dev_off">Aus: In „Über das Telefon“ aktivieren (7× auf die Build-Nummer tippen), um ADB und scrcpy zu nutzen</string>
     <string name="mac_desktop_check_adb">USB-Debugging</string>
-    <string name="mac_desktop_check_adb_on">Aktiviert</string>
     <string name="mac_desktop_check_adb_off">Aus: USB-Debugging in den Entwickleroptionen einschalten, damit scrcpy sich von einem Computer verbinden kann</string>
     <string name="mac_desktop_check_display">Externer Bildschirm</string>
     <string name="mac_desktop_check_display_found">Verbunden: %1$s</string>
     <string name="mac_desktop_check_display_none">Noch keiner verbunden — USB-C-HDMI/DP anschließen oder scrcpy auf dem Computer starten</string>
 
-    <string name="mac_desktop_setup_heading">Einrichtung am Computer (scrcpy)</string>
-    <string name="mac_desktop_setup_body">Installiere scrcpy (v3.3 oder neuer empfohlen) und ADB auf deinem Computer und verbinde das Telefon per USB oder kabellosem ADB. Aktiviere „Desktop auf einem Computer“ oder tippe auf „Starten“, bevor du einen Befehl mit eigener Auflösung ausführst. Wähle das Betriebssystem deines Computers oben rechts im Befehlsfeld:</string>
+    <string name="mac_desktop_setup_body">Installiere scrcpy (v3.3 oder neuer empfohlen) und ADB auf deinem Computer und verbinde das Telefon per USB oder kabellosem ADB. Aktiviere „Desktop auf einem Computer“ oder tippe auf „Starten“, bevor du einen Befehl mit eigener Auflösung ausführst.</string>
     <string name="mac_desktop_setup_install_label">scrcpy installieren</string>
     <string name="mac_desktop_setup_linux_note">Wenn deine Linux-Distribution ein älteres scrcpy (&lt; 3.3) mitliefert, lade die neueste Version von GitHub herunter.</string>
     <string name="mac_desktop_setup_releases">scrcpy-Releases öffnen</string>
-    <string name="mac_desktop_setup_done">Ich habe scrcpy installiert</string>
     <string name="mac_desktop_setup_reopen">Anleitung für den Computer</string>
-    <string name="mac_desktop_setup_reopen_detail">scrcpy-Installation &amp; ADB-Hinweise (zum erneuten Anzeigen tippen)</string>
 
     <string name="mac_desktop_launch_heading">Start &amp; Befehl</string>
     <string name="mac_desktop_launch_cmd_label">Startbefehl</string>
@@ -57,8 +50,6 @@
 
     <string name="mac_desktop_options_heading">Anzeige &amp; Eingabe</string>
     <string name="mac_desktop_enable">Desktop auf einem Computer aktivieren</string>
-    <string name="mac_desktop_enable_on">Verwendet beim Start von macOS die Auflösungs- und Eingabeeinstellungen unten</string>
-    <string name="mac_desktop_enable_off">Aus: verwendet die Standardbildschirm- oder externe Bildschirmgeometrie</string>
     <string name="mac_desktop_resolution">Auflösung &amp; Seitenverhältnis</string>
     <string name="mac_desktop_resolution_auto_detail">Auto · entspricht dem Zielbildschirm (%1$s)</string>
     <string name="mac_desktop_resolution_custom_detail">Benutzerdefiniert · %1$s</string>
@@ -98,29 +89,19 @@
     <string name="mac_desktop_video_bitrate_80_desc">Maximale Wiedergabetreue über USB</string>
 
     <string name="mac_desktop_full_range_color">Vollbereich BT.709</string>
-    <string name="mac_desktop_full_range_color_on">Fordert volle 0–255-BT.709-Ausgabe an, um ausgewaschene Farben zu verringern (color-range=1, color-standard=1)</string>
-    <string name="mac_desktop_full_range_color_off">Verwendet den Standardfarbbereich und die Standardmatrix des Encoders</string>
 
     <string name="mac_desktop_swap_alt_cmd">Alt ↔ Cmd tauschen</string>
     <string name="mac_desktop_swap_alt_cmd_on">Alt wirkt als Command (⌘) und Meta/Win als Option (⌥) — praktisch bei Windows-/Linux-Tastaturen</string>
-    <string name="mac_desktop_swap_alt_cmd_off">Standardzuordnung: Alt → Option (⌥), Meta/Win/Cmd → Command (⌘)</string>
     <string name="mac_desktop_natural_scroll">Natürliches Scrollen</string>
-    <string name="mac_desktop_natural_scroll_on">Scrollrichtung folgt der Fingerbewegung auf dem Trackpad</string>
-    <string name="mac_desktop_natural_scroll_off">Standard-Scrollrichtung des Computer-Mausrads</string>
     <string name="mac_desktop_hide_overlay">Bildschirmtastatur-Schaltfläche ausblenden</string>
-    <string name="mac_desktop_hide_overlay_on">Blendet die schwebende ⌨-Schaltfläche aus, solange eine physische Tastatur angeschlossen ist</string>
-    <string name="mac_desktop_hide_overlay_off">Lässt die schwebende ⌨-Schaltfläche auf dem Bildschirm, wenn sie in den Einstellungen aktiviert ist</string>
     <string name="mac_desktop_forward_audio">Audio an den Computer weiterleiten</string>
-    <string name="mac_desktop_forward_audio_on">Streamt macOS-Ton über scrcpy an die Lautsprecher deines Computers</string>
-    <string name="mac_desktop_forward_audio_off">Lässt den Ton auf dem Telefon (--no-audio)</string>
     <string name="mac_desktop_turn_screen_off">Telefonbildschirm ausschalten</string>
-    <string name="mac_desktop_turn_screen_off_on">Schaltet den Telefonbildschirm während der Spiegelung aus (--turn-screen-off)</string>
-    <string name="mac_desktop_turn_screen_off_off">Lässt den Telefonbildschirm während der Spiegelung an</string>
-    <string name="mac_desktop_footer">Auflösung und Seitenverhältnis gelten beim Start oder Neustart von macOS.</string>
 
     <string name="mac_desktop_restart_title">macOS bei %1$s neu starten?</string>
     <string name="mac_desktop_restart_body">macOS läuft derzeit bei %1$s. Jetzt neu starten, damit die neue Auflösung und das Seitenverhältnis wirken?</string>
     <string name="mac_desktop_restart_body_unknown">macOS läuft bereits aus einer früheren Sitzung. Jetzt neu starten, damit %1$s wirkt?</string>
     <string name="mac_desktop_restart_now">Neu starten &amp; starten</string>
     <string name="mac_desktop_open_without_restart">Aktuelle Sitzung öffnen</string>
+    <string name="mac_external_display">Extern</string>
+    <string name="mac_use_external_display">Extern verwenden</string>
 </resources>

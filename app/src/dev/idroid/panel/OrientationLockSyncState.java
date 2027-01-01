@@ -46,6 +46,13 @@ final class OrientationLockSyncState {
     static final long IPAD_ORIENTATION_SETTLE_MS = 1000L;
     /** The longest such a lock waits for the lift's confirmation and that re-send. */
     static final long IPAD_ORIENTATION_FALLBACK_MS = 8000L;
+    /**
+     * SpringBoard puts back the lock it kept from the last boot shortly after confirming the
+     * Home Screen's push (seen from 0.7 s to 1.84 s after on a Galaxy S26): a change this soon
+     * after is taken for that, and the push is sent once more, unless the person has pressed on
+     * iOS since (onUserPress), as Control Center is opened by one.
+     */
+    static final long BOOT_RESTORE_WINDOW_MS = 5000L;
 
     static final class Decision {
         final int activityMode;
@@ -99,6 +106,13 @@ final class OrientationLockSyncState {
     // that window is over with no report at all (iOS's first report settles it).
     // Scheduled: until when it is due with its echo window. Unsent: 0.
     private long pendingPushDeadlineMs;
+    // The pending push is the Home Screen's (onHomeReady); once iOS confirms it, until when a
+    // change is SpringBoard putting its kept lock back (BOOT_RESTORE_WINDOW_MS). 0: none.
+    private boolean homePush;
+    private long bootRestoreUntilMs;
+    // The boot's Home Screen is still to come, for a system this process may have seen start:
+    // only its push can meet SpringBoard's kept lock (not one after a reattach or a respring).
+    private boolean bootHomeAhead;
 
     OrientationLockSyncState(boolean isPad, boolean initialAndroidLocked) {
         this.isPad = isPad;
@@ -156,6 +170,7 @@ final class OrientationLockSyncState {
         guestReady = false;
         androidLocked = currentAndroidLocked;
         setPending(currentAndroidLocked);
+        bootHomeAhead = true;
         return noPush();
     }
 
@@ -164,11 +179,19 @@ final class OrientationLockSyncState {
      * recorded (syncedAndroid(), -1 for none), `guestReport` iOS's lock as it says.
      */
     Decision onReattach(boolean currentAndroidLocked, int syncedAndroid, int guestReport) {
-        if (syncedAndroid == -1 || guestReport == -1 || (syncedAndroid == 1) != currentAndroidLocked) {
-            // Never synced for this boot, iOS has said nothing, or Android's setting changed
-            // while no app process watched it: Android's setting goes to iOS.
+        if (syncedAndroid == -1 || guestReport == -1) {
+            // Never synced for this boot, or iOS has said nothing: Android's setting goes to
+            // iOS, as on a boot (which may still be under way).
             return onFreshBoot(currentAndroidLocked);
         }
+        if ((syncedAndroid == 1) != currentAndroidLocked) {
+            // Android's setting changed while no app process watched it: it goes to iOS, whose
+            // SpringBoard has long been up (no kept lock of its own still to come).
+            onFreshBoot(currentAndroidLocked);
+            bootHomeAhead = false;
+            return noPush();
+        }
+        bootHomeAhead = false;
         guestReady = false;
         androidLocked = currentAndroidLocked;
         clearPending();
@@ -188,16 +211,18 @@ final class OrientationLockSyncState {
         if (hasPendingPush) {
             if (pushSent) {
                 if (currentGuestReport != -1 && currentGuestReport == (pendingPushLocked ? 1 : 0)) {
-                    confirm();
+                    confirm(nowMs);
                     return noPush();
                 }
                 if (nowMs < pendingPushDeadlineMs) return noPush();  // still on its way
-                if (currentGuestReport != -1) return settleSent(currentGuestReport);  // iOS's own state
+                if (currentGuestReport != -1) return settleSent(currentGuestReport, nowMs);  // iOS's own state
                 // iOS has said nothing: sent again.
             }
             return guestReady ? push(nowMs, orientationSettled) : noPush();
         }
-        if (currentGuestReport != -1) effectiveLocked = currentGuestReport == 1;
+        // A change while no one watched is taken as one seen now: SpringBoard's kept lock may
+        // have come back while the app was away.
+        if (currentGuestReport != -1) return onGuestReport(currentGuestReport == 1, nowMs);
         return noPush();
     }
 
@@ -212,6 +237,9 @@ final class OrientationLockSyncState {
 
     Decision onHomeReady(boolean orientationSettled, long nowMs) {
         guestReady = true;
+        bootRestoreUntilMs = 0L;
+        boolean bootHome = bootHomeAhead;
+        bootHomeAhead = false;
         if (!hasPendingPush) {
             // SpringBoard has started again (a respring) upright, and the panel is about to
             // turn it (#1360): iPadOS's lock would hold it upright. It is put back once
@@ -219,6 +247,7 @@ final class OrientationLockSyncState {
             if (!isPad || !effectiveLocked || orientationSettled) return noPush();
             setRestore();
         }
+        homePush = bootHome;
         return push(nowMs, orientationSettled);
     }
 
@@ -247,7 +276,7 @@ final class OrientationLockSyncState {
         }
         if (hasPendingPush) {
             if (pushSent && guestLocked == pendingPushLocked) {
-                confirm();
+                confirm(nowMs);
                 return noPush();
             }
             // Before the command went (the Home Screen's first report, the echo of an unlock
@@ -257,7 +286,13 @@ final class OrientationLockSyncState {
                 return noPush();
             }
             clearPending();
+        } else if (nowMs < bootRestoreUntilMs && guestLocked != effectiveLocked) {
+            // SpringBoard's kept lock coming back over the Home Screen's push: sent once more.
+            bootRestoreUntilMs = 0L;
+            setPending(effectiveLocked);
+            return push(nowMs, true);
         }
+        if (guestLocked != effectiveLocked) bootRestoreUntilMs = 0L;  // iOS's own choice from now
         effectiveLocked = guestLocked;
         return noPush();
     }
@@ -279,13 +314,13 @@ final class OrientationLockSyncState {
             pendingPushDeadlineMs = 0L;  // sent, its window over: any report now is iOS's answer
             return noPush();
         }
-        return settleSent(guestReport);
+        return settleSent(guestReport, nowMs);
     }
 
     /** A sent push whose echo window is over, with iOS's report: its echo, or iOS's own choice. */
-    private Decision settleSent(int guestReport) {
+    private Decision settleSent(int guestReport, long nowMs) {
         if (guestReport == (pendingPushLocked ? 1 : 0)) {
-            confirm();
+            confirm(nowMs);
         } else {
             clearPending();
             effectiveLocked = guestReport == 1;
@@ -335,7 +370,18 @@ final class OrientationLockSyncState {
         resyncedWhileLocked = false;
     }
 
+    /**
+     * The person pressed on iOS (a touch, a pen, a mouse button): a lock change from now on may
+     * be theirs, made in Control Center, not SpringBoard putting its kept lock back.
+     */
+    void onUserPress() {
+        homePush = false;
+        bootRestoreUntilMs = 0L;
+    }
+
     private void setPending(boolean locked) {
+        homePush = false;
+        bootRestoreUntilMs = 0L;
         effectiveLocked = locked;
         hasPendingPush = true;
         pendingPushLocked = locked;
@@ -355,13 +401,16 @@ final class OrientationLockSyncState {
         pendingPushDeadlineMs = 0L;
     }
 
-    private void confirm() {
+    private void confirm(long nowMs) {
         effectiveLocked = pendingPushLocked;
+        boolean home = homePush && !restoringLock;
         clearPending();
+        bootRestoreUntilMs = home ? nowMs + BOOT_RESTORE_WINDOW_MS : 0L;
     }
 
     private void clearPending() {
         hasPendingPush = false;
+        homePush = false;
         pushSent = false;
         clearWaits();
         restoringLock = false;

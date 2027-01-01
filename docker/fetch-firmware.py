@@ -26,6 +26,7 @@ DEVICES = {
             "c88fcdd7-5c0b-4f57-81f3-42fc081327fc/"
             "iPhone14,7_27.2.1_24B156_Restore.ipsw"
         ),
+        "ipsw_size": 11_435_790_353,
         "members": {
             "Firmware/all_flash/DeviceTree.d27ap.im4p": 51588,
             "141-08824-252.dmg": 8965061,
@@ -40,6 +41,7 @@ DEVICES = {
             "8300757E-0764-4393-ACB8-F3B486BF7D19/"
             "Watch7,1_27.2_24S118_Restore.ipsw"
         ),
+        "ipsw_size": 5_578_255_034,
         "members": {
             "Firmware/all_flash/DeviceTree.n207sap.im4p": 39628,
             "141-08453-168.dmg.aea": 5033164800,
@@ -62,45 +64,33 @@ def parse_content_range(resp) -> tuple[int, int, int | None]:
     return r_start, r_end, r_total
 
 
-def http_range(url: str, start: int, end: int | None = None, tail: int | None = None) -> bytes:
-    if tail is not None:
-        hdr = f"bytes=-{tail}"
-        max_bytes = tail
-    elif end is not None:
-        if end < start:
-            raise ValueError(f"invalid range {start}-{end}")
-        hdr = f"bytes={start}-{end}"
-        max_bytes = end - start + 1
-    else:
-        raise ValueError("either end or tail must be specified for bounded metadata range read")
-
+def http_range(url: str, start: int, end: int, ipsw_size: int) -> bytes:
+    if not 0 <= start <= end < ipsw_size:
+        raise ValueError(f"invalid range {start}-{end} for archive size {ipsw_size}")
+    hdr = f"bytes={start}-{end}"
     req = urllib.request.Request(url, headers={"Range": hdr, "User-Agent": "iDroid-docker/1.0"})
     with urllib.request.urlopen(req, timeout=60) as resp:
         r_start, r_end, r_total = parse_content_range(resp)
-        r_len = r_end - r_start + 1
-        if tail is not None:
-            if r_len > tail or (r_total is not None and r_end != r_total - 1):
-                raise RuntimeError(
-                    f"unexpected tail Content-Range bytes {r_start}-{r_end}/{r_total} for tail={tail}"
-                )
-        else:
-            if r_start != start or r_end != end:
-                raise RuntimeError(
-                    f"unexpected Content-Range bytes {r_start}-{r_end}/{r_total} (wanted {start}-{end})"
-                )
+        if r_start != start or r_end != end or r_total not in (None, ipsw_size):
+            raise RuntimeError(
+                f"unexpected Content-Range bytes {r_start}-{r_end}/{r_total} (wanted {start}-{end}/{ipsw_size})"
+            )
+        r_len = end - start + 1
         buf = bytearray()
         while len(buf) < r_len:
             chunk = resp.read(min(65536, r_len - len(buf)))
             if not chunk:
                 break
             buf += chunk
-        if len(buf) != r_len or len(buf) > max_bytes:
+        if len(buf) != r_len:
             raise RuntimeError(f"short/unexpected range body: got {len(buf)} bytes, expected {r_len}")
         return bytes(buf)
 
 
-def parse_zip_plan(url: str, expected_members: dict[str, int]) -> list[dict]:
-    tail = http_range(url, 0, tail=65536)
+def parse_zip_plan(url: str, expected_members: dict[str, int], ipsw_size: int) -> list[dict]:
+    # Some proxies reject bytes=-65536 with HTTP 501 (#200). Device.java pins
+    # the archive size, so we can request the same bytes with explicit bounds.
+    tail = http_range(url, max(0, ipsw_size - 65536), ipsw_size - 1, ipsw_size)
     eocd = tail.rfind(b"PK\x05\x06")
     if eocd < 0 or eocd + 22 > len(tail):
         raise RuntimeError("not a zip archive (EOCD not found)")
@@ -111,16 +101,17 @@ def parse_zip_plan(url: str, expected_members: dict[str, int]) -> list[dict]:
         if loc < 0 or tail[loc : loc + 4] != b"PK\x06\x07":
             raise RuntimeError("ZIP64 locator not found")
         z64_off = struct.unpack_from("<Q", tail, loc + 8)[0]
-        rec = http_range(url, z64_off, z64_off + 55)
+        rec = http_range(url, z64_off, z64_off + 55, ipsw_size)
         if rec[:4] != b"PK\x06\x06":
             raise RuntimeError("bad ZIP64 end record")
         cd_size, cd_offset = struct.unpack_from("<QQ", rec, 40)
 
     if cd_size > 16 << 20:
         raise RuntimeError(f"central directory too large: {cd_size}")
-    cd = http_range(url, cd_offset, cd_offset + cd_size - 1)
+    cd = http_range(url, cd_offset, cd_offset + cd_size - 1, ipsw_size)
 
     plan = []
+    missing = set(expected_members)
     pos = 0
     while pos + 46 <= len(cd) and cd[pos : pos + 4] == b"PK\x01\x02":
         method = struct.unpack_from("<H", cd, pos + 10)[0]
@@ -146,6 +137,9 @@ def parse_zip_plan(url: str, expected_members: dict[str, int]) -> list[dict]:
             ep += 4 + esz
 
         if name in expected_members:
+            if name not in missing:
+                raise RuntimeError(f"duplicate member {name}")
+            missing.remove(name)
             if csize != expected_members[name] or method not in (0, 8):
                 raise RuntimeError(f"unexpected member metadata for {name}: csize={csize} method={method}")
             plan.append(
@@ -161,14 +155,12 @@ def parse_zip_plan(url: str, expected_members: dict[str, int]) -> list[dict]:
             )
         pos += 46 + nlen + elen + clen
 
-    if len(plan) != len(expected_members):
-        found = {m["name"] for m in plan}
-        missing = set(expected_members) - found
+    if missing:
         raise RuntimeError(f"archive missing expected members: {missing}")
 
     plan.sort(key=lambda m: m["csize"])
     for m in plan:
-        lh = http_range(url, m["header"], m["header"] + 29)
+        lh = http_range(url, m["header"], m["header"] + 29, ipsw_size)
         if lh[:4] != b"PK\x03\x04":
             raise RuntimeError(f"bad local header for {m['name']}")
         lnlen, lelen = struct.unpack_from("<HH", lh, 26)
@@ -192,8 +184,12 @@ def fetch_member(url: str, out_dir: str, m: dict) -> None:
     part = whole + ".part"
     if os.path.exists(whole):
         if os.path.getsize(whole) == m["usize"]:
-            print(f"[fetch] already present: {m['basename']} ({m['usize']:,} bytes)", flush=True)
-            return
+            # A failed install can leave a full-sized but corrupt member for every retry.
+            print(f"[fetch] verifying CRC32 of cached {m['basename']}...", flush=True)
+            if file_crc32(whole) == m["crc"]:
+                print(f"[fetch] already present: {m['basename']} ({m['usize']:,} bytes)", flush=True)
+                return
+            print(f"[fetch] {m['basename']}: cached CRC mismatch, fetching again", flush=True)
         os.remove(whole)
 
     have = os.path.getsize(part) if os.path.exists(part) else 0
@@ -295,7 +291,7 @@ def main() -> int:
     dev = DEVICES[args.device]
     os.makedirs(args.out, exist_ok=True)
     print(f"[fetch] planning firmware download for {dev['name']}...", flush=True)
-    plan = parse_zip_plan(dev["url"], dev["members"])
+    plan = parse_zip_plan(dev["url"], dev["members"], dev["ipsw_size"])
     for m in plan:
         fetch_member(dev["url"], args.out, m)
     print("[fetch] all firmware members ready.", flush=True)

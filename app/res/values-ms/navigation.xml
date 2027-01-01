@@ -1,28 +1,40 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
-    <string name="nav_wifi">Tetapan Wi-Fi</string>
-    <string name="nav_location">Tetapan lokasi</string>
-    <string name="nav_switch">Tukar sistem</string>
     <string name="nav_restart">Tahan untuk memulakan semula iOS</string>
     <string name="nav_unavailable">Pintasan tidak tersedia</string>
-    <string name="nav_control">Control Center</string>
-    <string name="nav_offline">Luar talian</string>
-    <string name="nav_mobile">Selular</string>
-    <string name="nav_ethernet">Ethernet</string>
-    <string name="nav_network">Rangkaian</string>
-    <string name="nav_online">Dalam talian</string>
-    <string name="nav_limited">Belum disahkan</string>
-    <string name="nav_enable_assist">Aktifkan AssistiveTouch iOS</string>
     <string name="nav_control_hint">Ketik untuk Control Center, tahan untuk Pusat Pemberitahuan</string>
     <string name="nav_title">Tindakan pantas tetamu</string>
-    <string name="nav_detail">AssistiveTouch, Wi-Fi, lokasi dan kawalan tetamu</string>
     <string name="nav_button">Butang tindakan pantas terapung</string>
     <string name="nav_button_detail">Ketik untuk membuka tindakan pantas tetamu. Tahan untuk ke Skrin Utama dalam iOS. Seret untuk mengalihkan butang.</string>
     <string name="nav_confirm_restart">Mulakan semula tetamu iOS semasa?</string>
     <string name="nav_back">Kembali</string>
     <string name="nav_switcher">Penukar Aplikasi</string>
-    <string name="nav_output">Output media Android</string>
-    <string name="nav_pin">Sematkan skrin (sekat gerak isyarat Android)</string>
+    <string name="nav_pin">Sematkan skrin</string>
     <string name="nav_unpin">Nyahsemat skrin</string>
     <string name="nav_pin_unavailable">Aktifkan Penyematan Aplikasi dalam tetapan Keselamatan Android terlebih dahulu</string>
+
+    <string name="companion_auto_float">Buka Apple Watch bersama iPhone</string>
+    <string name="companion_auto_float_detail">Terapungkan jam apabila iPhone dimulakan. Menjalankan kedua-dua sistem menggunakan lebih banyak memori dan bateri.</string>
+    <string name="companion_open">Buka Apple Watch</string>
+    <string name="companion_remote">Alat kawalan jauh</string>
+    <string name="companion_return">iPhone</string>
+    <string name="companion_failed">Tidak dapat memulakan jam pendamping. Pastikan iPhone berjalan dan watchOS telah disediakan.</string>
+    <string name="companion_crown">Tekan Digital Crown</string>
+    <string name="companion_home">Pergi ke Skrin Utama</string>
+    <string name="companion_refresh">Muat semula</string>
+    <string name="companion_sending">Menunggu peranti lain…</string>
+    <string name="companion_received">Panel jauh menerima tekanan butang. %1$s.</string>
+    <string name="companion_unconfirmed">Tekanan butang tidak disahkan. Semak peranti lain sebelum mencuba lagi.</string>
+    <string name="companion_connecting">Menyemak paparan…</string>
+    <string name="companion_on">Paparan hidup</string>
+    <string name="companion_off">Paparan mati</string>
+    <string name="companion_unavailable">Tidak bersambung. Mulakan kedua-dua sistem dahulu.</string>
+    <string name="companion_switch">Menukar sistem akan mematikan kedua-dua iPhone dan Apple Watch. Simpan kerja anda pada kedua-dua peranti dahulu. Sistem tanpa perisian tegar akan memuat turunnya.</string>
+    <string name="companion_restart">Mulakan semula iPhone dan matikan Apple Watch? Simpan kerja anda pada kedua-dua peranti dahulu.</string>
+    <string name="companion_pip">Terapung</string>
+    <string name="companion_pip_failed">Gambar dalam gambar tidak tersedia. Semak kebenaran Android untuk iDroid.</string>
+    <string name="companion_alarms">Segerakkan penggera Apple Watch baharu</string>
+    <string name="companion_alarms_detail">Penggera sekali sahaja yang baharu kekal segerak selagi kedua-duanya bersambung. Selepas dimulakan semula, buka senarai penggera pada setiap satu dahulu. Menghentikan satu dalam minit pertamanya boleh menghentikan kedua-duanya.</string>
+    <string name="nav_home_cores">Peningkatan sentuhan Skrin Utama (eksperimental)</string>
+    <string name="nav_home_cores_detail">Bermula dari permulaan iOS seterusnya, teras CPU yang lebih pantas diutamakan sebentar untuk Skrin Utama apabila skrin disentuh. Ini juga terpakai pada sentuhan dalam aplikasi dan mungkin menggunakan lebih banyak kuasa.</string>
 </resources>

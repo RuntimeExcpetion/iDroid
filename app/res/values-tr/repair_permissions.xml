@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="repair_perms">İzinleri onar</string>
+    <string name="repair_perms_detail">Oturum açma takılırsa ya da uygulamalar kimlik bilgilerini kaydedemezse Keychain ve trustd veritabanlarındaki eksik sahipliği geri yükler.</string>
+    <string name="repair_perms_confirm_message">Bu, doğrulanmış Keychain ve trustd veritabanı dosyalarındaki eksik konuk sahiplik üstverisini geri yükler ve standart sistem dizini izinlerini denetler. Var olan sahiplik geçersiz kılmaları, uygulamalar ve kullanıcı verileri korunur. Onarım sırasında iOS durur; sonrasında yeniden başlatabilirsiniz.</string>
+    <string name="repair_perms_action">Onar</string>
+    <string name="repair_perms_running">İzinler onarılıyor…</string>
+    <string name="repair_perms_done_updated">İzinler onarıldı (%1$d öğe güncellendi).</string>
+    <string name="repair_perms_done_updated_skipped">İzinler onarıldı (%1$d güncellendi, %2$d var olan veya özel öğe korundu).</string>
+    <string name="repair_perms_done_skipped">Uygun değişiklik yapılmadı (%1$d var olan veya özel öğe korundu).</string>
+    <string name="repair_perms_done_clean">Uygun izin değişikliği gerekmedi.</string>
+    <string name="repair_perms_failed">İzinler onarılamadı: %1$s</string>
+    <string name="repair_perms_restart">Şimdi yeniden başlat</string>
+    <string name="repair_perms_later">Daha sonra</string>
+</resources>

@@ -24,6 +24,11 @@ inline constexpr uint32_t kFlagOn = 1u << 1;             // hardware LED is curr
 inline constexpr uint32_t kFlagHasFlash = 1u << 2;       // device physically has a flash unit
 inline constexpr uint32_t kFlagKnown = 1u << 3;          // host has reported hardware flash capability
 inline constexpr uint32_t kFlagBridgeEnabled = 1u << 4;  // host torch listener (--torch-socket) is active
+// Kernel -> O_RDWR guest descriptor only; never accepted from the host link. RequestOwned
+// refers to this descriptor's latest ON command, independently of the physical LED state.
+inline constexpr uint32_t kFlagOwnershipKnown = 1u << 5;
+inline constexpr uint32_t kFlagRequestOwned = 1u << 6;
+// Flags accepted from the host. Descriptor ownership is added only when sending to a guest.
 inline constexpr uint32_t kFlagsMask =
     kFlagAvailable | kFlagOn | kFlagHasFlash | kFlagKnown | kFlagBridgeEnabled;
 inline constexpr uint32_t kMaxStrengthBound = 1024;
@@ -36,7 +41,8 @@ struct __attribute__((packed)) Request {
 };
 static_assert(sizeof(Request) == 12);
 
-// Android -> kernel -> guest status (16 bytes, little-endian).
+// Android -> kernel -> guest status (16 bytes, little-endian). O_RDWR device reads also
+// carry kFlagOwnershipKnown and, while this descriptor owns the current ON, kFlagRequestOwned.
 struct __attribute__((packed)) Status {
   uint32_t magic;         // kStatusMagic
   uint32_t flags;         // kFlag* bitmask

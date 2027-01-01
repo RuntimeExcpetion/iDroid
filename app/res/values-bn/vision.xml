@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="vision_gpu_required">visionOS-এর জন্য এমন Vulkan ড্রাইভার দরকার যা পুরো ডিসপ্লে রেন্ডার করতে পারে। সেটিংসে অন্য GPU ড্রাইভার ব্যবহার করে দেখুন। CPU রেন্ডারিং উপলব্ধ নয়।</string>
+    <string name="vision_intro">1920 × 1080-এ পরীক্ষামূলক একক ডিসপ্লে। বেছে নিতে ট্যাপ বা ক্লিক করুন, স্ক্রল করতে টেনে নিন, আর জুম ও প্যান করতে দুই আঙুল ব্যবহার করুন। ডান দিকের বাটনগুলো হোম খোলে, জুম বদলায়, ডিসপ্লে ঘোরায় এবং একটি কমপ্যাক্ট কীবোর্ড দেখায়।</string>
+    <string name="vision_prepare_failed">visionOS 27.2.1 (24N124) প্রস্তুত করা যায়নি। ফার্মওয়্যার ও প্রস্তুতির লগ পরীক্ষা করুন।</string>
+    <string name="vision_home">হোম</string>
+    <string name="vision_home_hint">হোম আইকন দেখা গেলে কোনো অ্যাপে ট্যাপ করুন। প্রথম দৃশ্য রেন্ডার হতে একটু সময় লাগতে পারে।</string>
+    <string name="vision_zoom">ডিসপ্লে জুম করুন বা ফিট করুন</string>
+    <string name="vision_rotate">Android ডিসপ্লে ঘোরান</string>
+    <string name="vision_keys">কমপ্যাক্ট কীবোর্ড দেখান</string>
+    <string name="vision_hide_keys">কমপ্যাক্ট কীবোর্ড লুকান</string>
+    <string name="vision_space">স্পেস</string>
+    <string name="vision_keys_busy">কীবোর্ডের জন্য কোনো স্লট খালি নেই। ডিসপ্লে সংযুক্ত হলে আবার চেষ্টা করুন বা একটি এক্সটার্নাল কীবোর্ড খুলে ফেলুন।</string>
+    <string name="vision_wait">visionOS ডিসপ্লের অপেক্ষায়</string>
+    <string name="vision_wait_detail">প্রথম বুটে কয়েক মিনিট লাগতে পারে। ডিসপ্লে ফাঁকা থাকলে বুট ও GPU লগ পরীক্ষা করুন।</string>
+</resources>

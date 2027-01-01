@@ -88,6 +88,13 @@ class Terms(unittest.TestCase):
             "Permission to share this synthetic fixture is granted.",
             "permission to share this synthetic fixture is granted."))
 
+    def test_copyright_symbol_starts_a_notice(self):
+        notice = "© 2024 Fixture Authors"
+        grant = "Permission to share this fixture is granted."
+        for text in (f"// {notice}\n// {grant}\n", f"/* {notice}\n * {grant}\n */\n"):
+            with self.subTest(text=text):
+                self.assertEqual(source_terms.terms(text), (f"{notice}\n{grant}", grant.lower()))
+
     def test_later_copyright_clause_keeps_c_symbol_notice(self):
         text = (
             "/* (C) 2024 Fixture Authors\n"
@@ -186,16 +193,24 @@ class CliTest(unittest.TestCase):
 
     def test_relative_path_without_root_uses_mesa_prefix(self):
         body = "// Copyright 2020 X\n// Permission is granted.\n"
-        a = self.write("mesa/src/a.c", body)
-        proc = subprocess.run(
-            [sys.executable, source_terms.__file__],
-            input=f"{a}\n",
-            capture_output=True,
-            text=True,
-            cwd=self.root,
+        a = self.write("mesa/src/mesa/a.c", body)
+        b = self.write("notmesa/src/b.c", body)
+        for path, shown in ((a, "src/mesa/a.c"), (a.relative_to(self.root), "src/mesa/a.c"),
+                            (b.relative_to(self.root), "notmesa/src/b.c")):
+            with self.subTest(path=path):
+                output = subprocess.check_output(
+                    [sys.executable, source_terms.__file__],
+                    input=f"{path}\n", text=True, cwd=self.root,
+                )
+                self.assertEqual(output.splitlines()[0], f"--- {shown}")
+
+    def test_explicit_root_keeps_mesa_inside_the_tree(self):
+        a = self.write("mesa/src/a.c", "// Copyright 2020 X\n// Permission is granted.\n")
+        output = subprocess.check_output(
+            [sys.executable, source_terms.__file__, str(self.root)],
+            input=f"{a}\n", text=True,
         )
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("--- src/a.c", proc.stdout)
+        self.assertEqual(output.splitlines()[0], "--- mesa/src/a.c")
 
     def test_missing_file_is_skipped(self):
         proc = subprocess.run(

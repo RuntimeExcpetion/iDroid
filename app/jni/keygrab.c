@@ -65,10 +65,15 @@ static int has_keys(int fd) {
   return TEST(keys, KEY_A) && TEST(keys, KEY_Z) && TEST(keys, KEY_SPACE) && TEST(keys, KEY_ENTER);
 }
 
-// A real keyboard, not an app's injected uinput device or one built into the tablet.
+// The M367FC exposes its detachable keyboard on BUS_VIRTUAL. Only the
+// keyboard interface has this product ID. Still require the normal key set.
+static int keyboard_bus(struct input_id id) {
+  return id.bustype != BUS_VIRTUAL || (id.vendor == 0x15d9 && id.product == 0x00a3);
+}
+
 static int is_keyboard(int fd) {
   struct input_id id;
-  if (ioctl(fd, EVIOCGID, &id) < 0 || id.bustype == BUS_VIRTUAL) return 0;
+  if (ioctl(fd, EVIOCGID, &id) < 0 || !keyboard_bus(id)) return 0;
   return has_keys(fd);
 }
 

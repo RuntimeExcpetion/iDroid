@@ -113,6 +113,60 @@ int main() {
         [&](uint64_t a, uint64_t n) { calls.push_back({a, n}); });
     check(capped == ra::kMaxGuestMadvWillneed && calls.size() == 16,
           "advise_willneed_chunked enforces per-call cap");
+
+    calls.clear();
+    const uint64_t file_total = ra::advise_file_willneed_chunked(
+        512LL << 10, (2LL << 20) + (256LL << 10), 8LL << 20, ra::kMaxGuestMadvWillneed,
+        [&](uint64_t off, uint64_t n) { calls.push_back({off, n}); });
+    check(file_total == (2ull << 20) + (256ull << 10) && calls.size() == 3 &&
+              calls[0].first == (512ull << 10) && calls[0].second == (1ull << 20) &&
+              calls[1].first == ((1ull << 20) + (512ull << 10)) && calls[1].second == (1ull << 20) &&
+              calls[2].first == ((2ull << 20) + (512ull << 10)) && calls[2].second == (256ull << 10),
+          "advise_file_willneed_chunked splits file range into <= 1 MiB steps");
+
+    calls.clear();
+    const uint64_t file_clamped = ra::advise_file_willneed_chunked(
+        1LL << 20, 16LL << 20, (2LL << 20) + (512LL << 10), ra::kMaxGuestMadvWillneed,
+        [&](uint64_t off, uint64_t n) { calls.push_back({off, n}); });
+    check(file_clamped == (1ull << 20) + (512ull << 10) && calls.size() == 2 &&
+              calls[0].first == (1ull << 20) && calls[0].second == (1ull << 20) &&
+              calls[1].first == (2ull << 20) && calls[1].second == (512ull << 10),
+          "advise_file_willneed_chunked clamps to file_size without issuing past-EOF calls");
+
+    calls.clear();
+    const uint64_t file_capped = ra::advise_file_willneed_chunked(
+        0, 24LL << 20, 32LL << 20, ra::kMaxGuestMadvWillneed,
+        [&](uint64_t off, uint64_t n) { calls.push_back({off, n}); });
+    check(file_capped == ra::kMaxGuestMadvWillneed && calls.size() == 16 &&
+              calls.back().first == (15ull << 20) && calls.back().second == (1ull << 20),
+          "advise_file_willneed_chunked enforces per-call cap");
+
+    calls.clear();
+    const uint64_t invalid_sum =
+        ra::advise_file_willneed_chunked(-1, 4096, 8192, ra::kMaxGuestMadvWillneed,
+                                         [&](uint64_t off, uint64_t n) { calls.push_back({off, n}); }) +
+        ra::advise_file_willneed_chunked(INT64_MIN, 4096, 8192, ra::kMaxGuestMadvWillneed,
+                                         [&](uint64_t off, uint64_t n) { calls.push_back({off, n}); }) +
+        ra::advise_file_willneed_chunked(0, 0, 8192, ra::kMaxGuestMadvWillneed,
+                                         [&](uint64_t off, uint64_t n) { calls.push_back({off, n}); }) +
+        ra::advise_file_willneed_chunked(0, -4096, 8192, ra::kMaxGuestMadvWillneed,
+                                         [&](uint64_t off, uint64_t n) { calls.push_back({off, n}); }) +
+        ra::advise_file_willneed_chunked(0, 4096, 0, ra::kMaxGuestMadvWillneed,
+                                         [&](uint64_t off, uint64_t n) { calls.push_back({off, n}); }) +
+        ra::advise_file_willneed_chunked(8192, 4096, 8192, ra::kMaxGuestMadvWillneed,
+                                         [&](uint64_t off, uint64_t n) { calls.push_back({off, n}); }) +
+        ra::advise_file_willneed_chunked(0, 4096, 8192, 0,
+                                         [&](uint64_t off, uint64_t n) { calls.push_back({off, n}); });
+    check(invalid_sum == 0 && calls.empty(),
+          "advise_file_willneed_chunked ignores invalid, empty, or past-EOF ranges");
+
+    calls.clear();
+    const uint64_t near_max = ra::advise_file_willneed_chunked(
+        INT64_MAX - 100, INT64_MAX, INT64_MAX, ra::kMaxGuestMadvWillneed,
+        [&](uint64_t off, uint64_t n) { calls.push_back({off, n}); });
+    check(near_max == 100 && calls.size() == 1 &&
+              calls[0].first == static_cast<uint64_t>(INT64_MAX - 100) && calls[0].second == 100,
+          "advise_file_willneed_chunked handles near-INT64_MAX offsets without overflow");
   }
 
   // 4. mincore() cold-run coalescing and cold-byte budgeting
@@ -282,8 +336,18 @@ int main() {
                                       (void)madvise(reinterpret_cast<void*>(a), n, MADV_WILLNEED);
                                     });
                               });
-        check(wn_calls >= 0 && posix_fadvise(fd, 0, kSize, POSIX_FADV_WILLNEED) == 0,
-              "live MADV_WILLNEED and posix_fadvise(POSIX_FADV_WILLNEED) succeed");
+        int fadv_calls = 0;
+        bool fadv_ok = true;
+        const uint64_t fadv_bytes = ra::advise_file_willneed_chunked(
+            0, 4LL << 20, static_cast<int64_t>(kSize), ra::kMaxGuestMadvWillneed,
+            [&](uint64_t off, uint64_t n) {
+              ++fadv_calls;
+              if (posix_fadvise(fd, static_cast<off_t>(off), static_cast<off_t>(n),
+                                POSIX_FADV_WILLNEED) != 0)
+                fadv_ok = false;
+            });
+        check(wn_calls >= 0 && fadv_calls == 1 && fadv_bytes == kSize && fadv_ok,
+              "live MADV_WILLNEED and chunked posix_fadvise(POSIX_FADV_WILLNEED) succeed");
         munmap(p, kSize);
       }
       close(fd);

@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="ipa_history">Історія встановлення IPA</string>
-    <string name="ipa_history_detail">Перебіг, реєстрація та результати відкату</string>
     <string name="ipa_status_error">Не вдалося зберегти стан встановлення.</string>
     <string name="ipa_none">У цьому середовищі ще не було встановлень.</string>
     <string name="ipa_note">Реєстрація не перевіряє перший запуск. Ви можете закрити цю панель, поки встановлення триває.</string>

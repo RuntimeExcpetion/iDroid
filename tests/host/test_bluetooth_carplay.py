@@ -85,8 +85,14 @@ STUBS = {
         public BluetoothDevice(String addr) { this.addr = addr; }
         public String getAddress() { return addr; }
         public String getName() { return "OEM"; }
-        public int getBondState() { return bondState; }
-        public Object getBondStatus(int transport) { return bredrBond; }
+        public int bondStateCalls, bredrCalls;
+        public boolean bredrOnceNull;
+        public int getBondState() { ++bondStateCalls; return bondState; }
+        public Object getBondStatus(int transport) {
+            ++bredrCalls;
+            if (bredrOnceNull && bredrCalls == 1) return null;
+            return bredrBond;
+        }
         public EncryptionStatus getEncryptionStatus(int transport) { return encStatus; }
         public BluetoothClass getBluetoothClass() { return btClass; }
         @Override public boolean equals(Object o) { return o instanceof BluetoothDevice && addr.equals(((BluetoothDevice) o).addr); }
@@ -168,6 +174,12 @@ STUBS = {
             return new MacAddress(b);
         }
         public byte[] toByteArray() { return bytes.clone(); }
+    """,
+    "android.util.Log": """
+        public static final java.util.List<String> lines = new java.util.ArrayList<>();
+        public static int i(String tag, String msg) { lines.add(msg); return 0; }
+        public static int w(String tag, String msg) { lines.add(msg); return 0; }
+        public static int w(String tag, String msg, Throwable t) { lines.add(msg + ": " + t); return 0; }
     """,
     "android.os.Build": "public static class VERSION { public static int SDK_INT = 36; }",
     "android.os.MessageQueue": """
@@ -928,6 +940,21 @@ public class BluetoothCarPlaySessionTest {
         failedSession.close();
         CarPlay.pendingSession = 0;
         CarPlay.activeRoute = null;
+
+        // 14. A bond refusal logs the values from the single check, even when a later lookup would differ.
+        Build.VERSION.SDK_INT = 37;
+        BluetoothDevice flaky = new BluetoothDevice("AA:BB:CC:DD:EE:99");
+        flaky.bredrBond = new Object();
+        flaky.bredrOnceNull = true;
+        BluetoothSocket flakySock = new BluetoothSocket(flaky);
+        String refused = BluetoothCarPlay.bondRefusal(flakySock);
+        check(refused != null && refused.contains("getBondStatus(BREDR)=null"),
+                "refusal log reports the BREDR status that rejected the socket");
+        check(flaky.bondStateCalls == 1 && flaky.bredrCalls == 1,
+                "refusal keeps the bond values read during the original check");
+        check(BluetoothCarPlay.bondRefusal(flakySock) == null,
+                "the next check sees the later bond result");
+        Build.VERSION.SDK_INT = 36;
 
         System.out.println("BluetoothCarPlaySessionTest: ok");
     }

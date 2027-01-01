@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <assert.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 static void check_conversion(uint64_t bits, uint32_t expected, unsigned exact, uint64_t flags) {
   uint64_t value = UINT64_MAX, status;
@@ -140,6 +144,71 @@ static void check_ldraa(void) {
   assert((uint32_t)code == 0);
 }
 
+// LSE atomics in a program's own code, which ikernel does in software where the processor has none
+// (the shared cache's are rewritten: tools/fwprep/lse.go).
+static void check_atomics(void) {
+  uint64_t word = 40, old;
+  asm volatile("ldaddal %2, %0, %1" : "=&r"(old), "+Q"(word) : "r"(2ull));
+  assert(old == 40 && word == 42);
+  asm volatile("swpal %w2, %w0, %1" : "=&r"(old), "+Q"(word) : "r"(~0ull));
+  assert(old == 42 && word == 0xffffffffu);
+  uint8_t bytes[2] = {0x80, 0x55};
+  asm volatile("ldsmaxb %w2, %w0, %1" : "=&r"(old), "+Q"(bytes[0]) : "r"(0x101ull));
+  assert(old == 0x80 && bytes[0] == 1 && bytes[1] == 0x55);
+  uint64_t expected = 1;
+  for (int agrees = 0; agrees < 2; ++agrees) {
+    asm volatile("casal %0, %2, %1" : "+r"(expected), "+Q"(word) : "r"(7ull));
+    assert(expected == 0xffffffffu && word == (agrees ? 7 : 0xffffffffu));
+  }
+  _Alignas(16) uint64_t pair[2] = {3, 4};
+  register uint64_t a asm("x4") = 3, b asm("x5") = 9;
+  register uint64_t c asm("x6") = 5, d asm("x7") = 6;
+  for (int agrees = 0; agrees < 2; ++agrees) {
+    asm volatile("caspal x4, x5, x6, x7, [%2]" : "+r"(a), "+r"(b) : "r"(pair), "r"(c), "r"(d) : "memory");
+    assert(a == 3 && b == 4 && pair[0] == (agrees ? 5 : 3) && pair[1] == (agrees ? 6 : 4));
+  }
+}
+
+static char* fault_page;
+static volatile sig_atomic_t fault_signal;
+static void* volatile fault_addr;
+
+// Mends the page, and the atomic goes again.
+static void on_fault(int sig, siginfo_t* si, void* context) {
+  (void)context;
+  if (fault_signal) _exit(1);
+  fault_signal = sig;
+  fault_addr = si->si_addr;
+  mmap(fault_page, (size_t)getpagesize(), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0);
+}
+
+// One whose memory can't be written gives what a store there would, not SIGILL.
+static void check_atomic_faults(void) {
+  const size_t size = (size_t)getpagesize();
+  struct sigaction sa, segv, bus, ill;
+  memset(&sa, 0, sizeof sa);
+  sa.sa_sigaction = on_fault;
+  sa.sa_flags = SA_SIGINFO;
+  sigaction(SIGSEGV, &sa, &segv);
+  sigaction(SIGBUS, &sa, &bus);
+  sigaction(SIGILL, &sa, &ill);
+  for (int mapped = 0; mapped < 2; ++mapped) {
+    fault_page = mmap(NULL, size, PROT_READ, MAP_PRIVATE | MAP_ANON, -1, 0);
+    assert(fault_page != MAP_FAILED);
+    if (!mapped) assert(munmap(fault_page, size) == 0);
+    uint64_t* at = (uint64_t*)(fault_page + 64);
+    uint64_t old = 1, two = 2;
+    fault_signal = 0;
+    asm volatile("ldaddal %1, %0, [%2]" : "=&r"(old) : "r"(two), "r"(at) : "memory");
+    assert(fault_signal == (mapped ? SIGBUS : SIGSEGV) && fault_addr == at);
+    assert(old == 0 && *at == 2);
+    munmap(fault_page, size);
+  }
+  sigaction(SIGSEGV, &segv, NULL);
+  sigaction(SIGBUS, &bus, NULL);
+  sigaction(SIGILL, &ill, NULL);
+}
+
 int main(void) {
   check_conversion(0x4045000000000000ull, 42, 1, 0);
   check_conversion(0xc045c00000000000ull, 0xffffffd5u, 0, 1 << 4);
@@ -159,5 +228,7 @@ int main(void) {
   check_pointer_auth_branches();
   check_ldapr();
   check_ldraa();
+  check_atomics();
+  check_atomic_faults();
   puts("done");
 }

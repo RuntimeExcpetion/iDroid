@@ -37,6 +37,8 @@ static ThreadHost* g_cur_thread = nullptr;
 ThreadHost* current_thread() { return g_cur_thread; }
 static thread_local bool ending;
 bool thread_ending() { return ending; }
+// signals.cpp's: no guest signal is pending for a thread here.
+bool guest_signal_has_pending(ThreadHost*) { return false; }
 
 int create_host_thread(pthread_t* t, const pthread_attr_t* attr, void* (*main)(void*), void* arg) {
   return pthread_create(t, attr, main, arg);
@@ -1343,6 +1345,62 @@ void test_lazy_eventfd_and_persistent_epoll() {
   close(kq_fd);
 }
 
+void test_machport_readd_resamples_enabled() {
+  ipc::mock_reset();
+  auto kr = kqueue_create();
+  check(!kr.err && kr.v0 > 0, "mp-readd: kqueue_create");
+  int kq_fd = static_cast<int>(kr.v0);
+  Event64 ev{};
+
+  // Enabled EVFILT_MACHPORT re-added with EV_ADD (without EV_ENABLE) re-samples readiness.
+  Event64 add_en{85, EVFILT_MACHPORT, EV_ADD | EV_CLEAR, 0, 0, 0x85, {}};
+  check(kevent64_call(kq_fd, &add_en, 1, &ev, 1, 0) == 0, "mp-readd: initial empty attach");
+  ipc::mock_set_msgs(85, 1);
+  check(kevent64_call(kq_fd, &add_en, 1, &ev, 1, 0) == 1 && ev.ident == 85 && ev.udata == 0x85,
+        "mp-readd: EV_ADD on enabled machport re-samples queued message");
+  Event64 del_en{85, EVFILT_MACHPORT, EV_DELETE, 0, 0, 0, {}};
+  check(kevent64_call(kq_fd, &del_en, 1, nullptr, 0, 0) == 0, "mp-readd: delete port 85");
+
+  // Disabled EVFILT_MACHPORT touched with EV_ADD (without EV_ENABLE) stays disabled until EV_ENABLE.
+  ipc::mock_set_msgs(86, 1);
+  Event64 add_dis{86, EVFILT_MACHPORT, EV_ADD | EV_DISABLE, 0, 0, 0x86, {}};
+  check(kevent64_call(kq_fd, &add_dis, 1, &ev, 1, 0) == 0, "mp-readd: disabled attach stays quiet");
+  Event64 touch_only{86, EVFILT_MACHPORT, EV_ADD, 0, 0, 0x8600, {}};
+  check(kevent64_call(kq_fd, &touch_only, 1, &ev, 1, 0) == 0,
+        "mp-readd: EV_ADD without EV_ENABLE keeps disabled machport disabled");
+  Event64 enable{86, EVFILT_MACHPORT, EV_ENABLE, 0, 0, 0x8600, {}};
+  check(kevent64_call(kq_fd, &enable, 1, &ev, 1, 0) == 1 && ev.ident == 86 && ev.udata == 0x8600,
+        "mp-readd: EV_ENABLE delivers queued message");
+
+  fd_closed(kq_fd);
+  close(kq_fd);
+}
+
+// An exec keeps the port names, so the old image's hooks have to be taken off its ports.
+void test_exec_clears_machport_hooks() {
+  ipc::mock_reset();
+  auto hooked = [](uint32_t port) {
+    std::lock_guard<std::mutex> g(ipc::g_ipc_mu);
+    return ipc::g_ports[port].hook != nullptr;
+  };
+  for (int image = 0; image < 3; ++image) {
+    auto kr = kqueue_create();
+    check(!kr.err && kr.v0 > 0, "exec-hooks: kqueue_create");
+    int kq_fd = static_cast<int>(kr.v0);
+    Event64 add[2] = {{87, EVFILT_MACHPORT, EV_ADD | EV_CLEAR, 0, 0, 0x87, {}},
+                      {88, EVFILT_MACHPORT, EV_ADD | EV_DISABLE, 0, 0, 0x88, {}}};
+    Event64 ev{};
+    check(kevent64_call(kq_fd, add, 2, &ev, 1, 0) == 0, "exec-hooks: watch two empty ports");
+    check(hooked(87) && hooked(88), "exec-hooks: both ports hooked");
+    ipc::mock_enqueue(87);
+    check(kevent64_call(kq_fd, nullptr, 0, &ev, 1, 0) == 1 && ev.ident == 87 && ev.udata == 0x87,
+          "exec-hooks: this image's watch hears of a message");
+    ipc::mock_set_msgs(87, 0);
+    reset_after_exec();
+    check(!hooked(87) && !hooked(88), "exec-hooks: exec clears enabled and disabled hooks");
+  }
+}
+
 }  // namespace
 }  // namespace kevent
 }  // namespace idroid
@@ -1360,6 +1418,8 @@ int main() {
   idroid::kevent::test_kevent_id_and_workloop_collect_pin();
   idroid::kevent::test_timer_overflow_saturation();
   idroid::kevent::test_lazy_eventfd_and_persistent_epoll();
+  idroid::kevent::test_machport_readd_resamples_enabled();
+  idroid::kevent::test_exec_clears_machport_hooks();
   if (idroid::kevent::g_failures) return 1;
   puts("keventactivetest: all ok");
   return 0;

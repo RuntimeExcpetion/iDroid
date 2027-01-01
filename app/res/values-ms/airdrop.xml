@@ -1,0 +1,7 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="airdrop_looking">Mencari peranti berdekatan…</string>
+    <string name="airdrop_not_opened">Quick Share tidak dapat dibuka.</string>
+    <string name="airdrop_cannot_send">Kandungan ini tidak boleh dihantar.</string>
+    <string name="airdrop_partial">Sebahagian daripada ini tidak boleh dihantar. Tiada apa dihantar.</string>
+</resources>

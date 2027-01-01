@@ -3,12 +3,8 @@
 <resources>
     <string name="settings_advanced_graphics">고급 그래픽</string>
     <string name="settings_developer_diagnostics">개발자 진단</string>
-    <string name="settings_help_button">%1$s 도움말</string>
-    <string name="settings_refresh_help">자동은 Android가 허용하는 화면 주사율을 따릅니다. 60Hz나 30Hz로 제한하면 전력을 아낄 수 있지만 움직임이 덜 부드러울 수 있습니다. 게스트를 다음에 시작할 때 적용됩니다.</string>
     <string name="settings_turnip_help">이 설정은 iDroid가 Turnip 그래픽 드라이버를 사용할 때만 적용됩니다. 검은 점이나 깨진 화면이 보이면 \'안전(UBWC 끔)\'을 선택하고 게스트를 다시 시작하세요.</string>
-    <string name="settings_logs_help">\'로그 공유\'를 탭하면 이 기기에 ZIP 파일을 만들고 공유할 곳을 선택합니다. 파일에는 기기 정보, 파일 이름, 충돌 보고서가 들어 있을 수 있습니다. 공개적으로 올리기 전에 개인정보가 있는지 확인하세요. ZIP에는 이전 부팅 로그의 마지막 64 KiB가 포함될 수 있습니다.</string>
-    <string name="settings_mac_resolution_help">이 기기 내장 화면에서 macOS 렌더링 해상도의 상한을 화면 비율을 유지한 채 제한합니다. 외부 모니터와 컴퓨터에서 데스크톱 사용에는 영향을 주지 않습니다. 낮추면 고해상도 태블릿과 중급 GPU의 GPU 및 메모리 부담이 줄어듭니다. macOS를 다음에 시작할 때 적용됩니다.</string>
+    <string name="settings_mac_resolution_help">이 기기 내장 화면에서 macOS 렌더링 해상도의 상한을 화면 비율을 유지한 채 제한합니다. 낮추면 고해상도 태블릿과 중급 GPU의 GPU 및 메모리 부담이 줄어듭니다.</string>
     <string name="rebuild_icons">앱 아이콘 다시 만들기</string>
-    <string name="rebuild_icons_detail">아이콘이 비어 있거나 잘못 표시될 때 사용하세요. 다음 전체 GPU 시작 시 시스템이 아이콘 캐시를 지우고 CPU로 아이콘을 한 번 다시 그립니다. 몇 분이 걸릴 수 있습니다. 앱과 데이터는 유지됩니다.</string>
-    <string name="battery_help">배터리 최적화를 끄면 앱을 전환하거나 화면을 잠글 때 Android가 성능을 제한하거나, 메모리를 적극적으로 회수하거나, 게스트를 종료하는 것을 막아 끊김과 예기치 않은 재시작이 줄어듭니다. Xiaomi, Huawei, OPPO, vivo 등의 휴대전화에서는 시스템의 앱 설정에서 자동 시작과 제한 없는 백그라운드 활동도 허용하세요.</string>
+    <string name="rebuild_icons_detail">아이콘이 비어 있거나 잘못되었을 때 사용합니다. 다음 시작이 몇 분 더 걸립니다. 앱과 데이터는 유지됩니다.</string>
 </resources>

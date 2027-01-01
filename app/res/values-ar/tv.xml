@@ -1,0 +1,10 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="tv_remote">التحكم عن بُعد</string>
+    <string name="tv_remote_hint">اسحب للتحريك · انقر للاختيار</string>
+    <string name="tv_show_here">العرض على هذا الجهاز</string>
+    <string name="tv_show_external">العرض على %1$s</string>
+    <string name="tv_external_unnamed">شاشة خارجية</string>
+    <string name="tv_back">رجوع</string>
+    <string name="tv_home">الرئيسية</string>
+</resources>

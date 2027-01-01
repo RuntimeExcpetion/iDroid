@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="permission_allowed">Pinapayagan</string>
+    <string name="permission_denied">Hindi pinapayagan</string>
+    <string name="settings_rooms_detail">Mga itim na strip na iniiwan para sa Android, kaya mas kaunti ang nakukuha nitong pag-swipe at pag-tap na para sa iOS.</string>
+    <string name="settings_audio_effects_detail">Idinadaan ang tunog sa mixer ng Android para sa mga effect gaya ng Dolby Atmos. I-off ito kung hindi na sabay ang vibration sa ringtone.</string>
+    <string name="settings_privilege_detail">Sa Shizuku o root, makakahanap ang iOS ng mga Wi-Fi network nang walang limitasyon ng Android.</string>
+    <string name="settings_mac_keyboard_ways">Kapag naka-off ang dalawa, hindi mabubuksan ang on-screen keyboard.</string>
+    <string name="settings_logs_privacy">Maaaring may mga detalye ng device, pangalan ng file at ulat ng crash ang mga log. Tingnan muna kung may personal na impormasyon bago ito i-post nang publiko.</string>
+    <string name="settings_packages_none">Hindi naka-install</string>
+    <string name="mac_desktop_computer">Computer</string>
+</resources>

@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="repair_perms">Machtigingen herstellen</string>
+    <string name="repair_perms_detail">Herstelt ontbrekend eigenaarschap van de Keychain- en trustd-databases als inloggen blijft hangen of apps geen inloggegevens kunnen opslaan.</string>
+    <string name="repair_perms_confirm_message">Dit herstelt ontbrekende eigenaarsgegevens van de gast op geverifieerde Keychain- en trustd-databasebestanden en controleert de modi van de standaard systeemmappen. Bestaande eigenaarsoverschrijvingen, apps en gebruikersgegevens blijven behouden. iOS stopt tijdens het herstellen; daarna kun je het herstarten.</string>
+    <string name="repair_perms_action">Herstellen</string>
+    <string name="repair_perms_running">Machtigingen herstellen…</string>
+    <string name="repair_perms_done_updated">Machtigingen hersteld (%1$d items bijgewerkt).</string>
+    <string name="repair_perms_done_updated_skipped">Machtigingen hersteld (%1$d bijgewerkt, %2$d bestaande of aangepaste items behouden).</string>
+    <string name="repair_perms_done_skipped">Geen wijzigingen toegepast (%1$d bestaande of aangepaste items behouden).</string>
+    <string name="repair_perms_done_clean">Er waren geen machtigingswijzigingen nodig.</string>
+    <string name="repair_perms_failed">Kan de machtigingen niet herstellen: %1$s</string>
+    <string name="repair_perms_restart">Nu herstarten</string>
+    <string name="repair_perms_later">Later</string>
+</resources>

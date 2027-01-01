@@ -1,0 +1,27 @@
+file-0644: same as access
+file-0755: same as access
+file-0444: same as access
+file-0000: same as access
+file-0600: same as access
+dir-0755: same as access
+dir-0700: same as access
+system file writable: 0
+system file read and execute: same as access
+link itself: same as access
+descriptor of file-0600: same as getattrlist
+bulk end: r=0 errno=0
+bulk file-0644 user access returned: 1
+bulk file-0644: same as access
+bulk file-0755 user access returned: 1
+bulk file-0755: same as access
+bulk file-0444 user access returned: 1
+bulk file-0444: same as access
+bulk file-0000 user access returned: 1
+bulk file-0000: same as access
+bulk file-0600 user access returned: 1
+bulk file-0600: same as access
+bulk dir-0755 user access returned: 1
+bulk dir-0755: same as access
+bulk dir-0700 user access returned: 1
+bulk dir-0700: same as access
+end: reached

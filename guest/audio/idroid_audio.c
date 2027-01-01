@@ -89,8 +89,16 @@ static int gSpeaker = -1;          // /dev/idroid-audio
 static int gMic = -1, gDemand = -1;  // mutated only by Initialize/volume_reader when !gMicPublished && gMicReaders == 0
 static atomic_bool gMicPublished = false;  // true while DigitalMic is exposed to CoreAudio
 static atomic_int gMicReaders = 0;         // in-flight StartIO/DoIOOperation readers of gMic and gDemand
-static int gHaptic = -1;           // /dev/idroid-haptic, replaced under gLock
+static atomic_int gHaptic = -1;    // /dev/idroid-haptic: published, read by the IO thread unlocked
 static atomic_bool gHapticGone = true;  // nobody is at its other end: the IO thread leaves it alone
+// Writers that may still be inside a write on a descriptor this file withdrew from publication.
+// Counted before the descriptor is loaded and dropped after the write, as the mic path counts
+// gMicReaders: a withdrawn descriptor is closed only once this is zero, so its number cannot be
+// reused under a write.
+static atomic_int gHapticWriters = 0;
+// Withdrawn descriptors waiting for their writers to leave. Only the volume reader closes them.
+static int gHapticRetired[4];
+static int gHapticRetiredCount;
 #endif
 static int gVolumeDev = -1;        // /dev/idroid-volume: guest volume, one record a change
 #if IDROID_AUDIO_MAC
@@ -141,11 +149,16 @@ static void init_speaker_format(void) {
   if (sysctlbyname("hw.machine", machine, &len, NULL, 0) == 0) {
     if (strncmp(machine, "iPad", 4) == 0) {
       gIsIPad = true;
-      gSpeakerChannels = 4;
-      gSpeakerFormat = kStereoFormat;
-      gSpeakerFormat.mChannelsPerFrame = 4;
-      gSpeakerFormat.mBytesPerFrame = 4 * 2;
-      gSpeakerFormat.mBytesPerPacket = 4 * 2;
+      // When fwprep rewrote the iPad speaker DSP graphs to 2-channel passthrough,
+      // stay on kFormat (48 kHz stereo Float32) like iPhone and tvOS. Keep the
+      // legacy 4-channel PCM16 fallback only for older roots without the stamp.
+      if (access("/Library/Audio/Tunings/.idroid-stereo-speaker", F_OK) != 0) {
+        gSpeakerChannels = 4;
+        gSpeakerFormat = kStereoFormat;
+        gSpeakerFormat.mChannelsPerFrame = 4;
+        gSpeakerFormat.mBytesPerFrame = 4 * 2;
+        gSpeakerFormat.mBytesPerPacket = 4 * 2;
+      }
     } else if (strncmp(machine, "AppleTV", 7) == 0) {
       gIsAppleTV = true;
     }
@@ -383,16 +396,38 @@ static void system_volume_set(float v) {
                                               (id)CFSTR("Audio/Video"));
 }
 
+// Closes what earlier ticks withdrew, once no writer can still be inside a write on it.
+static void haptic_retire(void) {  // holds gLock
+  if (gHapticRetiredCount == 0 || atomic_load(&gHapticWriters) != 0) return;
+  for (int i = 0; i < gHapticRetiredCount; ++i) close(gHapticRetired[i]);
+  gHapticRetiredCount = 0;
+}
+
 // The app that plays the haptics comes and goes with the screen: the device is opened as iOS
 // starts the actuator, and tried again while it runs, which can be for as long as a game does.
 static void haptic_open(void) {  // holds gLock
-  if (gHaptic >= 0) close(gHaptic);
-  gHaptic = open("/dev/idroid-haptic", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
-  atomic_store(&gHapticGone, gHaptic < 0);
+  const int slots = (int)(sizeof gHapticRetired / sizeof gHapticRetired[0]);
+  // A withdrawn descriptor is only closed once its writers have left. If none has, the published
+  // one stays where it is and the next tick tries again: replacing it now would either close a
+  // descriptor still being written or grow the list without bound.
+  if (gHapticRetiredCount >= slots) {
+    haptic_retire();
+    if (gHapticRetiredCount >= slots) return;
+  }
+  // Open before publishing: the IO thread keeps whatever descriptor it loaded, so the old one
+  // must stay open until the writers counted on it have left.
+  int fd = open("/dev/idroid-haptic", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+  int old = atomic_exchange(&gHaptic, fd);
+  if (old >= 0) gHapticRetired[gHapticRetiredCount++] = old;
+  atomic_store(&gHapticGone, fd < 0);
+  // A restart with no writer is the ordinary case, and the base closed the old descriptor at once:
+  // only an outstanding writer holds one open until it leaves.
+  haptic_retire();
 }
 
 static void haptic_retry(void) {
   pthread_mutex_lock(&gLock);
+  haptic_retire();
   if (gIOClients[kActuator] && atomic_load(&gHapticGone)) haptic_open();
   pthread_mutex_unlock(&gLock);
 }
@@ -1146,9 +1181,15 @@ static OSStatus DoIOOperation(AudioServerPlugInDriverRef driver, AudioObjectID d
 #if !IDROID_AUDIO_MAC
   if (stream == kObjActuatorStream) {
     // A cycle the app has no room for is lost; where there is no app, volume_reader looks for it.
-    if (!atomic_load(&gHapticGone) &&
-        write(gHaptic, mainBuffer, (size_t)frames * kActuatorFormat.mBytesPerFrame) < 0 && errno != EAGAIN)
+    // Counted before the descriptor is loaded: the volume reader withdraws one and waits for this
+    // count to reach zero before closing it, so the number cannot be reused under a write. One
+    // load for both the check and the write, for the same reason.
+    atomic_fetch_add(&gHapticWriters, 1);
+    int fd = atomic_load(&gHaptic);
+    if (fd >= 0 &&
+        write(fd, mainBuffer, (size_t)frames * kActuatorFormat.mBytesPerFrame) < 0 && errno != EAGAIN)
       atomic_store(&gHapticGone, true);
+    atomic_fetch_sub(&gHapticWriters, 1);
     return kAudioHardwareNoError;
   }
 #endif

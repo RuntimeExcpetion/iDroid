@@ -1746,3 +1746,219 @@ func TestPrepareDataPreservesCoreAnimationPrefs(t *testing.T) {
 		t.Fatalf("I/O error was misclassified as malformed: %v", err)
 	}
 }
+
+func TestEnsureTVNoAutoSleep(t *testing.T) {
+	readPrefs := func(t *testing.T, path string) map[string]any {
+		t.Helper()
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		var doc map[string]any
+		if _, err := plist.Unmarshal(raw, &doc); err != nil {
+			t.Fatalf("unmarshal %s: %v", path, err)
+		}
+		return doc
+	}
+	asInt := func(v any) (int64, bool) {
+		switch n := v.(type) {
+		case int64:
+			return n, true
+		case int:
+			return int64(n), true
+		case uint64:
+			return int64(n), true
+		default:
+			return 0, false
+		}
+	}
+
+	t.Run("fresh root creates plist with SleepTimeoutInSeconds=-1", func(t *testing.T) {
+		root := t.TempDir()
+		if err := ensureTVNoAutoSleep(root); err != nil {
+			t.Fatal(err)
+		}
+		prefs := filepath.Join(root, "private/var/mobile/Library/Preferences/com.apple.PineBoard.plist")
+		doc := readPrefs(t, prefs)
+		if got, ok := asInt(doc["SleepTimeoutInSeconds"]); !ok || got != -1 {
+			t.Fatalf("SleepTimeoutInSeconds = %v (%T), want -1", doc["SleepTimeoutInSeconds"], doc["SleepTimeoutInSeconds"])
+		}
+	})
+
+	t.Run("existing plist without key preserves unrelated keys", func(t *testing.T) {
+		root := t.TempDir()
+		prefs := filepath.Join(root, "private/var/mobile/Library/Preferences/com.apple.PineBoard.plist")
+		if err := os.MkdirAll(filepath.Dir(prefs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		data, err := plist.Marshal(map[string]any{"SomeSetting": true}, plist.BinaryFormat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(prefs, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := ensureTVNoAutoSleep(root); err != nil {
+			t.Fatal(err)
+		}
+		doc := readPrefs(t, prefs)
+		if doc["SomeSetting"] != true {
+			t.Fatalf("SomeSetting lost: %v", doc)
+		}
+		if got, ok := asInt(doc["SleepTimeoutInSeconds"]); !ok || got != -1 {
+			t.Fatalf("SleepTimeoutInSeconds = %v (%T), want -1", doc["SleepTimeoutInSeconds"], doc["SleepTimeoutInSeconds"])
+		}
+	})
+
+	t.Run("existing explicit SleepTimeoutInSeconds is preserved", func(t *testing.T) {
+		root := t.TempDir()
+		prefs := filepath.Join(root, "private/var/mobile/Library/Preferences/com.apple.PineBoard.plist")
+		if err := os.MkdirAll(filepath.Dir(prefs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		data, err := plist.Marshal(map[string]any{"SleepTimeoutInSeconds": 900}, plist.BinaryFormat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(prefs, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := ensureTVNoAutoSleep(root); err != nil {
+			t.Fatal(err)
+		}
+		doc := readPrefs(t, prefs)
+		if got, ok := asInt(doc["SleepTimeoutInSeconds"]); !ok || got != 900 {
+			t.Fatalf("SleepTimeoutInSeconds = %v (%T), want 900", doc["SleepTimeoutInSeconds"], doc["SleepTimeoutInSeconds"])
+		}
+	})
+
+	t.Run("fwprep job TV path seeds existing root", func(t *testing.T) {
+		root := t.TempDir()
+		verDir := filepath.Join(root, "System/Library/CoreServices")
+		if err := os.MkdirAll(verDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		verData, err := plist.Marshal(map[string]any{"ProductName": "Apple TVOS", "ProductBuildVersion": "24K312"}, plist.XMLFormat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(verDir, "SystemVersion.plist"), verData, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		prefs := filepath.Join(root, "private/var/mobile/Library/Preferences/com.apple.PineBoard.plist")
+		if err := os.MkdirAll(filepath.Dir(prefs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		existing, err := plist.Marshal(map[string]any{"Existing": "yes"}, plist.BinaryFormat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(prefs, existing, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(root, "private/var/db/com.apple.xpc.launchd"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := jobCmd([]string{"-root", root}); err != nil {
+			t.Fatalf("jobCmd failed: %v", err)
+		}
+		doc := readPrefs(t, prefs)
+		if doc["Existing"] != "yes" {
+			t.Fatalf("Existing key lost: %v", doc)
+		}
+		if got, ok := asInt(doc["SleepTimeoutInSeconds"]); !ok || got != -1 {
+			t.Fatalf("SleepTimeoutInSeconds = %v (%T), want -1", doc["SleepTimeoutInSeconds"], doc["SleepTimeoutInSeconds"])
+		}
+	})
+
+	t.Run("preserves 0600 mode and guest metadata xattrs on existing plist", func(t *testing.T) {
+		root := t.TempDir()
+		prefs := filepath.Join(root, "private/var/mobile/Library/Preferences/com.apple.PineBoard.plist")
+		if err := os.MkdirAll(filepath.Dir(prefs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		data, err := plist.Marshal(map[string]any{"Existing": "yes"}, plist.BinaryFormat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(prefs, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var owner [8]byte
+		owner[4] = 0xf5 // gid 501 (0x01f5)
+		owner[5] = 0x01
+		var mode [2]byte
+		mode[0] = 0x80 // 0600
+		mode[1] = 0x01
+		attrs := map[string][]byte{"user.idroid.owner": owner[:], "user.idroid.mode": mode[:]}
+		for name, val := range attrs {
+			if err := unix.Setxattr(prefs, name, val, 0); err != nil {
+				if err == unix.ENOTSUP || err == unix.EOPNOTSUPP || err == unix.ENOSYS {
+					t.Skipf("xattrs unsupported on test filesystem: %v", err)
+				}
+				t.Fatal(err)
+			}
+		}
+		if err := ensureTVNoAutoSleep(root); err != nil {
+			t.Fatal(err)
+		}
+		st, err := os.Stat(prefs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Mode().Perm() != 0o600 {
+			t.Fatalf("mode = %o, want 0600", st.Mode().Perm())
+		}
+		for name, want := range attrs {
+			var buf [64]byte
+			n, err := unix.Getxattr(prefs, name, buf[:])
+			if err != nil || !bytes.Equal(buf[:n], want) {
+				t.Fatalf("%s: n=%d err=%v got=%x want=%x", name, n, err, buf[:len(want)], want)
+			}
+		}
+		doc := readPrefs(t, prefs)
+		if got, ok := asInt(doc["SleepTimeoutInSeconds"]); !ok || got != -1 {
+			t.Fatalf("SleepTimeoutInSeconds = %v (%T), want -1", doc["SleepTimeoutInSeconds"], doc["SleepTimeoutInSeconds"])
+		}
+	})
+
+	t.Run("malformed PineBoard plist survives unchanged and prepareData completes", func(t *testing.T) {
+		base := t.TempDir()
+		root := filepath.Join(base, "root")
+		disks := filepath.Join(base, "disks")
+		if err := os.MkdirAll(disks, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(disks, "disk0s1"), testDiskHeader(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		verDir := filepath.Join(root, "System/Library/CoreServices")
+		if err := os.MkdirAll(verDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		verData, err := plist.Marshal(map[string]any{"ProductName": "Apple TVOS", "ProductBuildVersion": "24K312"}, plist.XMLFormat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(verDir, "SystemVersion.plist"), verData, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		prefs := filepath.Join(root, "private/var/mobile/Library/Preferences/com.apple.PineBoard.plist")
+		if err := os.MkdirAll(filepath.Dir(prefs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		damaged := []byte("bplist00-truncated")
+		if err := os.WriteFile(prefs, damaged, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := prepareData(root, "", false, "no"); err != nil {
+			t.Fatalf("prepareData failed on malformed PineBoard plist: %v", err)
+		}
+		if got, err := os.ReadFile(prefs); err != nil || !bytes.Equal(got, damaged) {
+			t.Fatalf("malformed plist changed: got=%q err=%v", got, err)
+		}
+		if _, err := os.Stat(filepath.Join(root, "private/var/db/com.apple.xpc.launchd/disabled.plist")); err != nil {
+			t.Fatalf("prepareData did not finish (disabled.plist missing): %v", err)
+		}
+	})
+}
